@@ -1,0 +1,11 @@
+[package]
+name = "degu-demos"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster.workspace = true
+wgpu.workspace = true
+winit.workspace = true
