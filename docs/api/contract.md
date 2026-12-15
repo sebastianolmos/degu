@@ -10,6 +10,8 @@ Offer a native runner, asynchronous Rust canvas mounting and asynchronous create
 
 In TypeScript, `createView(canvas, clearColor)` from `@degu-gfx/core` returns an empty view with `setClearColor`, `resize`, `draw` and `dispose`. Both clients suspend acquisition at zero width or height and use the last requested size on the next draw. The facade reports failures as `DeguError` with a `code` and releases the view on `dispose`. [TypeScript entry](../../packages/core/src/index.ts)
 
+An unavailable graphics adapter during mounting reports `ViewError::GpuUnavailable` in Rust and `DeguError` with code `GPU_UNAVAILABLE` in TypeScript. The diagnostic includes recovery steps for the platform. See [how to reproduce the diagnostic](../../README.md#check-the-missing-adapter-diagnostic).
+
 ## 2. Scenes
 
 Begin with a default retained scene and implicit root. Permit direct insertion of primitive and material descriptors. A renderable node references resources held by the context. Instantiate a reusable description into distinct subtrees with independent poses. Keep camera selection per view. Avoid requiring a scene builder for a triangle.

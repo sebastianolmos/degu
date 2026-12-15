@@ -47,6 +47,27 @@ The browser controls translate CSS size into physical pixels and request a redra
 
 After generating the Wasm files, run `npm run build` for the production gallery and `npm run typecheck` to check the facade and the TypeScript demo. The standalone Rust/Wasm page can also be served with `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web`. [Standalone Rust/Wasm](http://127.0.0.1:8000/)
 
+## Check the missing-adapter diagnostic
+
+In PowerShell, request the browser-only backend when running the native demo. The process should exit unsuccessfully and tell you to check the GPU and driver, unset `WGPU_BACKEND` and retry.
+
+```powershell
+$previousBackend = $env:WGPU_BACKEND
+try {
+    $env:WGPU_BACKEND = 'webgpu'
+    cargo run --locked -p degu-demos
+} finally {
+    $env:WGPU_BACKEND = $previousBackend
+}
+```
+
+For the web check, generate both Wasm modules as above and run the following commands. Node supplies a WebGPU API whose adapter request returns `null`. The test checks the gallery startup message in both modes, verifies the controls stay disabled and checks the public TypeScript error code `GPU_UNAVAILABLE`.
+
+```sh
+npm run typecheck
+node --test apps/gallery/test/missing-adapter.test.mjs
+```
+
 | I want to… | Start here |
 |---|---|
 | Resume work | [Agent guide](AGENTS.md), [current state](docs/status.md) and [workflow](docs/development/workflow.md) |

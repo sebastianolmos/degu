@@ -1,6 +1,10 @@
 #[cfg(not(target_arch = "wasm32"))]
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    degu_demo::run_native()
+fn main() -> std::process::ExitCode {
+    if let Err(error) = degu_demo::run_native() {
+        eprintln!("{error}");
+        return std::process::ExitCode::FAILURE;
+    }
+    std::process::ExitCode::SUCCESS
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -19,6 +19,14 @@ pub enum ViewError {
     DeviceLost,
 }
 
+fn gpu_unavailable(reason: impl std::fmt::Display) -> ViewError {
+    #[cfg(not(target_arch = "wasm32"))]
+    let recovery = "Check that a compatible GPU is available and update its driver. If WGPU_BACKEND is set, unset it and retry.";
+    #[cfg(target_arch = "wasm32")]
+    let recovery = "Enable hardware acceleration in your browser, then reload. If the issue persists, try another WebGPU-capable browser.";
+    ViewError::GpuUnavailable(format!("{reason}. {recovery}"))
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 type SurfaceFactory = Box<
     dyn Fn(&wgpu::Instance) -> Result<wgpu::Surface<'static>, wgpu::CreateSurfaceError>
@@ -115,6 +123,15 @@ impl View {
         descriptor: wgpu::InstanceDescriptor,
         create_surface: SurfaceFactory,
     ) -> Result<Self, ViewError> {
+        if !descriptor
+            .backends
+            .intersects(wgpu::Instance::enabled_backend_features())
+        {
+            return Err(gpu_unavailable(format_args!(
+                "No graphics backend available for the requested selection ({:?})",
+                descriptor.backends
+            )));
+        }
         let instance = wgpu::Instance::new(descriptor);
         let surface =
             create_surface(&instance).map_err(|error| ViewError::Surface(error.to_string()))?;
@@ -124,11 +141,17 @@ impl View {
                 ..Default::default()
             })
             .await
-            .map_err(|error| ViewError::GpuUnavailable(error.to_string()))?;
+            .map_err(|error| {
+                gpu_unavailable(format_args!(
+                    "Could not find a compatible graphics adapter ({error})"
+                ))
+            })?;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor::default())
             .await
-            .map_err(|error| ViewError::GpuUnavailable(error.to_string()))?;
+            .map_err(|error| {
+                gpu_unavailable(format_args!("Could not open the graphics device ({error})"))
+            })?;
         let device_lost = Arc::new(AtomicBool::new(false));
         let lost = Arc::clone(&device_lost);
         device.set_device_lost_callback(move |_, _| lost.store(true, Ordering::Release));
@@ -254,6 +277,23 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::{PresentationSize, ViewError};
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn unavailable_backend_fails_before_creating_a_surface() {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::BROWSER_WEBGPU;
+        let result = pollster::block_on(super::View::new(
+            descriptor,
+            Box::new(|_| panic!("created a surface without a supported backend")),
+        ));
+        let Err(error @ ViewError::GpuUnavailable(_)) = result else {
+            panic!("expected GpuUnavailable for a browser-only backend on native");
+        };
+        let message = error.to_string();
+        assert!(message.contains("No graphics backend available"));
+        assert!(message.contains("unset it and retry"));
+    }
 
     #[test]
     fn suspends_at_either_zero_dimension_and_reconfigures_on_restore() {

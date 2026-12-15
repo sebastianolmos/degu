@@ -327,6 +327,7 @@ dependencies = [
 name = "degu-gfx"
 version = "0.1.0"
 dependencies = [
+ "pollster",
  "raw-window-handle",
  "thiserror 2.0.21",
  "web-sys",
