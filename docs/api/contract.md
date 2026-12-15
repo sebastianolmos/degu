@@ -1,0 +1,51 @@
+# Public behavior
+
+These twelve decisions define consumer expectations. Method spellings, modules, callback signatures and exact dependencies remain prototype choices. See [worked examples](examples.md) and [coordinate conventions](../conventions.md).
+
+## 1. Initialization
+
+Offer a native runner, asynchronous Rust canvas mounting and asynchronous createView for TS. Hosts may supply a window or canvas. A missing adapter produces a useful typed failure. Stop acquisition at zero size. An automatic loop and manual frame calls on the same active clock conflict. Start and stop are repeatable. Dispose is idempotent. Subsequent use fails. Device loss reaches the host.
+
+## 2. Scenes
+
+Begin with a default retained scene and implicit root. Permit direct insertion of primitive and material descriptors. A renderable node references resources held by the context. Instantiate a reusable description into distinct subtrees with independent poses. Keep camera selection per view. Avoid requiring a scene builder for a triangle.
+
+## 3. Nodes and transforms
+
+Use a tree with one parent per node. Validate owner and cycle constraints before changing links. Keep local pose by default. Explicit keep-world computes inverse(newParentWorld) · oldWorld and fails atomically if unsupported. Support affine transforms for shear. Removing a leaf rejects children. Removing a subtree invalidates all its node handles. Moving children requires explicit reparenting.
+
+## 4. Primitives
+
+Offer short constructors and adjustable descriptors such as sphere radius and segments. Allow inspection or conversion to mesh data. A default triangle includes vertex colors. A user mesh without colors must supply them for a vertex-color material or choose solid color. Validate resolution, topology, winding and seams.
+
+## 5. Vertex data
+
+Start with positions and optional indices, colors, normals and UV. Accept named custom attributes with declared format. Match component counts, finite values, vertex lengths, index range, topology and material inputs. Report attribute, expected and received values. Reserve explicit stride, locations, interleaving and instance layouts for advanced uses.
+
+## 6. Resource sharing
+
+Explicit resources can outlive individual nodes within one context. Implicit resources follow their scene users. Updating a shared mesh affects every placement. Create a distinct resource for independent deformation. Expose range updates for stable topology and validated replacement for topology changes. On failure preserve previous geometry and consumer parameters. Releasing an in-use mesh fails.
+
+## 7. Materials and WGSL
+
+Separate per-view camera and time, shared material values and per-object tint. Progress from solid, vertex color, unlit texture and lit presets to an editable fragment stage, a custom vertex/fragment pair and specialized passes. Declare required attributes, resources and parameter types. Parameter changes update data. Source changes stage a new candidate. Keep the previous working material on failure. Document a versioned template at 020.
+
+## 8. Cameras
+
+Separate pose, projection and input controller. Offer 2D pan and cursor zoom, 3D perspective and orthographic cameras, orbit and first-person adapters. The application owns tracking behavior. Allow switching active camera and inspecting another frustum without changing the saved pose. Validate clipping planes and viewport aspect.
+
+## 9. Time and interaction
+
+Deliver elapsed seconds, held state, transitions, pointer identities, wheel and focus changes during update. Cancel incomplete gestures on blur and release outside. Route captured UI input before camera actions. A consumer can advance several fixed simulation steps, pause while inspecting and draw once. Expose manual timing when required for deterministic playback.
+
+## 10. Interactive controls
+
+Expose a bounded egui-backed panel with stable keys, sliders, choices, toggles, color input and buttons in both languages as needed. Drain changes and presses during update. Apply presets silently to avoid feedback. Validate shader values independently of slider bounds. External DOM and panel controls feed one state owner. Do not wrap the whole egui surface.
+
+## 11. Inspection
+
+Allow always-on and input-controlled overlays without requiring UI. Include fill, edges and overlay, configurable world/local axes, white grid with plane and spacing, supplied collision volumes, frusta and intermediate image previews. For depth, expose raw and linearized display. Honor depth and pass order. Disabled aids should avoid extra copies.
+
+## 12. Evolution
+
+Keep the short path working as options arrive. Prefer defaults and builders over public exhaustive configuration literals. Keep wgpu, generated bindings and GUI internals private. Use array conversions and minimal public types before taking on a public math dependency. Preserve previous consumers, shader contracts and typed error codes under the [compatibility policy](../development/release.md).

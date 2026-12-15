@@ -1,0 +1,3524 @@
+{
+  "phases": [
+    "Foundations and inspection",
+    "Sprites and composition",
+    "Planar geometry and UI",
+    "3D geometry and parametric consumers",
+    "Materials and tracking",
+    "Models, lighting and collision displays",
+    "Instances and growth",
+    "Surface deformation and water",
+    "Compute and persistent state",
+    "Passes and image effects",
+    "Shadows and HDR",
+    "Advanced lighting and animation"
+  ],
+  "steps": [
+    {
+      "step": "001",
+      "phase": 1,
+      "role": "H",
+      "code": "HST1",
+      "title": "Surface lifecycle",
+      "requires": [],
+      "checks": [],
+      "sources": [],
+      "tags": [
+        "window",
+        "web"
+      ],
+      "accept": "Change window and canvas clear color. Minimize, restore and simulate missing adapter with actionable diagnostics.",
+      "capability": "Presentation and surface lifecycle"
+    },
+    {
+      "step": "002",
+      "phase": 1,
+      "role": "D",
+      "code": "GEO1",
+      "title": "RGB triangle",
+      "requires": [
+        "HST1"
+      ],
+      "checks": [],
+      "sources": [
+        "G1"
+      ],
+      "tags": [
+        "2D",
+        "color"
+      ],
+      "accept": "Change all three colors. Compare the primitive with three explicit unindexed vertices.",
+      "capability": "Non-indexed drawing and interpolated attributes"
+    },
+    {
+      "step": "003",
+      "phase": 1,
+      "role": "D",
+      "code": "GEO2",
+      "title": "Indexed quad",
+      "requires": [
+        "GEO1"
+      ],
+      "checks": [],
+      "sources": [
+        "G2",
+        "G4",
+        "C1"
+      ],
+      "tags": [
+        "2D",
+        "mesh"
+      ],
+      "accept": "Swap diagonals with four vertices and six indices. Compare the primitive and reject an invalid index.",
+      "capability": "Indexed meshes and basic validation"
+    },
+    {
+      "step": "004",
+      "phase": 1,
+      "role": "D",
+      "code": "DBG1",
+      "title": "Triangle edges",
+      "requires": [
+        "GEO2"
+      ],
+      "checks": [],
+      "sources": [
+        "G2",
+        "G4",
+        "C1"
+      ],
+      "tags": [
+        "2D",
+        "debug"
+      ],
+      "accept": "Switch fill, lines and overlay. The diagonal must follow indices on the web too.",
+      "capability": "Line primitives and triangle edges"
+    },
+    {
+      "step": "005",
+      "phase": 1,
+      "role": "H",
+      "code": "HST2",
+      "title": "Isolated consumers",
+      "requires": [
+        "GEO2"
+      ],
+      "checks": [],
+      "sources": [],
+      "tags": [
+        "web",
+        "integration"
+      ],
+      "accept": "Reuse 003 in a clean Cargo project and an npm tarball consumer. Check types, Wasm under a subpath, colors and draw order.",
+      "capability": "Native Rust, Rust/Wasm and JS/TS package consumption"
+    },
+    {
+      "step": "006",
+      "phase": 1,
+      "role": "D",
+      "code": "SCN1",
+      "title": "Pivot",
+      "requires": [
+        "GEO2"
+      ],
+      "checks": [],
+      "sources": [
+        "G3",
+        "C2"
+      ],
+      "tags": [
+        "2D",
+        "scene"
+      ],
+      "accept": "Translate with arrows and pause rotation. Reverse operation order and show the pivot shift.",
+      "capability": "Local transforms and matrix composition"
+    },
+    {
+      "step": "007",
+      "phase": 1,
+      "role": "D",
+      "code": "SCN2",
+      "title": "Four clocks",
+      "requires": [
+        "SCN1"
+      ],
+      "checks": [],
+      "sources": [
+        "G5",
+        "C2"
+      ],
+      "tags": [
+        "2D",
+        "scene"
+      ],
+      "accept": "Animate four objects sharing two meshes with scale, rotation and shear. Freeze one and check for overwritten uniforms.",
+      "capability": "Shared resources and per-draw parameters"
+    },
+    {
+      "step": "008",
+      "phase": 1,
+      "role": "D",
+      "code": "GEO3",
+      "title": "Planar primitives",
+      "requires": [
+        "GEO2"
+      ],
+      "checks": [],
+      "sources": [
+        "A2"
+      ],
+      "tags": [
+        "2D",
+        "mesh"
+      ],
+      "accept": "Vary segments and size. Toggle solid and vertex colors. Inspect closure and winding in wireframe.",
+      "capability": "Triangle, rectangle, circle and ring generators"
+    },
+    {
+      "step": "009",
+      "phase": 1,
+      "role": "D",
+      "code": "DBG2",
+      "title": "Local and world axes",
+      "requires": [
+        "SCN1",
+        "DBG1"
+      ],
+      "checks": [],
+      "sources": [
+        "P8"
+      ],
+      "tags": [
+        "2D",
+        "debug"
+      ],
+      "accept": "Toggle local and world XY axes. Adjust length and spacing. Move the figure against a stationary white grid.",
+      "capability": "Configurable axes and grid"
+    },
+    {
+      "step": "010",
+      "phase": 1,
+      "role": "H",
+      "code": "HST3",
+      "title": "Input recovery",
+      "requires": [
+        "HST1"
+      ],
+      "checks": [],
+      "sources": [
+        "G6"
+      ],
+      "tags": [
+        "web",
+        "input"
+      ],
+      "accept": "Drag with a modifier, lose focus and release outside. Repeat after scroll, density changes and resize. Check for stuck keys.",
+      "capability": "Events, focus and CSS-to-pixel conversion"
+    },
+    {
+      "step": "011",
+      "phase": 1,
+      "role": "D",
+      "code": "CAM1",
+      "title": "Orthographic view",
+      "requires": [
+        "SCN1",
+        "HST3"
+      ],
+      "checks": [],
+      "sources": [
+        "P1",
+        "P5"
+      ],
+      "tags": [
+        "2D",
+        "camera"
+      ],
+      "accept": "Pan, zoom at the cursor and reset. Fit a logical 600×900 area into a wide viewport without distorting circles.",
+      "capability": "2D camera, inverse projection and logical framing"
+    },
+    {
+      "step": "012",
+      "phase": 1,
+      "role": "H",
+      "code": "UI1",
+      "title": "Minimal inspector",
+      "requires": [
+        "HST2",
+        "HST3",
+        "SCN2",
+        "DBG1"
+      ],
+      "checks": [],
+      "sources": [
+        "G10"
+      ],
+      "tags": [
+        "UI",
+        "web"
+      ],
+      "accept": "Change position, tint and wireframe via slider, picker, button and checkbox. Drag outside without moving the camera. Allow external DOM controls.",
+      "capability": "Bounded egui controls from Rust and TS"
+    },
+    {
+      "step": "013",
+      "phase": 1,
+      "role": "H",
+      "code": "HST4",
+      "title": "Independent clocks",
+      "requires": [
+        "SCN2",
+        "HST3"
+      ],
+      "checks": [],
+      "sources": [
+        "P1",
+        "P5"
+      ],
+      "tags": [
+        "time",
+        "debug"
+      ],
+      "accept": "Switch delta and fixed steps. Pause simulation with live UI. Vary draw rate and show steps/s, FPS and milliseconds.",
+      "capability": "Delta time, pause, fixed steps and metrics"
+    },
+    {
+      "step": "014",
+      "phase": 2,
+      "role": "D",
+      "code": "TEX1",
+      "title": "Texture sampling",
+      "requires": [
+        "GEO2"
+      ],
+      "checks": [],
+      "sources": [
+        "G7",
+        "C3"
+      ],
+      "tags": [
+        "2D",
+        "resources"
+      ],
+      "accept": "Decode JPEG and PNG to RGBA. Sweep UV from 0 to 2, repeat/clamp and nearest/linear. Check orientation and color versus data.",
+      "capability": "Asynchronous texture loading, UV and sampling"
+    },
+    {
+      "step": "015",
+      "phase": 2,
+      "role": "D",
+      "code": "TEX2",
+      "title": "Sprites and alpha",
+      "requires": [
+        "TEX1",
+        "SCN2"
+      ],
+      "checks": [],
+      "sources": [
+        "G8",
+        "L6"
+      ],
+      "tags": [
+        "2D",
+        "alpha"
+      ],
+      "accept": "Swap two sprites and flip one while oscillating over tiled ground. Compare clean edges, cutout and blending.",
+      "capability": "Alpha blending and stable ordering without depth"
+    },
+    {
+      "step": "016",
+      "phase": 2,
+      "role": "D",
+      "code": "SCN3",
+      "title": "Scene tree",
+      "requires": [
+        "SCN2"
+      ],
+      "checks": [],
+      "sources": [
+        "G13"
+      ],
+      "tags": [
+        "2D",
+        "scene"
+      ],
+      "accept": "Move a parent, spin wheels and locate a child. Share geometry and synchronize angles across independently positioned instances.",
+      "capability": "Hierarchy and group reuse"
+    },
+    {
+      "step": "017",
+      "phase": 2,
+      "role": "E",
+      "code": "ORB",
+      "title": "Moon orbit",
+      "requires": [
+        "SCN3",
+        "GEO3"
+      ],
+      "checks": [],
+      "sources": [
+        "X1"
+      ],
+      "tags": [
+        "2D",
+        "scene"
+      ],
+      "accept": "Change planet rotation and scale while preserving lunar orbit radius.",
+      "capability": "Orbital composition"
+    },
+    {
+      "step": "018",
+      "phase": 2,
+      "role": "D",
+      "code": "MAT1",
+      "title": "Two samplers",
+      "requires": [
+        "TEX1",
+        "HST3"
+      ],
+      "checks": [],
+      "sources": [
+        "G12",
+        "C4"
+      ],
+      "tags": [
+        "2D",
+        "shader"
+      ],
+      "accept": "Move a pixel boundary, then blend continuously. Preserve independent filtering.",
+      "capability": "Multiple texture-sampler pairs and per-frame parameters"
+    },
+    {
+      "step": "019",
+      "phase": 2,
+      "role": "E",
+      "code": "UV",
+      "title": "Water on a quad",
+      "requires": [
+        "MAT1",
+        "HST4"
+      ],
+      "checks": [],
+      "sources": [
+        "A1"
+      ],
+      "tags": [
+        "2D",
+        "shader"
+      ],
+      "accept": "Adjust strength and speed of two UV offsets. Compare noise on/off with fixed quad edges.",
+      "capability": "Noise-dependent texture lookup"
+    },
+    {
+      "step": "020",
+      "phase": 2,
+      "role": "D",
+      "code": "MAT2",
+      "title": "Fragment lab",
+      "requires": [
+        "MAT1",
+        "UI1"
+      ],
+      "checks": [],
+      "sources": [],
+      "tags": [
+        "shader",
+        "UI"
+      ],
+      "accept": "Change a parameter without recompiling. Introduce a shader error and preserve the last valid material.",
+      "capability": "Editable WGSL material and diagnostics"
+    },
+    {
+      "step": "021",
+      "phase": 2,
+      "role": "D",
+      "code": "SPR1",
+      "title": "Atlas playback",
+      "requires": [
+        "TEX2",
+        "HST4"
+      ],
+      "checks": [],
+      "sources": [],
+      "tags": [
+        "2D",
+        "animation"
+      ],
+      "accept": "Switch sheets and separate frames, looping and one-shot. Pause independent frame rates. Fire completion once. Use one texture per sheet.",
+      "capability": "UV regions and frame animation"
+    },
+    {
+      "step": "022",
+      "phase": 2,
+      "role": "D",
+      "code": "SPR2",
+      "title": "Scrolling layers",
+      "requires": [
+        "SPR1",
+        "SCN3",
+        "CAM1"
+      ],
+      "checks": [],
+      "sources": [
+        "P1"
+      ],
+      "tags": [
+        "2D",
+        "scene"
+      ],
+      "accept": "Recycle backgrounds at three speeds without gaps. Interleave actors under fixed indicators.",
+      "capability": "Moving layers and screen-space elements"
+    },
+    {
+      "step": "023",
+      "phase": 2,
+      "role": "D",
+      "code": "DBG3",
+      "title": "Collision circles",
+      "requires": [
+        "GEO3",
+        "CAM1",
+        "TEX2"
+      ],
+      "checks": [],
+      "sources": [
+        "P1",
+        "A2"
+      ],
+      "tags": [
+        "2D",
+        "debug"
+      ],
+      "accept": "Toggle sprite bounds and translucent physical circles. Resize and compare against contact computed by the demo.",
+      "capability": "Display of application-supplied 2D colliders"
+    },
+    {
+      "step": "024",
+      "phase": 2,
+      "role": "D",
+      "code": "MAT3",
+      "title": "Grayscale transition",
+      "requires": [
+        "SPR2",
+        "MAT1"
+      ],
+      "checks": [],
+      "sources": [
+        "P1"
+      ],
+      "tags": [
+        "2D",
+        "shader"
+      ],
+      "accept": "Over one second average RGB for world and HUD, preserving alpha. Draw an animated color banner afterward without recompiling or capturing.",
+      "capability": "Shared parameter per draw group"
+    },
+    {
+      "step": "025",
+      "phase": 2,
+      "role": "H",
+      "code": "HST5",
+      "title": "Concurrent touches",
+      "requires": [
+        "HST3"
+      ],
+      "checks": [],
+      "sources": [
+        "X22"
+      ],
+      "tags": [
+        "web",
+        "input"
+      ],
+      "accept": "Hold joystick and button together. Cancel one pointer independently and compare keyboard actions.",
+      "capability": "Touch controls and cancellation"
+    },
+    {
+      "step": "026",
+      "phase": 2,
+      "role": "P",
+      "code": "P1",
+      "title": "Space War",
+      "requires": [
+        "HST2",
+        "HST4",
+        "SPR2",
+        "DBG3",
+        "MAT3"
+      ],
+      "checks": [
+        "013",
+        "015",
+        "016",
+        "021",
+        "022",
+        "023",
+        "024"
+      ],
+      "sources": [
+        "P1"
+      ],
+      "tags": [
+        "2D",
+        "port"
+      ],
+      "accept": "At 2:3 compare layers, rates, pause, three lives, invulnerability, explosion, grayscale, banner, victory and Tab. Restart and touch controls are enhancements."
+    },
+    {
+      "step": "027",
+      "phase": 2,
+      "role": "H",
+      "code": "HST6",
+      "title": "Mount lifecycle",
+      "requires": [
+        "HST2",
+        "SPR2"
+      ],
+      "checks": [],
+      "sources": [],
+      "tags": [
+        "web",
+        "integration"
+      ],
+      "accept": "Mount and unmount 30 times. Check steady listeners, clocks, resource counts and memory after warmup.",
+      "capability": "Resource disposal and recreation"
+    },
+    {
+      "step": "028",
+      "phase": 3,
+      "role": "D",
+      "code": "GEO4",
+      "title": "Editable curves",
+      "requires": [
+        "DBG1",
+        "SCN1"
+      ],
+      "checks": [],
+      "sources": [
+        "G14",
+        "A2"
+      ],
+      "tags": [
+        "2D",
+        "curves"
+      ],
+      "accept": "Drag Hermite endpoints and tangents or Bézier controls. Optionally compare Catmull–Rom. Revisit in 3D with orbit.",
+      "capability": "Polylines, markers and resampling"
+    },
+    {
+      "step": "029",
+      "phase": 3,
+      "role": "E",
+      "code": "SIL",
+      "title": "Vehicle silhouette",
+      "requires": [
+        "GEO4",
+        "SCN3",
+        "GEO3",
+        "DBG3",
+        "TEX2"
+      ],
+      "checks": [],
+      "sources": [
+        "A2"
+      ],
+      "tags": [
+        "2D",
+        "curves"
+      ],
+      "accept": "Sample Hermite and Bézier on CPU. Toggle outline and chassis, steer past alpha obstacles. Add circle overlays to the original contact test.",
+      "capability": "Silhouette triangulation"
+    },
+    {
+      "step": "030",
+      "phase": 3,
+      "role": "D",
+      "code": "TXT1",
+      "title": "Text atlas",
+      "requires": [
+        "SPR1",
+        "CAM1"
+      ],
+      "checks": [],
+      "sources": [
+        "G9",
+        "L25",
+        "P4"
+      ],
+      "tags": [
+        "2D",
+        "text"
+      ],
+      "accept": "Compare bitmap and rasterized fonts. Update clock, color and scale. Verify advance and supported accents.",
+      "capability": "In-scene atlas text and glyph metrics"
+    },
+    {
+      "step": "031",
+      "phase": 3,
+      "role": "H",
+      "code": "UI2",
+      "title": "Interactive cards",
+      "requires": [
+        "TEX2",
+        "HST3"
+      ],
+      "checks": [],
+      "sources": [
+        "P4"
+      ],
+      "tags": [
+        "UI",
+        "web"
+      ],
+      "accept": "Toggle portraits, borders, fill, transparency, rounded corners and gradient titles. Select an image and update details without click-through.",
+      "capability": "Panel integration with sprites and state"
+    },
+    {
+      "step": "032",
+      "phase": 3,
+      "role": "H",
+      "code": "UI3",
+      "title": "Application flow",
+      "requires": [
+        "UI2",
+        "HST6"
+      ],
+      "checks": [],
+      "sources": [
+        "P4"
+      ],
+      "tags": [
+        "UI",
+        "web"
+      ],
+      "accept": "Start with invalid integer input, correct it, select, finish and return. Keep drawing. Start audio by gesture and stop on exit. Use DOM or existing controls.",
+      "capability": "Focus, navigation and host lifecycle"
+    },
+    {
+      "step": "033",
+      "phase": 3,
+      "role": "P",
+      "code": "P4",
+      "title": "Final Reality",
+      "requires": [
+        "UI3",
+        "SPR1",
+        "CAM1",
+        "HST4"
+      ],
+      "checks": [
+        "015",
+        "027",
+        "031",
+        "032"
+      ],
+      "sources": [
+        "P4"
+      ],
+      "tags": [
+        "2D",
+        "port"
+      ],
+      "accept": "Compare menu, combat, cards, inventory, targeting, victory and defeat at 1000×740. Include creator and music for full parity. Turns and audio stay external. Custom shaders and hover optional."
+    },
+    {
+      "step": "034",
+      "phase": 4,
+      "role": "D",
+      "code": "DEP1",
+      "title": "Depth and culling",
+      "requires": [
+        "GEO2",
+        "SCN2",
+        "DBG2"
+      ],
+      "checks": [],
+      "sources": [
+        "G16",
+        "L4"
+      ],
+      "tags": [
+        "3D",
+        "debug"
+      ],
+      "accept": "Reverse cube order with always and less tests. Toggle culling, wireframe, blue Z and XZ or XY grid.",
+      "capability": "Depth test, depth writes and clearing"
+    },
+    {
+      "step": "035",
+      "phase": 4,
+      "role": "D",
+      "code": "CAM2",
+      "title": "Orbit projection",
+      "requires": [
+        "DEP1",
+        "HST3"
+      ],
+      "checks": [],
+      "sources": [
+        "G17",
+        "G14"
+      ],
+      "tags": [
+        "3D",
+        "camera"
+      ],
+      "accept": "Vary near, far, FOV, pan and zoom. Compare Y-up and Z-up with depth 0–1. Revisit curves in 3D.",
+      "capability": "Perspective, orthographic, asymmetric frustum and orbit"
+    },
+    {
+      "step": "036",
+      "phase": 4,
+      "role": "D",
+      "code": "GEO5",
+      "title": "Atlas cube",
+      "requires": [
+        "CAM2",
+        "TEX1"
+      ],
+      "checks": [],
+      "sources": [
+        "G18",
+        "C5"
+      ],
+      "tags": [
+        "3D",
+        "mesh"
+      ],
+      "accept": "Rotate about an arbitrary axis. Compare 24 indexed and 36 expanded vertices. Check orientation of six atlas faces.",
+      "capability": "UV seams and per-corner attributes"
+    },
+    {
+      "step": "037",
+      "phase": 4,
+      "role": "H",
+      "code": "CAM3",
+      "title": "Free camera",
+      "requires": [
+        "CAM2",
+        "UI1"
+      ],
+      "checks": [],
+      "sources": [
+        "C6"
+      ],
+      "tags": [
+        "3D",
+        "input"
+      ],
+      "accept": "Capture pointer by gesture, move, change FOV and release for UI. Switch to orbit without jumps.",
+      "capability": "First-person control and camera switching"
+    },
+    {
+      "step": "038",
+      "phase": 4,
+      "role": "E",
+      "code": "HIE",
+      "title": "Vehicle hierarchy",
+      "requires": [
+        "SCN3",
+        "GEO5",
+        "CAM3"
+      ],
+      "checks": [],
+      "sources": [
+        "G21",
+        "C6"
+      ],
+      "tags": [
+        "3D",
+        "scene"
+      ],
+      "accept": "Move two vehicles sharing meshes. Spin wheels locally. Inspect poses from both cameras.",
+      "capability": "3D hierarchies"
+    },
+    {
+      "step": "039",
+      "phase": 4,
+      "role": "D",
+      "code": "GEO6",
+      "title": "Rotational solids",
+      "requires": [
+        "CAM2",
+        "GEO2"
+      ],
+      "checks": [],
+      "sources": [
+        "X2"
+      ],
+      "tags": [
+        "3D",
+        "mesh"
+      ],
+      "accept": "Vary segments. Inspect poles and seams. Tilt orbit and track a satellite with body-fixed axes.",
+      "capability": "Sphere, cube, capped cylinder, cone and capsule"
+    },
+    {
+      "step": "040",
+      "phase": 4,
+      "role": "D",
+      "code": "SPR3",
+      "title": "3D plus HUD",
+      "requires": [
+        "CAM2",
+        "TEX2",
+        "CAM1"
+      ],
+      "checks": [],
+      "sources": [
+        "G19"
+      ],
+      "tags": [
+        "3D",
+        "HUD"
+      ],
+      "accept": "Move behind a cube. Crosshair and alpha sprite remain in front without clearing color.",
+      "capability": "3D followed by 2D composition"
+    },
+    {
+      "step": "041",
+      "phase": 4,
+      "role": "D",
+      "code": "LIT1",
+      "title": "Lighting and normals",
+      "requires": [
+        "GEO6"
+      ],
+      "checks": [],
+      "sources": [
+        "G22",
+        "C7"
+      ],
+      "tags": [
+        "3D",
+        "lighting"
+      ],
+      "accept": "Scale nonuniformly and show normals. Compare Lambert, flat, Gouraud and Phong with attenuated point light and unlit marker.",
+      "capability": "Face and vertex normals, normal matrix and point lighting"
+    },
+    {
+      "step": "042",
+      "phase": 4,
+      "role": "D",
+      "code": "GEO7",
+      "title": "Dynamic mesh",
+      "requires": [
+        "LIT1",
+        "HST2"
+      ],
+      "checks": [],
+      "sources": [],
+      "tags": [
+        "3D",
+        "dynamic"
+      ],
+      "accept": "From TS update positions and normals with fixed indices. Replace topology at new resolution. Reject NaN, incomplete UV and invalid indices without losing previous mesh.",
+      "capability": "Partial updates and topology replacement"
+    },
+    {
+      "step": "043",
+      "phase": 4,
+      "role": "E",
+      "code": "TUB",
+      "title": "Parametric tube",
+      "requires": [
+        "GEO7",
+        "CAM2"
+      ],
+      "checks": [],
+      "sources": [
+        "N2"
+      ],
+      "tags": [
+        "3D",
+        "dynamic"
+      ],
+      "accept": "Vary aperture, radius and advance. Light the seam. Inspect winding and normals across resolutions. Measure slider latency and live resources.",
+      "capability": "Swept surface and longitudinal seam"
+    },
+    {
+      "step": "044",
+      "phase": 4,
+      "role": "N",
+      "code": "N2",
+      "title": "Raup shells",
+      "requires": [
+        "TUB",
+        "CAM2",
+        "HST2"
+      ],
+      "checks": [
+        "005",
+        "035",
+        "041",
+        "042",
+        "043"
+      ],
+      "sources": [
+        "N2"
+      ],
+      "tags": [
+        "3D",
+        "external"
+      ],
+      "accept": "Install in an independent TS app, adjust four parameters and orbit the whole tube. Measure generation, upload and draw separately."
+    },
+    {
+      "step": "045",
+      "phase": 4,
+      "role": "D",
+      "code": "CAM4",
+      "title": "Ray picking",
+      "requires": [
+        "CAM2",
+        "GEO7"
+      ],
+      "checks": [],
+      "sources": [
+        "N2"
+      ],
+      "tags": [
+        "3D",
+        "input"
+      ],
+      "accept": "Mark nearest tube triangle under cursor before and after resize. Demo computes intersection.",
+      "capability": "Screen ray construction and unprojection"
+    },
+    {
+      "step": "046",
+      "phase": 5,
+      "role": "D",
+      "code": "TEX3",
+      "title": "Mip levels",
+      "requires": [
+        "TEX1"
+      ],
+      "checks": [],
+      "sources": [
+        "G11",
+        "C3"
+      ],
+      "tags": [
+        "preprocessing",
+        "texture"
+      ],
+      "accept": "Move identical objects away. Compare bilinear without mips, nearest mip and trilinear filtering with level tints.",
+      "capability": "Mip generation and selection"
+    },
+    {
+      "step": "047",
+      "phase": 5,
+      "role": "D",
+      "code": "MAT4",
+      "title": "Color transfer",
+      "requires": [
+        "LIT1",
+        "TEX1"
+      ],
+      "checks": [],
+      "sources": [
+        "L13"
+      ],
+      "tags": [
+        "3D",
+        "color"
+      ],
+      "accept": "Compare linear ramp, single and double conversion. Vary light falloff independently.",
+      "capability": "sRGB decoding and final color conversion"
+    },
+    {
+      "step": "048",
+      "phase": 5,
+      "role": "D",
+      "code": "LIT2",
+      "title": "Phong and Blinn",
+      "requires": [
+        "MAT4",
+        "UI1"
+      ],
+      "checks": [],
+      "sources": [
+        "C8",
+        "L1",
+        "L12"
+      ],
+      "tags": [
+        "3D",
+        "lighting"
+      ],
+      "accept": "Adjust per-object gloss, color and coefficients with UI focus. Compare grazing highlights.",
+      "capability": "Material coefficients and Phong versus Blinn–Phong"
+    },
+    {
+      "step": "049",
+      "phase": 5,
+      "role": "D",
+      "code": "LIT3",
+      "title": "Lighting maps",
+      "requires": [
+        "LIT2",
+        "TEX3",
+        "GEO5"
+      ],
+      "checks": [],
+      "sources": [
+        "G23",
+        "L2",
+        "P2"
+      ],
+      "tags": [
+        "3D",
+        "lighting"
+      ],
+      "accept": "Change maps on shared geometry. Compare textured flat, Gouraud and Phong. Isolate highlights.",
+      "capability": "Diffuse and specular material maps"
+    },
+    {
+      "step": "050",
+      "phase": 5,
+      "role": "D",
+      "code": "LIT4",
+      "title": "Light types",
+      "requires": [
+        "LIT2",
+        "CAM3"
+      ],
+      "checks": [],
+      "sources": [
+        "C10",
+        "L3"
+      ],
+      "tags": [
+        "3D",
+        "lighting"
+      ],
+      "accept": "Switch sources, constant, linear and quadratic attenuation and camera-bound hard or soft cone. Preserve unlit objects.",
+      "capability": "Directional, point and spot lights with attenuation"
+    },
+    {
+      "step": "051",
+      "phase": 5,
+      "role": "E",
+      "code": "SPL",
+      "title": "Closed Hermite track",
+      "requires": [
+        "GEO4",
+        "CAM2"
+      ],
+      "checks": [],
+      "sources": [
+        "X13",
+        "P2"
+      ],
+      "tags": [
+        "3D",
+        "curves"
+      ],
+      "accept": "Compare chord-based, uniform and arc spacing. Draw tangent, normal and corrected binormal around a full lap.",
+      "capability": "Nonuniform splines and local frames"
+    },
+    {
+      "step": "052",
+      "phase": 5,
+      "role": "E",
+      "code": "RIB",
+      "title": "Banked ribbon",
+      "requires": [
+        "SPL",
+        "LIT3",
+        "SCN3"
+      ],
+      "checks": [],
+      "sources": [
+        "P2"
+      ],
+      "tags": [
+        "3D",
+        "curves"
+      ],
+      "accept": "Generate banking, repeated UV and underside. Add separate finish line. Inspect seam and thickness in slow motion.",
+      "capability": "Track sweep and submeshes"
+    },
+    {
+      "step": "053",
+      "phase": 5,
+      "role": "D",
+      "code": "MAT5",
+      "title": "Body panels",
+      "requires": [
+        "LIT3",
+        "SCN3",
+        "TEX2"
+      ],
+      "checks": [],
+      "sources": [
+        "P2"
+      ],
+      "tags": [
+        "3D",
+        "material"
+      ],
+      "accept": "Texture panels independently. Compare lit and unlit vehicles. Add fixed alpha quads and hierarchical propellers.",
+      "capability": "Index ranges with independent materials and state"
+    },
+    {
+      "step": "054",
+      "phase": 5,
+      "role": "D",
+      "code": "ENV1",
+      "title": "Sky layouts",
+      "requires": [
+        "GEO5",
+        "CAM2"
+      ],
+      "checks": [],
+      "sources": [
+        "A4",
+        "P2"
+      ],
+      "tags": [
+        "3D",
+        "sky"
+      ],
+      "accept": "Walk beyond cube radius. Compare six images and cross layout for orientation, seams and depth with view translation removed.",
+      "capability": "Centered sky with six images or a 4×3 atlas"
+    },
+    {
+      "step": "055",
+      "phase": 5,
+      "role": "E",
+      "code": "MAP",
+      "title": "Minimap",
+      "requires": [
+        "RIB",
+        "CAM3",
+        "SPR3",
+        "SCN3"
+      ],
+      "checks": [],
+      "sources": [
+        "P2"
+      ],
+      "tags": [
+        "3D",
+        "HUD"
+      ],
+      "accept": "Switch five views. Oscillate track with stable HUD. Overlay reduced path, two markers, digits and rank without render-to-texture.",
+      "capability": "Multiple representations of the same curve"
+    },
+    {
+      "step": "056",
+      "phase": 5,
+      "role": "P",
+      "code": "P2",
+      "title": "Crazy Racer",
+      "requires": [
+        "ENV1",
+        "MAT5",
+        "MAP",
+        "HST4",
+        "DBG1"
+      ],
+      "checks": [
+        "040",
+        "049",
+        "051",
+        "052",
+        "053",
+        "054",
+        "055"
+      ],
+      "sources": [
+        "P2"
+      ],
+      "tags": [
+        "3D",
+        "port"
+      ],
+      "accept": "Validate 17 nodes and banking, driving, rival, seamless finish, lap, rank, turbines, clouds and five 16:9 views. Center sky. No OBJ or font prerequisite."
+    },
+    {
+      "step": "057",
+      "phase": 6,
+      "role": "H",
+      "code": "IO1",
+      "title": "OFF solids",
+      "requires": [
+        "GEO2",
+        "LIT1"
+      ],
+      "checks": [],
+      "sources": [
+        "A3",
+        "A4"
+      ],
+      "tags": [
+        "preprocessing",
+        "mesh"
+      ],
+      "accept": "Open flat and smooth solids. Reverse a face and show its normal. Allow offline mesh conversion.",
+      "capability": "OFF conversion to meshes and normals"
+    },
+    {
+      "step": "058",
+      "phase": 6,
+      "role": "E",
+      "code": "TMP",
+      "title": "Temple",
+      "requires": [
+        "IO1",
+        "SCN3",
+        "CAM2",
+        "LIT1"
+      ],
+      "checks": [],
+      "sources": [
+        "A3"
+      ],
+      "tags": [
+        "3D",
+        "lighting"
+      ],
+      "accept": "Orbit temple and forest with point light, axes and animated sphere. Inspect roof, pivots and near clipping.",
+      "capability": "Baseline reference scene"
+    },
+    {
+      "step": "059",
+      "phase": 6,
+      "role": "H",
+      "code": "IO2",
+      "title": "OBJ and MTL",
+      "requires": [
+        "MAT5",
+        "TEX1"
+      ],
+      "checks": [],
+      "sources": [
+        "G24",
+        "C9",
+        "P3",
+        "P6"
+      ],
+      "tags": [
+        "preprocessing",
+        "resources"
+      ],
+      "accept": "Try v/vt/vn and v//vn, missing normals, shared diffuse material and missing texture. Substitute an available model for C9's absent backpack. Toggle unlit and Gouraud.",
+      "capability": "OBJ, MTL, groups, textures and path resolution"
+    },
+    {
+      "step": "060",
+      "phase": 6,
+      "role": "D",
+      "code": "LIT5",
+      "title": "Ten lights",
+      "requires": [
+        "LIT3",
+        "LIT4"
+      ],
+      "checks": [],
+      "sources": [
+        "C12",
+        "A4",
+        "P3"
+      ],
+      "tags": [
+        "3D",
+        "lighting"
+      ],
+      "accept": "Combine three directional, three point and four spot lights. Toggle individually and test advertised limit. Add four moving points preset.",
+      "capability": "Accumulation of multiple lights and markers"
+    },
+    {
+      "step": "061",
+      "phase": 6,
+      "role": "E",
+      "code": "AIR",
+      "title": "Aircraft",
+      "requires": [
+        "TMP",
+        "IO1",
+        "ENV1",
+        "CAM3",
+        "LIT5"
+      ],
+      "checks": [],
+      "sources": [
+        "A4"
+      ],
+      "tags": [
+        "3D",
+        "lighting"
+      ],
+      "accept": "Load orange OFF plane and cross sky. Traverse temple with four moving lights and markers. Compare A3 orbit.",
+      "capability": "Extension of the baseline scene"
+    },
+    {
+      "step": "062",
+      "phase": 6,
+      "role": "D",
+      "code": "DBG4",
+      "title": "Contact and jump",
+      "requires": [
+        "AIR",
+        "DBG2",
+        "SCN3"
+      ],
+      "checks": [],
+      "sources": [
+        "A5"
+      ],
+      "tags": [
+        "3D",
+        "debug"
+      ],
+      "accept": "Draw green physical AABBs and red player. Walk, slide and jump in demo. Compare original single light with four-light regression and manual versus automatic bounds.",
+      "capability": "Independent world boxes and mesh bounds"
+    },
+    {
+      "step": "063",
+      "phase": 6,
+      "role": "D",
+      "code": "DBG5",
+      "title": "Frustum inspection",
+      "requires": [
+        "CAM3",
+        "DBG2",
+        "HST4"
+      ],
+      "checks": [],
+      "sources": [
+        "P8"
+      ],
+      "tags": [
+        "3D",
+        "debug"
+      ],
+      "accept": "Freeze simulation, save camera and orbit its twelve yellow edges. Test Z-up, gray XY grid from −100 to 100 by 5 and RGB axes of length 100.",
+      "capability": "Frozen view, frustum and depth-tested diagnostics"
+    },
+    {
+      "step": "064",
+      "phase": 6,
+      "role": "D",
+      "code": "DEP2",
+      "title": "Transparency order",
+      "requires": [
+        "DEP1",
+        "TEX2",
+        "CAM2"
+      ],
+      "checks": [],
+      "sources": [
+        "P8",
+        "L6",
+        "P3"
+      ],
+      "tags": [
+        "3D",
+        "alpha"
+      ],
+      "accept": "Compare fixed and far-to-near center sorting. Toggle depth writes with testing active, cut out vegetation and expose intersecting-plane artifacts.",
+      "capability": "Explicit or distance ordering and configurable depth writes"
+    },
+    {
+      "step": "065",
+      "phase": 6,
+      "role": "D",
+      "code": "ENV2",
+      "title": "Static cubemap",
+      "requires": [
+        "ENV1",
+        "LIT1"
+      ],
+      "checks": [],
+      "sources": [
+        "C13",
+        "L8",
+        "P3"
+      ],
+      "tags": [
+        "3D",
+        "sky"
+      ],
+      "accept": "Compare atlas and cube texture. Orbit a reflective sphere and move another object. Only stored content appears in reflections.",
+      "capability": "Cubemap, skybox and static reflection"
+    },
+    {
+      "step": "066",
+      "phase": 6,
+      "role": "D",
+      "code": "DEP3",
+      "title": "Selection outline",
+      "requires": [
+        "DEP1",
+        "MAT5"
+      ],
+      "checks": [],
+      "sources": [
+        "L5",
+        "X3",
+        "P3"
+      ],
+      "tags": [
+        "3D",
+        "debug"
+      ],
+      "accept": "Select, mark and expand a model without filling its interior. Toggle normal occlusion and outline visible through obstacles.",
+      "capability": "Stencil mask and enlarged silhouette"
+    },
+    {
+      "step": "067",
+      "phase": 6,
+      "role": "E",
+      "code": "CEL",
+      "title": "Cel shading",
+      "requires": [
+        "DEP3",
+        "LIT2"
+      ],
+      "checks": [],
+      "sources": [
+        "X4"
+      ],
+      "tags": [
+        "3D",
+        "shader"
+      ],
+      "accept": "Vary band count with and without outlines to isolate both effects.",
+      "capability": "Lighting bands"
+    },
+    {
+      "step": "068",
+      "phase": 6,
+      "role": "H",
+      "code": "VOL1",
+      "title": "Volume data",
+      "requires": [
+        "GEO2"
+      ],
+      "checks": [],
+      "sources": [],
+      "tags": [
+        "preprocessing",
+        "volume"
+      ],
+      "accept": "Load a converted NPY array. Verify dimensions, axes, extrema, one known cell and top slice. Keep solver external.",
+      "capability": "3D scalar field loading"
+    },
+    {
+      "step": "069",
+      "phase": 6,
+      "role": "E",
+      "code": "ISO",
+      "title": "Exposed faces",
+      "requires": [
+        "VOL1",
+        "DEP2",
+        "DEP3"
+      ],
+      "checks": [],
+      "sources": [
+        "P3"
+      ],
+      "tags": [
+        "3D",
+        "volume"
+      ],
+      "accept": "Apply ±2 °C and emit only exposed faces. Two adjacent cells yield ten quads. Toggle three zones, hide fill and preserve exterior halo through occluders.",
+      "capability": "Boundary geometry and mask"
+    },
+    {
+      "step": "070",
+      "phase": 6,
+      "role": "E",
+      "code": "FIN",
+      "title": "Fish and glass",
+      "requires": [
+        "IO2",
+        "SCN3",
+        "ENV2",
+        "DEP2",
+        "LIT5"
+      ],
+      "checks": [],
+      "sources": [
+        "P3"
+      ],
+      "tags": [
+        "3D",
+        "alpha"
+      ],
+      "accept": "Animate two fish bodies and tails with independent phases. Draw room, zone and 40% tinted glass with depth writes. Compare distance sorting.",
+      "capability": "Articulation and fixed draw order"
+    },
+    {
+      "step": "071",
+      "phase": 6,
+      "role": "P",
+      "code": "P3",
+      "title": "EDP Aquarium",
+      "requires": [
+        "ISO",
+        "FIN",
+        "CAM2"
+      ],
+      "checks": [
+        "059",
+        "060",
+        "064",
+        "065",
+        "066",
+        "068",
+        "069",
+        "070"
+      ],
+      "sources": [
+        "P3"
+      ],
+      "tags": [
+        "3D",
+        "port"
+      ],
+      "accept": "Check three species in their fields, four lights, five panes, orbit and zones A/B/C. Compare halo through walls and fish, room, zones, frame, glass order. Record Q ambiguity."
+    },
+    {
+      "step": "072",
+      "phase": 7,
+      "role": "D",
+      "code": "INS1",
+      "title": "Instancing",
+      "requires": [
+        "SCN2",
+        "CAM2"
+      ],
+      "checks": [],
+      "sources": [
+        "L10"
+      ],
+      "tags": [
+        "3D",
+        "performance"
+      ],
+      "accept": "Scale from 2D offsets to thousands of 3D copies. Match seed and count against separate draws. Measure calls, CPU and frame time.",
+      "capability": "Per-instance attributes and matrices"
+    },
+    {
+      "step": "073",
+      "phase": 7,
+      "role": "E",
+      "code": "CUL",
+      "title": "Group culling",
+      "requires": [
+        "INS1",
+        "DBG5"
+      ],
+      "checks": [],
+      "sources": [
+        "N3"
+      ],
+      "tags": [
+        "3D",
+        "performance"
+      ],
+      "accept": "Observe rejected groups from another camera. Compare unculled image and count candidates and visible objects.",
+      "capability": "Frustum culling"
+    },
+    {
+      "step": "074",
+      "phase": 7,
+      "role": "E",
+      "code": "PHY",
+      "title": "Phyllotaxis",
+      "requires": [
+        "INS1",
+        "UI1",
+        "HST2"
+      ],
+      "checks": [],
+      "sources": [
+        "N3"
+      ],
+      "tags": [
+        "3D",
+        "procedural"
+      ],
+      "accept": "Switch disc to cone, vary divergence and depth. Predict count before generation and cap growth while keeping UI responsive.",
+      "capability": "Parametric instance updates"
+    },
+    {
+      "step": "075",
+      "phase": 7,
+      "role": "N",
+      "code": "N3",
+      "title": "Romanesco and phyllotaxis",
+      "requires": [
+        "PHY",
+        "LIT1",
+        "CAM2"
+      ],
+      "checks": [
+        "005",
+        "041",
+        "072",
+        "074"
+      ],
+      "sources": [
+        "N3"
+      ],
+      "tags": [
+        "3D",
+        "external"
+      ],
+      "accept": "In a TS consumer vary one parameter at a time. Compare I=0, 90° and 137.5°. Record count, cap and time. Present as exploratory geometry."
+    },
+    {
+      "step": "076",
+      "phase": 7,
+      "role": "E",
+      "code": "EXP",
+      "title": "Geometry expansion",
+      "requires": [
+        "INS1",
+        "GEO4",
+        "IO2"
+      ],
+      "checks": [],
+      "sources": [
+        "G15",
+        "L9"
+      ],
+      "tags": [
+        "3D",
+        "shader"
+      ],
+      "accept": "Replace seeds with instanced quads and houses. Separate expanded faces along normals and draw normal segments.",
+      "capability": "Alternatives to geometry shaders"
+    },
+    {
+      "step": "077",
+      "phase": 7,
+      "role": "E",
+      "code": "GRS",
+      "title": "Grass",
+      "requires": [
+        "INS1",
+        "DEP2",
+        "HST4"
+      ],
+      "checks": [],
+      "sources": [
+        "X7"
+      ],
+      "tags": [
+        "3D",
+        "procedural"
+      ],
+      "accept": "Vary density, wind and distance detail. Compare cutout and blending.",
+      "capability": "Alpha-tested instances"
+    },
+    {
+      "step": "078",
+      "phase": 7,
+      "role": "E",
+      "code": "FUR",
+      "title": "Fur shells",
+      "requires": [
+        "INS1",
+        "LIT1",
+        "DEP2"
+      ],
+      "checks": [],
+      "sources": [
+        "X8"
+      ],
+      "tags": [
+        "3D",
+        "procedural"
+      ],
+      "accept": "Vary layers along normals and noise threshold. Measure overdraw and inspect silhouette.",
+      "capability": "Displaced layers"
+    },
+    {
+      "step": "079",
+      "phase": 8,
+      "role": "D",
+      "code": "TEX4",
+      "title": "Tileable noise",
+      "requires": [
+        "TEX1"
+      ],
+      "checks": [],
+      "sources": [
+        "X11"
+      ],
+      "tags": [
+        "preprocessing",
+        "texture"
+      ],
+      "accept": "Vary demo seed, frequency and octaves. Overlay tile grid and inspect edges.",
+      "capability": "Texture data upload and updates"
+    },
+    {
+      "step": "080",
+      "phase": 8,
+      "role": "D",
+      "code": "MAT6",
+      "title": "Vertex displacement",
+      "requires": [
+        "GEO7",
+        "MAT2"
+      ],
+      "checks": [],
+      "sources": [
+        "X14",
+        "P6"
+      ],
+      "tags": [
+        "3D",
+        "shader"
+      ],
+      "accept": "Grow grid to 512×512. Deform positions, normals and wireframe. Compare profile with UV displacement.",
+      "capability": "Programmable vertex shader and 32-bit indices"
+    },
+    {
+      "step": "081",
+      "phase": 8,
+      "role": "E",
+      "code": "LAB",
+      "title": "Shader lab",
+      "requires": [
+        "MAT6",
+        "MAT2",
+        "TEX4",
+        "UI1"
+      ],
+      "checks": [],
+      "sources": [],
+      "tags": [
+        "shader",
+        "UI"
+      ],
+      "accept": "Switch mesh, vertex and fragment code with typed controls and textures. Retain valid view on missing attribute.",
+      "capability": "Combining shader stages and resources"
+    },
+    {
+      "step": "082",
+      "phase": 8,
+      "role": "D",
+      "code": "GEO8",
+      "title": "Tangent frame",
+      "requires": [
+        "IO2",
+        "LIT1",
+        "DBG1"
+      ],
+      "checks": [],
+      "sources": [
+        "L16",
+        "P6"
+      ],
+      "tags": [
+        "3D",
+        "debug"
+      ],
+      "accept": "Generate and show TBN. Test mirrored and degenerate UV, orientation and orthogonality under scaling.",
+      "capability": "Tangent, bitangent and normal"
+    },
+    {
+      "step": "083",
+      "phase": 8,
+      "role": "D",
+      "code": "MAT7",
+      "title": "Normal maps",
+      "requires": [
+        "GEO8",
+        "LIT3"
+      ],
+      "checks": [],
+      "sources": [
+        "L16",
+        "P6"
+      ],
+      "tags": [
+        "3D",
+        "lighting"
+      ],
+      "accept": "Toggle flat and mapped normals on quad and OBJ under grazing light. Disable sRGB conversion for data.",
+      "capability": "Tangent-space normal mapping"
+    },
+    {
+      "step": "084",
+      "phase": 8,
+      "role": "E",
+      "code": "PAR",
+      "title": "Parallax",
+      "requires": [
+        "MAT7",
+        "MAT1"
+      ],
+      "checks": [],
+      "sources": [
+        "L17"
+      ],
+      "tags": [
+        "3D",
+        "shader"
+      ],
+      "accept": "Compare single step, layers and interpolated occlusion with adjustable scale. Contrast edges and silhouette with displaced geometry.",
+      "capability": "Parallax mapping"
+    },
+    {
+      "step": "085",
+      "phase": 8,
+      "role": "E",
+      "code": "FOG",
+      "title": "Fog",
+      "requires": [
+        "CAM2",
+        "MAT2"
+      ],
+      "checks": [],
+      "sources": [
+        "X20"
+      ],
+      "tags": [
+        "3D",
+        "shader"
+      ],
+      "accept": "Move between known markers and compare linear and exponential falloff.",
+      "capability": "Distance attenuation"
+    },
+    {
+      "step": "086",
+      "phase": 8,
+      "role": "D",
+      "code": "SPR4",
+      "title": "Sun billboard",
+      "requires": [
+        "CAM2",
+        "TEX2",
+        "LIT4"
+      ],
+      "checks": [],
+      "sources": [
+        "X18"
+      ],
+      "tags": [
+        "3D",
+        "sky"
+      ],
+      "accept": "Vary zenith and azimuth. Synchronize alpha disc, six-segment color interpolation and light direction. Compare fixed quad.",
+      "capability": "Billboards and direction-dependent background"
+    },
+    {
+      "step": "087",
+      "phase": 8,
+      "role": "E",
+      "code": "STR",
+      "title": "Star trails",
+      "requires": [
+        "SPR4",
+        "GEO4"
+      ],
+      "checks": [],
+      "sources": [
+        "X19"
+      ],
+      "tags": [
+        "3D",
+        "sky"
+      ],
+      "accept": "Vary duration and rotation axis. Draw points and arc trails on the same sky.",
+      "capability": "Stars and trails"
+    },
+    {
+      "step": "088",
+      "phase": 8,
+      "role": "E",
+      "code": "WAV",
+      "title": "Gerstner waves",
+      "requires": [
+        "MAT6",
+        "TEX4",
+        "LIT4",
+        "HST4"
+      ],
+      "checks": [],
+      "sources": [
+        "P6"
+      ],
+      "tags": [
+        "3D",
+        "shader"
+      ],
+      "accept": "Sum three waves and derivatives in shader and CPU. Freeze time, mark samples and compare height and orientation without per-frame readback.",
+      "capability": "Agreement between surface and support point"
+    },
+    {
+      "step": "089",
+      "phase": 8,
+      "role": "E",
+      "code": "SEA",
+      "title": "Ocean materials",
+      "requires": [
+        "WAV",
+        "MAT7",
+        "MAT1",
+        "UI1",
+        "CAM3"
+      ],
+      "checks": [],
+      "sources": [
+        "P6"
+      ],
+      "tags": [
+        "3D",
+        "shader"
+      ],
+      "accept": "Combine two layers before lighting and one emissive layer afterward. Switch four presets, orbit and object camera. Resize panel.",
+      "capability": "Material composition and attached camera"
+    },
+    {
+      "step": "090",
+      "phase": 8,
+      "role": "P",
+      "code": "P6",
+      "title": "Sea Animation",
+      "requires": [
+        "SEA",
+        "SPR4",
+        "HST4"
+      ],
+      "checks": [
+        "012",
+        "046",
+        "059",
+        "079",
+        "080",
+        "082",
+        "083",
+        "086",
+        "088",
+        "089"
+      ],
+      "sources": [
+        "P6"
+      ],
+      "tags": [
+        "3D",
+        "port"
+      ],
+      "accept": "Compare grid, waves, wireframe, three layers, OBJ/MTL boat and maps, four presets, sun and cameras. Share clock. Document flotation corrections relative to original."
+    },
+    {
+      "step": "091",
+      "phase": 9,
+      "role": "E",
+      "code": "PIX",
+      "title": "Pixel state",
+      "requires": [
+        "TEX4",
+        "CAM1"
+      ],
+      "checks": [],
+      "sources": [
+        "P5"
+      ],
+      "tags": [
+        "2D",
+        "texture"
+      ],
+      "accept": "Seed rectangular board with known pixels. Use nearest, repeat, pan and zoom. Ignore state alpha for display.",
+      "capability": "Discrete texture inspection"
+    },
+    {
+      "step": "092",
+      "phase": 9,
+      "role": "D",
+      "code": "GPU1",
+      "title": "Compute ping-pong",
+      "requires": [
+        "TEX4",
+        "HST4"
+      ],
+      "checks": [],
+      "sources": [
+        "P5"
+      ],
+      "tags": [
+        "compute",
+        "GPU"
+      ],
+      "accept": "Shift a toroidal mask with dimensions unevenly divisible by workgroup size. Compare several steps with CPU and consume on GPU.",
+      "capability": "Compute dispatch and double buffering"
+    },
+    {
+      "step": "093",
+      "phase": 9,
+      "role": "D",
+      "code": "GPU2",
+      "title": "History colors",
+      "requires": [
+        "GPU1",
+        "CAM1"
+      ],
+      "checks": [],
+      "sources": [
+        "P5"
+      ],
+      "tags": [
+        "compute",
+        "2D"
+      ],
+      "accept": "Toggle binary and persistence. Verify white, gray, red and dark red sequence for prescribed states. Separate world and viewport sizes.",
+      "capability": "Temporal history and display without CPU readback"
+    },
+    {
+      "step": "094",
+      "phase": 9,
+      "role": "P",
+      "code": "P5",
+      "title": "Conway GPU",
+      "requires": [
+        "GPU2",
+        "PIX",
+        "HST4"
+      ],
+      "checks": [
+        "011",
+        "013",
+        "091",
+        "092",
+        "093"
+      ],
+      "sources": [
+        "P5"
+      ],
+      "tags": [
+        "compute",
+        "port"
+      ],
+      "accept": "Fix world at startup. Test centered seed, block, oscillator and glider crossing edges. Include trails from first version. Compare IPS, FPS and pan/zoom. Keep headless benchmark external."
+    },
+    {
+      "step": "095",
+      "phase": 9,
+      "role": "D",
+      "code": "GPU3",
+      "title": "Particle update",
+      "requires": [
+        "GPU1",
+        "INS1",
+        "CAM2",
+        "TEX2"
+      ],
+      "checks": [],
+      "sources": [
+        "X21",
+        "P7"
+      ],
+      "tags": [
+        "compute",
+        "3D"
+      ],
+      "accept": "Switch CPU/GPU with identical seed. Render oriented quads with lifetime and color without per-frame readback.",
+      "capability": "Simulation buffer as instance data"
+    },
+    {
+      "step": "096",
+      "phase": 9,
+      "role": "E",
+      "code": "IMP",
+      "title": "Sphere impostors",
+      "requires": [
+        "GPU3",
+        "LIT2",
+        "DBG4"
+      ],
+      "checks": [],
+      "sources": [
+        "P7"
+      ],
+      "tags": [
+        "compute",
+        "3D"
+      ],
+      "accept": "Clip discs, toggle simple and Phong shading. Overlap two spheres, vary size and check fall and bounce at 60 steps/s.",
+      "capability": "Impostors with depth and motion integration"
+    },
+    {
+      "step": "097",
+      "phase": 9,
+      "role": "D",
+      "code": "GPU4",
+      "title": "Spatial hashes",
+      "requires": [
+        "GPU1"
+      ],
+      "checks": [],
+      "sources": [
+        "P7"
+      ],
+      "tags": [
+        "compute",
+        "GPU"
+      ],
+      "accept": "Color cells, sort key-index pairs on GPU and find ranges. Compare neighbors with CPU for empty cells, duplicates and boundaries. Algorithm stays in demo.",
+      "capability": "Dispatch chain with intermediate storage"
+    },
+    {
+      "step": "098",
+      "phase": 9,
+      "role": "E",
+      "code": "COL",
+      "title": "Particle contacts",
+      "requires": [
+        "GPU4",
+        "IMP",
+        "DBG4",
+        "UI1"
+      ],
+      "checks": [],
+      "sources": [
+        "P7"
+      ],
+      "tags": [
+        "compute",
+        "3D"
+      ],
+      "accept": "Compare few spheres with all-pairs. Adjust spring, friction and attraction. Test 128³ grid and measure memory before scaling population.",
+      "capability": "Neighbor-based integration and contact"
+    },
+    {
+      "step": "099",
+      "phase": 9,
+      "role": "E",
+      "code": "VOX",
+      "title": "Point clouds",
+      "requires": [
+        "GPU3",
+        "CAM4",
+        "UI1"
+      ],
+      "checks": [],
+      "sources": [
+        "P7"
+      ],
+      "tags": [
+        "preprocessing",
+        "3D"
+      ],
+      "accept": "Load precomputed XYZ, add another cloud and drag sphere in camera plane. Mesh surface or volume sampling is optional for P7.",
+      "capability": "Loading, resetting and inserting positions"
+    },
+    {
+      "step": "100",
+      "phase": 9,
+      "role": "P",
+      "code": "P7",
+      "title": "Particle System",
+      "requires": [
+        "COL",
+        "CAM2"
+      ],
+      "checks": [
+        "012",
+        "072",
+        "092",
+        "095",
+        "096",
+        "097",
+        "098"
+      ],
+      "sources": [
+        "P7"
+      ],
+      "tags": [
+        "compute",
+        "port"
+      ],
+      "accept": "Verify physics, UI, orbit and shading. Measure 262,144 and explore 524,288 if feasible without FPS guarantees. Complete parity includes seven loads, four insertions and collider."
+    },
+    {
+      "step": "101",
+      "phase": 9,
+      "role": "E",
+      "code": "MC",
+      "title": "Marching cubes",
+      "requires": [
+        "VOL1",
+        "GEO7"
+      ],
+      "checks": [],
+      "sources": [
+        "X12"
+      ],
+      "tags": [
+        "preprocessing",
+        "volume"
+      ],
+      "accept": "Extract on CPU. Move threshold and inspect cracks and normals. Compare Aquarium cell faces before considering compute.",
+      "capability": "Isosurface extraction"
+    },
+    {
+      "step": "102",
+      "phase": 10,
+      "role": "D",
+      "code": "PAS1",
+      "title": "Render targets",
+      "requires": [
+        "DEP1",
+        "SPR3",
+        "MAT2"
+      ],
+      "checks": [],
+      "sources": [
+        "G20",
+        "L7"
+      ],
+      "tags": [
+        "passes",
+        "3D"
+      ],
+      "accept": "Compare direct and identity texture output. Switch to rear camera, transform quad and toggle per-view edges. Recreate targets on resize.",
+      "capability": "Offscreen color and depth targets"
+    },
+    {
+      "step": "103",
+      "phase": 10,
+      "role": "D",
+      "code": "DBG6",
+      "title": "Depth inspector",
+      "requires": [
+        "PAS1",
+        "CAM2"
+      ],
+      "checks": [],
+      "sources": [
+        "L4"
+      ],
+      "tags": [
+        "debug",
+        "passes"
+      ],
+      "accept": "Switch raw, linearized and color views in inset or fullscreen. Vary near/far. Sample in later pass without continuous CPU copies.",
+      "capability": "Attachment inspection and depth conversion"
+    },
+    {
+      "step": "104",
+      "phase": 10,
+      "role": "H",
+      "code": "HST7",
+      "title": "Frame capture",
+      "requires": [
+        "PAS1",
+        "HST4"
+      ],
+      "checks": [],
+      "sources": [
+        "G20"
+      ],
+      "tags": [
+        "debug",
+        "integration"
+      ],
+      "accept": "Fix camera, clock and seed. Save before UI and with overlays. Compare regions with tolerances and record adapter.",
+      "capability": "Explicit readback and visual regression"
+    },
+    {
+      "step": "105",
+      "phase": 10,
+      "role": "E",
+      "code": "PXL",
+      "title": "Pixelation",
+      "requires": [
+        "PAS1",
+        "MAT2"
+      ],
+      "checks": [],
+      "sources": [
+        "X17"
+      ],
+      "tags": [
+        "postprocessing",
+        "2D"
+      ],
+      "accept": "Adjust pixel block size. Switch object material and full screen.",
+      "capability": "Local and global pixelation"
+    },
+    {
+      "step": "106",
+      "phase": 10,
+      "role": "E",
+      "code": "EDG",
+      "title": "Edge filters",
+      "requires": [
+        "PAS1",
+        "DBG6",
+        "LIT1"
+      ],
+      "checks": [],
+      "sources": [
+        "X5"
+      ],
+      "tags": [
+        "postprocessing",
+        "3D"
+      ],
+      "accept": "Compare on adjacent same-color models. Produce normals in auxiliary pass. Vary thickness and threshold.",
+      "capability": "Color, depth or normal edge detection"
+    },
+    {
+      "step": "107",
+      "phase": 10,
+      "role": "D",
+      "code": "PAS2",
+      "title": "MSAA resolve",
+      "requires": [
+        "PAS1"
+      ],
+      "checks": [],
+      "sources": [
+        "L11"
+      ],
+      "tags": [
+        "passes",
+        "AA"
+      ],
+      "accept": "Compare off and 4× where supported. Resolve before grayscale and resize.",
+      "capability": "MSAA and texture resolve"
+    },
+    {
+      "step": "108",
+      "phase": 10,
+      "role": "E",
+      "code": "FXA",
+      "title": "FXAA",
+      "requires": [
+        "PAS1",
+        "PAS2"
+      ],
+      "checks": [],
+      "sources": [
+        "X16"
+      ],
+      "tags": [
+        "postprocessing",
+        "AA"
+      ],
+      "accept": "Replay same trajectory with AA off, FXAA and MSAA. Inspect text drawn outside pass.",
+      "capability": "Edge filtering"
+    },
+    {
+      "step": "109",
+      "phase": 10,
+      "role": "E",
+      "code": "DOF",
+      "title": "Depth of field",
+      "requires": [
+        "DBG6",
+        "PAS1"
+      ],
+      "checks": [],
+      "sources": [
+        "X15"
+      ],
+      "tags": [
+        "postprocessing",
+        "3D"
+      ],
+      "accept": "Shift focus from foreground to background. Detect edge halos.",
+      "capability": "Depth-based blur"
+    },
+    {
+      "step": "110",
+      "phase": 10,
+      "role": "D",
+      "code": "ENV3",
+      "title": "Static environment capture",
+      "requires": [
+        "ENV2",
+        "PAS1"
+      ],
+      "checks": [],
+      "sources": [
+        "X6"
+      ],
+      "tags": [
+        "preprocessing",
+        "sky"
+      ],
+      "accept": "Choose resolution, omit reflector and capture at startup. Move object and verify frozen reflection.",
+      "capability": "Six-face cubemap capture"
+    },
+    {
+      "step": "111",
+      "phase": 10,
+      "role": "E",
+      "code": "DYN",
+      "title": "Dynamic reflections",
+      "requires": [
+        "ENV3",
+        "HST4"
+      ],
+      "checks": [],
+      "sources": [
+        "X6"
+      ],
+      "tags": [
+        "passes",
+        "sky"
+      ],
+      "accept": "Refresh every N frames or seconds. Compare lag and cost against fixed capture.",
+      "capability": "Periodic recapture"
+    },
+    {
+      "step": "112",
+      "phase": 10,
+      "role": "E",
+      "code": "RIP",
+      "title": "Shore ripples",
+      "requires": [
+        "DBG6",
+        "MAT6"
+      ],
+      "checks": [],
+      "sources": [
+        "X9"
+      ],
+      "tags": [
+        "3D",
+        "shader"
+      ],
+      "accept": "Intersect surface with slope. Adjust band width and speed while excluding water from opaque depth.",
+      "capability": "Intersection by depth difference"
+    },
+    {
+      "step": "113",
+      "phase": 10,
+      "role": "E",
+      "code": "FOA",
+      "title": "Sea foam",
+      "requires": [
+        "DBG6",
+        "MAT6",
+        "TEX4"
+      ],
+      "checks": [],
+      "sources": [
+        "X10"
+      ],
+      "tags": [
+        "3D",
+        "shader"
+      ],
+      "accept": "Inspect crests and shoreline independently. Vary intensity and scale. Independent extension beyond P6.",
+      "capability": "Mask blending"
+    },
+    {
+      "step": "114",
+      "phase": 11,
+      "role": "D",
+      "code": "PAS3",
+      "title": "Shadow map",
+      "requires": [
+        "DBG6",
+        "LIT4"
+      ],
+      "checks": [],
+      "sources": [
+        "C11",
+        "L14"
+      ],
+      "tags": [
+        "passes",
+        "shadows"
+      ],
+      "accept": "Switch orthographic directional, spot and limited point projection. Compare hard shadows, bias and 3×3 PCF. Clip outside map and display it.",
+      "capability": "Light-space depth and filtered comparison"
+    },
+    {
+      "step": "115",
+      "phase": 11,
+      "role": "D",
+      "code": "PAS4",
+      "title": "Cascades",
+      "requires": [
+        "PAS3",
+        "DBG5"
+      ],
+      "checks": [],
+      "sources": [
+        "C17",
+        "L14"
+      ],
+      "tags": [
+        "passes",
+        "shadows"
+      ],
+      "accept": "Try three and five cascades within budget. Limit window to 1920×1080. Use C to freeze and show translucent volumes. Select layer and inspect map, colors and transitions.",
+      "capability": "Depth layers fitted to subfrusta"
+    },
+    {
+      "step": "116",
+      "phase": 11,
+      "role": "D",
+      "code": "PAS5",
+      "title": "HDR",
+      "requires": [
+        "PAS1",
+        "MAT4",
+        "LIT5"
+      ],
+      "checks": [],
+      "sources": [
+        "C14",
+        "L18"
+      ],
+      "tags": [
+        "passes",
+        "HDR"
+      ],
+      "accept": "Compare saturation, vary exposure and intensity above one and convert color once. Query formats.",
+      "capability": "Floating-point target and tone mapping"
+    },
+    {
+      "step": "117",
+      "phase": 11,
+      "role": "D",
+      "code": "PAS6",
+      "title": "Gaussian bloom",
+      "requires": [
+        "PAS5",
+        "DBG6"
+      ],
+      "checks": [],
+      "sources": [
+        "C15",
+        "L19"
+      ],
+      "tags": [
+        "postprocessing",
+        "HDR"
+      ],
+      "accept": "Separate scene and brightness. Inspect threshold and horizontal and vertical Gaussian passes on two targets. Add before tone mapping.",
+      "capability": "Multiple outputs and ping-pong blur"
+    },
+    {
+      "step": "118",
+      "phase": 11,
+      "role": "E",
+      "code": "BLM",
+      "title": "Multilevel bloom",
+      "requires": [
+        "PAS6",
+        "TEX3"
+      ],
+      "checks": [],
+      "sources": [
+        "C16"
+      ],
+      "tags": [
+        "postprocessing",
+        "HDR"
+      ],
+      "accept": "Compare previous filter and thresholded six-level chain. Adjust radius and mix at fixed exposure.",
+      "capability": "Downsampling and reconstruction pyramid"
+    },
+    {
+      "step": "119",
+      "phase": 11,
+      "role": "E",
+      "code": "JRN",
+      "title": "Journey composition",
+      "requires": [
+        "PAS6",
+        "DBG5",
+        "DEP2"
+      ],
+      "checks": [],
+      "sources": [
+        "P8"
+      ],
+      "tags": [
+        "debug",
+        "HDR"
+      ],
+      "accept": "After sky draw depth-tested aids, opaque objects, then distance-sorted sprites with writes enabled. Inspect brightness alpha before bloom.",
+      "capability": "Inspection and transparency composition in HDR"
+    },
+    {
+      "step": "120",
+      "phase": 11,
+      "role": "P",
+      "code": "P8",
+      "title": "Journey Engine subset",
+      "requires": [
+        "JRN"
+      ],
+      "checks": [
+        "063",
+        "064",
+        "116",
+        "117",
+        "119"
+      ],
+      "sources": [
+        "P8"
+      ],
+      "tags": [
+        "3D",
+        "port"
+      ],
+      "accept": "Only frozen camera, grid, axes, frustum and post-opaque sprite queue by squared distance with ks.x tie break, no discard and depth writes. Exclude CatchGame."
+    },
+    {
+      "step": "121",
+      "phase": 11,
+      "role": "E",
+      "code": "PNT",
+      "title": "Point shadows",
+      "requires": [
+        "PAS3",
+        "ENV3"
+      ],
+      "checks": [],
+      "sources": [
+        "L15"
+      ],
+      "tags": [
+        "passes",
+        "shadows"
+      ],
+      "accept": "Move a light inside a room. Compare one projection and six faces with soft filtering at seams.",
+      "capability": "Six radial depth views"
+    },
+    {
+      "step": "122",
+      "phase": 12,
+      "role": "D",
+      "code": "PAS7",
+      "title": "Deferred lighting",
+      "requires": [
+        "PAS6",
+        "LIT5"
+      ],
+      "checks": [],
+      "sources": [
+        "L20"
+      ],
+      "tags": [
+        "passes",
+        "lighting"
+      ],
+      "accept": "Inspect position, normal and albedo with specular. Compare 32 lights with and without radius. Reuse depth for markers and defer transparency.",
+      "capability": "G-buffer, shared depth and forward composition"
+    },
+    {
+      "step": "123",
+      "phase": 12,
+      "role": "E",
+      "code": "AO",
+      "title": "SSAO",
+      "requires": [
+        "PAS7",
+        "TEX4",
+        "DBG6"
+      ],
+      "checks": [],
+      "sources": [
+        "L21"
+      ],
+      "tags": [
+        "postprocessing",
+        "lighting"
+      ],
+      "accept": "Show occlusion before and after filtering. Vary sample count, radius and bias. Apply only to ambient light.",
+      "capability": "View-space SSAO"
+    },
+    {
+      "step": "124",
+      "phase": 12,
+      "role": "D",
+      "code": "MAT8",
+      "title": "PBR",
+      "requires": [
+        "PAS5",
+        "MAT7"
+      ],
+      "checks": [],
+      "sources": [
+        "L22"
+      ],
+      "tags": [
+        "3D",
+        "PBR"
+      ],
+      "accept": "Compare roughness and metallic grid with five-map materials. Inspect GGX, Smith and Fresnel under four lights.",
+      "capability": "Microfacet BRDF and PBR maps"
+    },
+    {
+      "step": "125",
+      "phase": 12,
+      "role": "D",
+      "code": "ENV4",
+      "title": "Diffuse IBL",
+      "requires": [
+        "ENV3",
+        "MAT8"
+      ],
+      "checks": [],
+      "sources": [
+        "L23"
+      ],
+      "tags": [
+        "preprocessing",
+        "PBR"
+      ],
+      "accept": "Rotate environment. Toggle background alone and precomputed diffuse ambient. Verify orientation of six faces.",
+      "capability": "HDR panorama conversion to cubemap and convolution"
+    },
+    {
+      "step": "126",
+      "phase": 12,
+      "role": "D",
+      "code": "ENV5",
+      "title": "Specular IBL",
+      "requires": [
+        "ENV4",
+        "TEX3"
+      ],
+      "checks": [],
+      "sources": [
+        "L24"
+      ],
+      "tags": [
+        "preprocessing",
+        "PBR"
+      ],
+      "accept": "Show mip by roughness and integration table. Compare scalar and textured materials without seams.",
+      "capability": "Prefiltered environment and BRDF lookup table"
+    },
+    {
+      "step": "127",
+      "phase": 12,
+      "role": "H",
+      "code": "ANI1",
+      "title": "Skinning",
+      "requires": [
+        "SCN3",
+        "IO2"
+      ],
+      "checks": [],
+      "sources": [
+        "C18"
+      ],
+      "tags": [
+        "preprocessing",
+        "animation"
+      ],
+      "accept": "Load rigged asset such as converted glTF. Inspect hierarchy, inverse bind matrices and four normalized weights. Avoid requiring FBX on web.",
+      "capability": "Hierarchy, weights and clip import"
+    },
+    {
+      "step": "128",
+      "phase": 12,
+      "role": "D",
+      "code": "ANI2",
+      "title": "Clip blending",
+      "requires": [
+        "ANI1",
+        "LIT3"
+      ],
+      "checks": [],
+      "sources": [
+        "C18"
+      ],
+      "tags": [
+        "3D",
+        "animation"
+      ],
+      "accept": "Advance and blend clips via CPU TRS and slerp. Visualize bones. Check position, lit normals and independent materials on two models.",
+      "capability": "Bone palette skinning"
+    }
+  ],
+  "legacy": {
+    "01": [
+      "001"
+    ],
+    "02": [
+      "002"
+    ],
+    "03": [
+      "003",
+      "004"
+    ],
+    "04": [
+      "006",
+      "009"
+    ],
+    "05": [
+      "007",
+      "008"
+    ],
+    "06": [
+      "010",
+      "011"
+    ],
+    "07": [
+      "012"
+    ],
+    "08": [
+      "014"
+    ],
+    "09": [
+      "015"
+    ],
+    "10": [
+      "018"
+    ],
+    "11": [
+      "019"
+    ],
+    "12": [
+      "020"
+    ],
+    "13": [
+      "021"
+    ],
+    "14": [
+      "022",
+      "023"
+    ],
+    "15": [
+      "025"
+    ],
+    "16": [
+      "026"
+    ],
+    "17": [
+      "016"
+    ],
+    "18": [
+      "017"
+    ],
+    "19": [
+      "028"
+    ],
+    "20": [
+      "029"
+    ],
+    "21": [
+      "030"
+    ],
+    "22": [
+      "031"
+    ],
+    "23": [
+      "033"
+    ],
+    "24": [
+      "034"
+    ],
+    "25": [
+      "035"
+    ],
+    "26": [
+      "036"
+    ],
+    "27": [
+      "037",
+      "038"
+    ],
+    "28": [
+      "039"
+    ],
+    "29": [
+      "040"
+    ],
+    "30": [
+      "041"
+    ],
+    "31": [
+      "042"
+    ],
+    "32": [
+      "044"
+    ],
+    "33": [
+      "047"
+    ],
+    "34": [
+      "048"
+    ],
+    "35": [
+      "049"
+    ],
+    "36": [
+      "046"
+    ],
+    "37": [
+      "050"
+    ],
+    "38": [
+      "058"
+    ],
+    "39": [
+      "059"
+    ],
+    "40": [
+      "060"
+    ],
+    "41": [
+      "065"
+    ],
+    "42": [
+      "061"
+    ],
+    "43": [
+      "062"
+    ],
+    "44": [
+      "051"
+    ],
+    "45": [
+      "052"
+    ],
+    "46": [
+      "056"
+    ],
+    "47": [
+      "063",
+      "120"
+    ],
+    "48": [
+      "064",
+      "120"
+    ],
+    "49": [
+      "066"
+    ],
+    "50": [
+      "067"
+    ],
+    "51": [
+      "072"
+    ],
+    "52": [
+      "075"
+    ],
+    "53": [
+      "068"
+    ],
+    "54": [
+      "071"
+    ],
+    "55": [
+      "079"
+    ],
+    "56": [
+      "080"
+    ],
+    "57": [
+      "081"
+    ],
+    "58": [
+      "085"
+    ],
+    "59": [
+      "086"
+    ],
+    "60": [
+      "087"
+    ],
+    "61": [
+      "090"
+    ],
+    "62": [
+      "076"
+    ],
+    "63": [
+      "077"
+    ],
+    "64": [
+      "078"
+    ],
+    "65": [
+      "102"
+    ],
+    "66": [
+      "105"
+    ],
+    "67": [
+      "106"
+    ],
+    "68": [
+      "107"
+    ],
+    "69": [
+      "108"
+    ],
+    "70": [
+      "109"
+    ],
+    "71": [
+      "110"
+    ],
+    "72": [
+      "111"
+    ],
+    "73": [
+      "112"
+    ],
+    "74": [
+      "113"
+    ],
+    "75": [
+      "091"
+    ],
+    "76": [
+      "092"
+    ],
+    "77": [
+      "094"
+    ],
+    "78": [
+      "095"
+    ],
+    "79": [
+      "096"
+    ],
+    "80": [
+      "099"
+    ],
+    "81": [
+      "100"
+    ],
+    "82": [
+      "101"
+    ],
+    "83": [
+      "114"
+    ],
+    "84": [
+      "121"
+    ],
+    "85": [
+      "115"
+    ],
+    "86": [
+      "083"
+    ],
+    "87": [
+      "084"
+    ],
+    "88": [
+      "116"
+    ],
+    "89": [
+      "117"
+    ],
+    "90": [
+      "118"
+    ],
+    "91": [
+      "122"
+    ],
+    "92": [
+      "123"
+    ],
+    "93": [
+      "124"
+    ],
+    "94": [
+      "125"
+    ],
+    "95": [
+      "126"
+    ],
+    "96": [
+      "128"
+    ]
+  },
+  "sourceIndex": {
+    "G1": [
+      "002"
+    ],
+    "G2": [
+      "003",
+      "004"
+    ],
+    "G3": [
+      "006"
+    ],
+    "G4": [
+      "003",
+      "004"
+    ],
+    "G5": [
+      "007"
+    ],
+    "G6": [
+      "010"
+    ],
+    "G7": [
+      "014"
+    ],
+    "G8": [
+      "015"
+    ],
+    "G9": [
+      "030"
+    ],
+    "G10": [
+      "012"
+    ],
+    "G11": [
+      "046"
+    ],
+    "G12": [
+      "018"
+    ],
+    "G13": [
+      "016"
+    ],
+    "G14": [
+      "028",
+      "035"
+    ],
+    "G15": [
+      "076"
+    ],
+    "G16": [
+      "034"
+    ],
+    "G17": [
+      "035"
+    ],
+    "G18": [
+      "036"
+    ],
+    "G19": [
+      "040"
+    ],
+    "G20": [
+      "102",
+      "104"
+    ],
+    "G21": [
+      "038"
+    ],
+    "G22": [
+      "041"
+    ],
+    "G23": [
+      "049"
+    ],
+    "G24": [
+      "059"
+    ],
+    "C1": [
+      "003",
+      "004"
+    ],
+    "C2": [
+      "006",
+      "007"
+    ],
+    "C3": [
+      "014",
+      "046"
+    ],
+    "C4": [
+      "018"
+    ],
+    "C5": [
+      "036"
+    ],
+    "C6": [
+      "037",
+      "038"
+    ],
+    "C7": [
+      "041"
+    ],
+    "C8": [
+      "048"
+    ],
+    "C9": [
+      "059"
+    ],
+    "C10": [
+      "050"
+    ],
+    "C11": [
+      "114"
+    ],
+    "C12": [
+      "060"
+    ],
+    "C13": [
+      "065"
+    ],
+    "C14": [
+      "116"
+    ],
+    "C15": [
+      "117"
+    ],
+    "C16": [
+      "118"
+    ],
+    "C17": [
+      "115"
+    ],
+    "C18": [
+      "127",
+      "128"
+    ],
+    "L1": [
+      "048"
+    ],
+    "L2": [
+      "049"
+    ],
+    "L3": [
+      "050"
+    ],
+    "L4": [
+      "034",
+      "103"
+    ],
+    "L5": [
+      "066"
+    ],
+    "L6": [
+      "015",
+      "064"
+    ],
+    "L7": [
+      "102"
+    ],
+    "L8": [
+      "065"
+    ],
+    "L9": [
+      "076"
+    ],
+    "L10": [
+      "072"
+    ],
+    "L11": [
+      "107"
+    ],
+    "L12": [
+      "048"
+    ],
+    "L13": [
+      "047"
+    ],
+    "L14": [
+      "114",
+      "115"
+    ],
+    "L15": [
+      "121"
+    ],
+    "L16": [
+      "082",
+      "083"
+    ],
+    "L17": [
+      "084"
+    ],
+    "L18": [
+      "116"
+    ],
+    "L19": [
+      "117"
+    ],
+    "L20": [
+      "122"
+    ],
+    "L21": [
+      "123"
+    ],
+    "L22": [
+      "124"
+    ],
+    "L23": [
+      "125"
+    ],
+    "L24": [
+      "126"
+    ],
+    "L25": [
+      "030"
+    ],
+    "A1": [
+      "019"
+    ],
+    "A2": [
+      "008",
+      "023",
+      "028",
+      "029"
+    ],
+    "A3": [
+      "057",
+      "058"
+    ],
+    "A4": [
+      "054",
+      "057",
+      "060",
+      "061"
+    ],
+    "A5": [
+      "062"
+    ],
+    "X1": [
+      "017"
+    ],
+    "X2": [
+      "039"
+    ],
+    "X3": [
+      "066"
+    ],
+    "X4": [
+      "067"
+    ],
+    "X5": [
+      "106"
+    ],
+    "X6": [
+      "110",
+      "111"
+    ],
+    "X7": [
+      "077"
+    ],
+    "X8": [
+      "078"
+    ],
+    "X9": [
+      "112"
+    ],
+    "X10": [
+      "113"
+    ],
+    "X11": [
+      "079"
+    ],
+    "X12": [
+      "101"
+    ],
+    "X13": [
+      "051"
+    ],
+    "X14": [
+      "080"
+    ],
+    "X15": [
+      "109"
+    ],
+    "X16": [
+      "108"
+    ],
+    "X17": [
+      "105"
+    ],
+    "X18": [
+      "086"
+    ],
+    "X19": [
+      "087"
+    ],
+    "X20": [
+      "085"
+    ],
+    "X21": [
+      "095"
+    ],
+    "X22": [
+      "025"
+    ],
+    "P1": [
+      "011",
+      "013",
+      "022",
+      "023",
+      "024",
+      "026"
+    ],
+    "P2": [
+      "049",
+      "051",
+      "052",
+      "053",
+      "054",
+      "055",
+      "056"
+    ],
+    "P3": [
+      "059",
+      "060",
+      "064",
+      "065",
+      "066",
+      "069",
+      "070",
+      "071"
+    ],
+    "P4": [
+      "030",
+      "031",
+      "032",
+      "033"
+    ],
+    "P5": [
+      "011",
+      "013",
+      "091",
+      "092",
+      "093",
+      "094"
+    ],
+    "P6": [
+      "059",
+      "080",
+      "082",
+      "083",
+      "088",
+      "089",
+      "090"
+    ],
+    "P7": [
+      "095",
+      "096",
+      "097",
+      "098",
+      "099",
+      "100"
+    ],
+    "P8": [
+      "009",
+      "063",
+      "064",
+      "119",
+      "120"
+    ],
+    "N2": [
+      "043",
+      "044",
+      "045"
+    ],
+    "N3": [
+      "073",
+      "074",
+      "075"
+    ]
+  }
+}

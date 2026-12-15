@@ -1,0 +1,70 @@
+# Web integration
+
+## 1. Rust, Wasm and TypeScript
+
+```mermaid
+flowchart TD
+    Native & RustWeb --> Core[degu-gfx]
+    JS --> API[TS facade] --> Glue[wasm-bindgen] --> Bridge[degu-web] --> Core
+    Core --> wgpu
+    Core -. optional controls .-> egui
+```
+
+Build degu-web with wasm-pack and --target web as the initial candidate. Generate in a temporary directory. Keep JS glue, Wasm and relative generated dependencies together in dist/wasm. Maintain package.json separately with ESM export dist/index.js and declarations dist/index.d.ts. Resolve assets relative to the module and test under a deployment prefix.
+
+```mermaid
+flowchart TD
+    RustDemo --> Desktop & Browser
+    Browser --> A[Demo Wasm]
+    TSDemo --> Facade["@degu-gfx/core"] --> B[Bridge Wasm]
+    A --> CanvasA[Rust gallery mode]
+    B --> CanvasB[TS gallery mode]
+```
+
+Each web artifact includes its own compiled core. Load only the selected mode. Do not pass handles across Wasm instances. Importing the facade should not create a view. Share a lazy initialization promise per module instance, permit retry after failure and keep each view's state separate.
+
+Send typed arrays in bulk. State when the source may be reused. Avoid JS calls per vertex and persistent views into growable Wasm memory. Measure before adding shared memory or command batching. Deliver callbacks outside active Rust borrows. On dispose cancel animation requests and unregister input, UI and callbacks. Leave the canvas with the page.
+
+## 2. Errors and recovery
+
+Use domain Result values in Rust. Translate once in degu-web and normalize into DeguError extending Error. Synchronous failures throw. Async failures reject. Signal later loop failures through a view channel. Preserve user callback causes and redact credentials. Codes and documented detail fields are stable. Message text can evolve. Reserve panic for internal defects.
+
+| Initial code family | Required handling |
+|---|---|
+| GPU_UNAVAILABLE, UNSUPPORTED_FEATURE | Identify operation and missing capability. Allow host fallback. |
+| INVALID_INDEX, INVALID_MESH, INVALID_VERTEX_LAYOUT | Report location, expected counts or format and received value. Preserve the previous mesh. |
+| STALE_HANDLE, WRONG_OWNER, RESOURCE_IN_USE | Reject before mutation. Name resource kind and operation. |
+| SHADER_INVALID | Include label and available location. Keep the last valid pipeline. |
+| ASSET_LOAD_FAILED | Identify phase and asset. Allow retry. Use AbortError for intentional web cancellation. |
+| DEVICE_LOST | Stop submission and notify once per affected view. |
+| VIEW_DISPOSED | Reject later work except repeated disposal. |
+
+```mermaid
+flowchart TD
+    Edit --> Candidate --> Valid{Valid pipeline?}
+    Valid -->|Yes| Activate
+    Valid -->|No| Diagnostic --> Keep[Keep prior pipeline]
+    Activate & Keep --> Draw
+```
+
+## 3. Asynchronous assets
+
+```mermaid
+flowchart TD
+    File & URL & Memory --> Bytes --> Decode --> Validate --> Upload
+```
+
+The host resolves files, fetch or supplied bytes. Decoders remain CPU-testable without a window. Use host-compatible futures without imposing a Tokio runtime. Start with explicit loads in 014 and consumer-selected placeholders. Check dimensions and budgets before large allocations where possible.
+
+```mermaid
+flowchart TD
+    Result --> Current{Owner, generation and revision valid?}
+    Current -->|No| Discard
+    Current -->|Yes| PrepareGPU --> Check{Still current and valid?}
+    Check -->|Yes| Commit[Swap during update]
+    Check -->|No| Keep[Retain previous asset]
+```
+
+If request B supersedes A, completion of A cannot overwrite B. Recheck after every await and before mutation. Cancel acquisition when practical. Test reversed completions, corrupt data and disposal during a controlled load. Deduplicate only after evidence of duplication. Include color space and decode options in keys. Even shared source bytes need GPU resources per context.
+
+OFF at 057 reads positions and faces with documented variants. Generate missing normals when appropriate. OBJ/MTL at 059 merges separate indices into complete vertices and preserves groups, maps and relative paths. For complex assets prefer glTF 2.0 or GLB. Use offline FBX conversion with [orientation and parity checks](../conventions.md).

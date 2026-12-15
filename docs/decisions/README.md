@@ -1,0 +1,39 @@
+# Architecture decision records
+
+All records below are accepted design decisions. Their status records intent. Implementation evidence belongs to the individual steps. The linked contracts own the operational details.
+
+## ADR-001 · A reusable Rust renderer
+
+**Context.** Educational programs and independent portfolio projects need a common implementation. **Decision.** Use Rust, wgpu and WGSL with optional host adapters. **Alternatives.** Separate JS and native renderers would duplicate semantics. A complete game engine would absorb application-specific rules. **Consequence.** Check device limits per scene. Desktop and WebGPU are the initial targets. Treat a reduced WebGL2 profile as a separate experiment. See [vision](../vision.md) and 001.
+
+## ADR-002 · Two sources and three executions
+
+**Context.** Running one Rust demo in JS would leave TS consumption untested. **Decision.** Share Rust scenes across desktop and Wasm, and write each TS scene against the public package. **Alternative.** Translating demonstrations only at selected milestones leaves gaps between releases. **Consequence.** Budget for two implementations, shared data and three observations. See [planning](../planning/README.md), 001 and 005.
+
+## ADR-003 · Z-up world
+
+**Context.** Ground-based examples benefit from a consistent XY plane. **Decision.** Use a right-handed Z-up world. **Alternative.** An earlier Y-up default would remove one conversion for glTF but change the chosen world convention. **Consequence.** Convert once at import and test skeletons and cameras. See [conventions](../conventions.md), 035 and 127.
+
+## ADR-004 · Coordinated workspaces and separate web products
+
+**Context.** One change often touches both consumers. **Decision.** Use Cargo and npm workspaces with a private bridge, a handwritten facade and separate gallery Wasm. **Alternatives.** Independent repositories complicate atomic updates. Direct generated exports couple public code to the generator. **Consequence.** Test packaged outputs away from workspace links. See [repository](../architecture/repository.md) and 005.
+
+## ADR-005 · Independent GPU context
+
+**Context.** Surface changes and device loss have different recovery costs. **Decision.** View owns independent context and presentation components. **Alternatives.** A global device obscures ownership. A device per mesh prevents ordinary sharing. **Consequence.** Borrow context temporarily and distinguish resize from device loss. See [resources](../architecture/resources.md) and 001.
+
+## ADR-006 · Typed generational identities
+
+**Context.** Deletion, async requests and reusable slots can leave stale references. **Decision.** Scope handles by owner, type and generation. **Alternatives.** Raw indices can silently resolve a new object. Permanent mutable references conflict with callbacks and JS lifetimes. **Consequence.** Validate before mutation and track actual resource users. See [resources](../architecture/resources.md), 016 and 042.
+
+## ADR-007 · Retained hierarchy and explicit passes
+
+**Context.** The first examples need little infrastructure. **Decision.** Keep local transforms authoritative and encode ordered passes directly. **Alternatives.** An upfront ECS or render graph adds scheduling and lifetime machinery before its benefit can be measured. **Consequence.** Review at 072, 117 and 123 with evidence. See [rendering](../architecture/rendering.md).
+
+## ADR-008 · Bounded controls and independent inspection
+
+**Context.** Lessons need in-canvas interaction while web applications may already own navigation. **Decision.** Expose a small egui control vocabulary and independent inspection operations. **Alternatives.** A full wrapper duplicates egui. DOM-only controls leave desktop examples behind. **Consequence.** Arbitrate focus and accept external DOM input. See [public behavior](../api/contract.md), 012 and 032.
+
+## ADR-009 · Version public behavior across languages
+
+**Context.** Updated gallery code can mask a broken consumer. **Decision.** Keep historic fixtures, coordinate public versions and version shader contracts explicitly. **Alternative.** Independent version lines save occasional releases but complicate cross-client diagnostics. **Consequence.** Validate both artifacts, handle partial publication and preserve migration instructions. See [distribution](../development/release.md) and 005.

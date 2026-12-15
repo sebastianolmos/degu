@@ -1,0 +1,31 @@
+# Using the learning plan
+
+Start with [the learning path](roadmap.md). Search the [capability index](capabilities.md) by code to find prerequisites, direct consumers, source references and the 96-step crosswalk. The 12 phases and 128 positions describe one teaching order. A direct requirement means that this exercise relies on previous work. It does not force an application to import those demonstrations or their UI.
+
+| Role | Meaning | Acceptance |
+|---|---|---|
+| D · 63 | Candidate graphics capability | Exercise the smallest reusable operation. Inclusion here does not guarantee a new public API. |
+| H · 15 | Host integration or adapter | Check lifecycle or interoperability in the relevant environment. |
+| E · 40 | Technique assembled in example code | Keep the algorithm visible. |
+| P · 8 | External port | Compare the declared reference behavior. |
+| N · 2 | New external application | Check parameters and outputs. |
+
+Each internal step has a Rust and TS teaching path, with Rust also running in the browser. Share assets, WGSL, inputs and expected outcomes. Keep instructional geometry generation visible in both languages. A host-specific check such as page scroll applies only to that host. Multiple steps may share a scene. A port lives elsewhere, may choose its own client and becomes eligible once its checks pass. Independent branches can proceed.
+
+## First boundary
+
+001 delivers configurable clear color in a desktop window and a canvas through both web clients. Include resize, zero-size suspension, recovery and missing-adapter diagnostics. Keep the host loop minimal. 002 adds vertices and the first color shader. 003 adds indices and a semantic registry. 004 derives lines from triangle edges. 005 reuses 003 in clean packaged consumers. A distribution rehearsal does not authorize publication.
+
+## Maintenance
+
+For a compact, read-only lookup run `python docs/planning/render.py --step 001` from the repository root. The capability field identifies the technical operation independently of its teaching example.
+
+[plan.json](plan.json) owns the ordered rows, English acceptance text, tags and links. Run `python docs/planning/render.py` from the repository root after editing, then `python docs/planning/render.py --check` with Python 3.10+. Both Markdown tables are generated. Review changes to baseline counts in the script when deliberately expanding scope. Runtime demo keys, implementation paths and results belong in the future gallery catalog. Do not invent executed results from planned rows.
+
+Each row lists immediate motivations. The historical index also covers preparatory work, so it need not be the exact inverse of those labels. The legacy table maps earlier positions to current steps. Numeric identifiers are strings with leading zeros. Tags are additive filters. Initial capture in 110 is preprocessing, repeated capture in 111 is a pass and wireframe is geometry inspection.
+
+## Evidence map
+
+G1–24 refer to grafica at 49ae2d7. C1–18 refer to cgraphics_cpp at 81c1985. L1–25 refer to LearnOpenGL at a545a70. A1–5 cover water and teaching sessions 3, 5, 8 and 11. X labels the original additional exercises. P and N are in [consumer contracts](consumers.md). N1 referred to existing ports. Prefix local audit identifiers by consumer when ambiguous. P1.A1 is distinct from A1.
+
+The design derives from recorded audits. Reproduction of the originals is unverified here. C17 is incomplete. Use L14 for additional cascade evidence and check 8.guest/2021/2.csm. C11's limited point projection and L15's six-face shadows are distinct. G15 and L9 can use expansion and normal segments without a geometry shader. C18 can use converted assets. A1 changes UV only. A2 uses Hermite and Bézier with circle contacts. A3 and A4 use OFF, A4 uses an atlas sky and A5 returns to one light. Preserve 061 as a regression.
