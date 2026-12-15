@@ -1,8 +1,8 @@
 # Current state
 
-**Baseline** · 001a verified. The developer confirmed the native blue clear worked on Windows after the switch to Direct3D 12 for the Intel UHD Graphics 630. The full 001 step remains open.
+**Baseline** · 001a through 001c verified. On Windows the developer confirmed the blue clear, color toggle, resize, minimize and restore, and separate zero-width and zero-height suspension and restoration. The native demo uses Direct3D 12 by default on Windows. The full 001 step remains open.
 
-**Active work** · 001b. See the [native launch instructions and controls](../README.md#run-the-native-surface-clear).
+**Active work** · None. See the [Rust/WebAssembly launch instructions and controls](../README.md#run-the-rustwebassembly-surface-clear).
 
 ## 001 Surface lifecycle
 
@@ -18,12 +18,12 @@ The agent builds the affected clients and runs applicable automated checks. The 
 | 001d | Add the private Wasm bridge, public TypeScript facade and independent TypeScript demo. | Repeat the 001c canvas checks through the public facade. |
 | 001e | Verify end-to-end behavior in all three clients and simulate a missing adapter to check the diagnostic. | Run Rust native, Rust/Wasm and TypeScript end to end. Confirm the missing-adapter diagnostic gives an actionable next step. |
 
-**Implementation** · 001b complete. The native demo toggles blue and amber, coalesces resize events before redraw, suspends acquisition at zero extent and repairs stale or lost surfaces.
+**Implementation** · 001c adds an HTML canvas host to the Rust clear demo and reuses its color, sizing and recovery logic.
 
-**Automated verification** · Passed in the 001b working tree on `x86_64-pc-windows-msvc`. `cargo test --locked --offline --workspace` passed two tests covering both zero dimensions, restoration, resize coalescing and reconfiguration. The locked native build, Clippy with `-D warnings`, Cargo format and planning checks passed. Browser checks apply when the browser clients are added.
+**Automated verification** · Passed in the 001c working tree with Rust 1.100.1. The locked native build and both shared presentation tests passed on `x86_64-pc-windows-msvc`. The release library built for `wasm32-unknown-unknown`, `wasm-bindgen` 0.2.130 generated the web files, and Node 26 initialized the Wasm and found the demo exports. Clippy passed with `-D warnings` for both targets. Rust format, browser host syntax and planning checks passed.
 
-**Manual verification** · 001b pending. Run `cargo run --locked -p degu-demos` from the repository root. Verify the color toggle, resize, minimize and restore, then independently force each zero dimension and restore the window extent using the documented controls.
+**Manual verification** · 001c passed. The developer confirmed the Rust/WebAssembly demo worked in the browser.
 
-**Resume** · Record the 001b visual result. The [acceptance row](planning/roadmap.md#01--foundations-and-inspection) and [first boundary](planning/README.md#first-boundary) cover the full 001 step.
+**Resume** · 001d awaits authorization. The [acceptance row](planning/roadmap.md#01--foundations-and-inspection) and [first boundary](planning/README.md#first-boundary) cover the full 001 step.
 
 Keep this file short. Replace obsolete resume notes. Link durable evidence from the active brief or change history rather than appending a diary. See [workflow](development/workflow.md).

@@ -315,6 +315,9 @@ name = "degu-demos"
 version = "0.1.0"
 dependencies = [
  "pollster",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "wgpu",
  "winit",
 ]

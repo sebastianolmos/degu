@@ -85,6 +85,11 @@ impl ClearDemo {
         self.amber = !self.amber;
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn max_texture_dimension_2d(&self) -> u32 {
+        self.device.limits().max_texture_dimension_2d
+    }
+
     pub(super) fn draw(
         &mut self,
         recreate_surface: impl Fn() -> Result<wgpu::Surface<'static>, wgpu::CreateSurfaceError>,
