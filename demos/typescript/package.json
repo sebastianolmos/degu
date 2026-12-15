@@ -1,0 +1,16 @@
+{
+  "name": "@degu-gfx/demo-typescript",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/scenes/surface-clear.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@degu-gfx/core": "0.1.0"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  }
+}

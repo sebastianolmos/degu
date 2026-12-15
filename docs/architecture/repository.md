@@ -4,7 +4,7 @@ The following layout is the target through 005. Add files when their first use a
 
 ## 1. One repository
 
-Keep coordinated public APIs, bridge, Rust and TS demos and gallery together so a change can be reviewed end to end. External consumers install the public packages in independent repositories.
+Keep coordinated public APIs, bridge, Rust and TS demos and gallery together so a change can be reviewed end to end. External consumers install the public packages in independent repositories. Planned ports and standalone projects such as Space War, Crazy Racer and EDP Aquarium live in external repositories. Their roadmap entries are DEGU capability and validation milestones. Keep their implementations outside `demos/`, `apps/` and the DEGU workspaces.
 
 ## 2. Cargo workspace
 
@@ -16,7 +16,7 @@ Use a virtual root Cargo.toml with explicit resolver (initial candidate 3, valid
 |---|---|---|
 | crates/degu-gfx | degu-gfx library | Only initial crates.io candidate. lib.rs exports the public API. Start with view, private rendering and target-specific platform code. Add mesh validation in the geometry steps. |
 | crates/degu-web | private cdylib | wasm32-unknown-unknown entry for wasm-bindgen. Mark publish = false. |
-| demos/rust | private degu-demos rlib, cdylib and native binary | The native main and gallery Wasm entry reuse the library's scene registry. Avoid compiling scene modules twice in the binary. |
+| demos/rust | private degu-demos rlib, cdylib and native binary | The native runner and gallery Wasm entry reuse the same scene modules from the library. |
 
 ## 4. npm workspace
 
@@ -24,15 +24,21 @@ Keep the root, demos/typescript and apps/gallery private. packages/core owns the
 
 ## 5. Dependency boundaries
 
-The core owns validation and rendering. The bridge owns conversion. The public facade owns JS ergonomics. A demo owns teaching logic. The gallery selects and mounts. A change in gallery layout must leave the library installable on its own.
+The core owns validation and rendering. The bridge owns conversion. The public facade owns JS ergonomics. Each example is self-contained in the graphics concept it teaches and calls DEGU's public APIs directly. Keep geometry, materials, scene setup, parameters, animation, action interpretation and example-specific controls with the lesson where applicable. Keep the API calls that teach the concept visible in the scene code.
 
-## 6. Semantic keys
+Shared hosts may initialize windows, canvases and WebAssembly, handle platform integration and event loops, receive and dispatch events, select and mount examples, and manage their lifecycle. A change in gallery layout must leave the library installable on its own.
 
-Use indexed-quad as the stable key for 003. Map it to demos/rust/src/scenes/indexed_quad.rs and demos/typescript/src/indexed-quad.ts. Keep demos/shared/catalog.json for key, step, title, tags and shared criteria, verified against the [plan](../planning/README.md). Use explicit Rust function and TS module registries. Derive selection from key, independent of ordering.
+## 6. Example layout and semantic keys
+
+Place Rust examples in `demos/rust/src/scenes/` and TypeScript examples in `demos/typescript/src/scenes/`. Start simple examples in one file per language. Use semantically equivalent `snake_case` Rust module names and `kebab-case` TypeScript file names. Use stable roadmap and catalog keys when defined. Keep numeric step IDs in the roadmap and catalog. For example, `indexed-quad` maps to `scenes/indexed_quad.rs` and `scenes/indexed-quad.ts`.
+
+Give an example its own directory when it has distinct, cohesive responsibilities or when splitting the file helps readers follow the graphics concept. Prefer `scenes/example_name/mod.rs` and `scenes/example_name/<supporting_module>.rs` in Rust, and `scenes/example-name/index.ts` and `scenes/example-name/<supporting-module>.ts` in TypeScript. Let clarity guide the split, independent of line count. Internal files can differ across languages while the behavior and lesson stay equivalent.
+
+When the runtime catalog arrives, keep key, step, title, tags and shared criteria in `demos/shared/catalog.json`, verified against the [plan](../planning/README.md). Use explicit Rust function and TS module registries. Derive selection from key, independent of ordering.
 
 ## 7. Asset ownership
 
-Include built-in shader sources under crates/degu-gfx/src/shaders and verify inclusion in the crate. Store teaching WGSL in demos/shared/shaders and educational assets under demos/shared. Resolve native assets without depending on the launch directory and web assets relative to the deployed base. Keep port-specific resources outside. Record provenance and redistribution rights. Ignore generated target, dist and Wasm output directories selectively.
+Include built-in shader sources under crates/degu-gfx/src/shaders and verify inclusion in the crate. Store shared teaching WGSL in `demos/shared/shaders` and shared textures, models and other educational data under `demos/shared/`. Resolve native assets without depending on the launch directory and web assets relative to the deployed base. Keep port-specific resources outside. Record provenance and redistribution rights. Ignore generated target, dist and Wasm output directories selectively.
 
 ## 8. Allowed dependencies
 

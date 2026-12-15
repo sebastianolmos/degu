@@ -1,0 +1,347 @@
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+#[cfg(not(target_arch = "wasm32"))]
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ViewError {
+    #[error("Could not initialize the GPU. {0}")]
+    GpuUnavailable(String),
+    #[error("Surface presentation failed. {0}")]
+    Surface(String),
+    #[error("Clear color components must be finite and between 0 and 1")]
+    InvalidClearColor,
+    #[error("The graphics device was lost")]
+    DeviceLost,
+}
+
+fn gpu_unavailable(reason: impl std::fmt::Display) -> ViewError {
+    #[cfg(not(target_arch = "wasm32"))]
+    let recovery = "Check that a compatible GPU is available and update its driver. If WGPU_BACKEND is set, unset it and retry.";
+    #[cfg(target_arch = "wasm32")]
+    let recovery = "Enable hardware acceleration in your browser, then reload. If the issue persists, try another WebGPU-capable browser.";
+    ViewError::GpuUnavailable(format!("{reason}. {recovery}"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+type SurfaceFactory = Box<
+    dyn Fn(&wgpu::Instance) -> Result<wgpu::Surface<'static>, wgpu::CreateSurfaceError>
+        + Send
+        + Sync,
+>;
+#[cfg(target_arch = "wasm32")]
+type SurfaceFactory =
+    Box<dyn Fn(&wgpu::Instance) -> Result<wgpu::Surface<'static>, wgpu::CreateSurfaceError>>;
+
+#[derive(Default)]
+struct PresentationSize {
+    requested: (u32, u32),
+    configured: Option<(u32, u32)>,
+}
+
+impl PresentationSize {
+    fn resize(&mut self, width: u32, height: u32) {
+        self.requested = (width, height);
+        if width == 0 || height == 0 {
+            self.configured = None;
+        }
+    }
+
+    fn prepare_frame(
+        &mut self,
+        configure: impl FnOnce(u32, u32) -> Result<(), ViewError>,
+    ) -> Result<bool, ViewError> {
+        let (width, height) = self.requested;
+        if width == 0 || height == 0 {
+            return Ok(false);
+        }
+        if self.configured != Some(self.requested) {
+            configure(width, height)?;
+            self.configured = Some(self.requested);
+        }
+        Ok(true)
+    }
+}
+
+/// An independently configured window or canvas presenting a clear color.
+pub struct View {
+    surface: Option<wgpu::Surface<'static>>,
+    adapter: wgpu::Adapter,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    instance: wgpu::Instance,
+    create_surface: SurfaceFactory,
+    size: PresentationSize,
+    clear_color: wgpu::Color,
+    device_lost: Arc<AtomicBool>,
+}
+
+impl View {
+    /// Mount a window on the host display. The view retains the handle for surface recovery.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn from_window<W, D>(window: Arc<W>, display: D) -> Result<Self, ViewError>
+    where
+        W: HasWindowHandle + Send + Sync + 'static,
+        D: HasDisplayHandle + std::fmt::Debug + Send + Sync + 'static,
+    {
+        let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display));
+        if cfg!(target_os = "windows") {
+            // Avoid the Intel Vulkan startup failure observed in the native demo.
+            descriptor.backends = wgpu::Backends::DX12;
+        }
+        descriptor.backends = descriptor.backends.with_env();
+        Self::new(
+            descriptor,
+            Box::new(move |instance| {
+                instance.create_surface(wgpu::SurfaceTarget::from_window_without_display(
+                    Arc::clone(&window),
+                ))
+            }),
+        )
+        .await
+    }
+
+    /// Mount a canvas using the browser's WebGPU implementation.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn from_canvas(canvas: web_sys::HtmlCanvasElement) -> Result<Self, ViewError> {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::BROWSER_WEBGPU;
+        Self::new(
+            descriptor,
+            Box::new(move |instance| {
+                instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
+            }),
+        )
+        .await
+    }
+
+    async fn new(
+        descriptor: wgpu::InstanceDescriptor,
+        create_surface: SurfaceFactory,
+    ) -> Result<Self, ViewError> {
+        if !descriptor
+            .backends
+            .intersects(wgpu::Instance::enabled_backend_features())
+        {
+            return Err(gpu_unavailable(format_args!(
+                "No graphics backend available for the requested selection ({:?})",
+                descriptor.backends
+            )));
+        }
+        let instance = wgpu::Instance::new(descriptor);
+        let surface =
+            create_surface(&instance).map_err(|error| ViewError::Surface(error.to_string()))?;
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                compatible_surface: Some(&surface),
+                ..Default::default()
+            })
+            .await
+            .map_err(|error| {
+                gpu_unavailable(format_args!(
+                    "Could not find a compatible graphics adapter ({error})"
+                ))
+            })?;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .map_err(|error| {
+                gpu_unavailable(format_args!("Could not open the graphics device ({error})"))
+            })?;
+        let device_lost = Arc::new(AtomicBool::new(false));
+        let lost = Arc::clone(&device_lost);
+        device.set_device_lost_callback(move |_, _| lost.store(true, Ordering::Release));
+        Ok(Self {
+            surface: Some(surface),
+            adapter,
+            device,
+            queue,
+            instance,
+            create_surface,
+            size: PresentationSize::default(),
+            clear_color: wgpu::Color::BLACK,
+            device_lost,
+        })
+    }
+
+    /// Set the physical pixel dimensions. Either zero dimension suspends acquisition.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        let limit = self.device.limits().max_texture_dimension_2d;
+        self.size.resize(width.min(limit), height.min(limit));
+    }
+
+    /// Set the linear RGBA clear color used by the next draw.
+    pub fn set_clear_color(&mut self, [r, g, b, a]: [f64; 4]) -> Result<(), ViewError> {
+        if [r, g, b, a]
+            .into_iter()
+            .any(|channel| !(0.0..=1.0).contains(&channel))
+        {
+            return Err(ViewError::InvalidClearColor);
+        }
+        self.clear_color = wgpu::Color { r, g, b, a };
+        Ok(())
+    }
+
+    /// Clear and present a frame when ready. The host callback runs just before presentation.
+    pub fn draw(&mut self, before_present: impl FnOnce()) -> Result<(), ViewError> {
+        use wgpu::CurrentSurfaceTexture;
+
+        // Allow one immediate retry after repairing the surface.
+        for _ in 0..2 {
+            if self.device_lost.load(Ordering::Acquire) {
+                return Err(ViewError::DeviceLost);
+            }
+            let ready = self.size.prepare_frame(|width, height| {
+                let surface = match &self.surface {
+                    Some(surface) => surface,
+                    None => self.surface.insert(
+                        (self.create_surface)(&self.instance)
+                            .map_err(|error| ViewError::Surface(error.to_string()))?,
+                    ),
+                };
+                let config = surface
+                    .get_default_config(&self.adapter, width, height)
+                    .ok_or_else(|| {
+                        ViewError::Surface(
+                            "The graphics adapter cannot configure the surface".into(),
+                        )
+                    })?;
+                surface.configure(&self.device, &config);
+                Ok(())
+            })?;
+            if !ready {
+                return Ok(());
+            }
+
+            let surface = self.surface.as_ref().expect("a configured surface exists");
+            let frame = match surface.get_current_texture() {
+                CurrentSurfaceTexture::Success(frame) => frame,
+                CurrentSurfaceTexture::Suboptimal(frame) => {
+                    self.size.configured = None;
+                    frame
+                }
+                CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Occluded => return Ok(()),
+                CurrentSurfaceTexture::Outdated => {
+                    self.size.configured = None;
+                    continue;
+                }
+                CurrentSurfaceTexture::Lost => {
+                    self.surface = None;
+                    self.size.configured = None;
+                    continue;
+                }
+                CurrentSurfaceTexture::Validation => {
+                    return Err(ViewError::Surface(
+                        "Surface acquisition failed validation".into(),
+                    ));
+                }
+            };
+            self.present(frame, before_present);
+            return Ok(());
+        }
+        Ok(())
+    }
+
+    fn present(&self, frame: wgpu::SurfaceTexture, before_present: impl FnOnce()) {
+        let color = self.clear_color;
+        let view = frame.texture.create_view(&Default::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+
+        // The load operation fills the attachment when the pass begins.
+        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Surface clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(color),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        }));
+
+        self.queue.submit([encoder.finish()]);
+        before_present();
+        self.queue.present(frame);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PresentationSize, ViewError};
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn unavailable_backend_fails_before_creating_a_surface() {
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::BROWSER_WEBGPU;
+        let result = pollster::block_on(super::View::new(
+            descriptor,
+            Box::new(|_| panic!("created a surface without a supported backend")),
+        ));
+        let Err(error @ ViewError::GpuUnavailable(_)) = result else {
+            panic!("expected GpuUnavailable for a browser-only backend on native");
+        };
+        let message = error.to_string();
+        assert!(message.contains("No graphics backend available"));
+        assert!(message.contains("unset it and retry"));
+    }
+
+    #[test]
+    fn suspends_at_either_zero_dimension_and_reconfigures_on_restore() {
+        for (width, height) in [(0, 480), (640, 0)] {
+            let mut size = PresentationSize::default();
+            size.resize(640, 480);
+            assert!(size.prepare_frame(|_, _| Ok(())).unwrap());
+            size.resize(width, height);
+            assert!(
+                !size
+                    .prepare_frame(|_, _| panic!("configured at zero size"))
+                    .unwrap()
+            );
+            size.resize(640, 480);
+            let mut restored = None;
+            assert!(
+                size.prepare_frame(|w, h| {
+                    restored = Some((w, h));
+                    Ok(())
+                })
+                .unwrap()
+            );
+            assert_eq!(restored, Some((640, 480)));
+        }
+    }
+
+    #[test]
+    fn coalesces_resizes_and_reconfigures_after_invalidation() {
+        let mut size = PresentationSize::default();
+        size.resize(640, 480);
+        size.resize(800, 600);
+        assert!(
+            size.prepare_frame(|w, h| {
+                assert_eq!((w, h), (800, 600));
+                Ok(())
+            })
+            .unwrap()
+        );
+        assert!(
+            size.prepare_frame(|_, _| panic!("configured twice"))
+                .unwrap()
+        );
+        size.configured = None;
+        assert!(
+            size.prepare_frame(|_, _| Err(ViewError::Surface("configuration failed".into())))
+                .is_err()
+        );
+        assert_eq!(size.configured, None);
+        assert!(size.prepare_frame(|_, _| Ok(())).unwrap());
+    }
+}
