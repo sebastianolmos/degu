@@ -1,3 +1,8 @@
+// Both web clients start blue. Toggle to amber and drag the bottom-right corner
+// to check that the color fills the resized canvas. In Render size, try Zero width
+// and Zero height separately. The status should show a pause and the last frame may
+// remain visible. Toggle while paused, then select Canvas size to see the new color.
+
 const canvas = document.querySelector("#surface");
 const toggle = document.querySelector("#toggle");
 const extent = document.querySelector("#extent");
@@ -28,6 +33,7 @@ function run(demo) {
   function draw() {
     frame = null;
     const { width, height } = canvas.getBoundingClientRect();
+    // Pass physical pixel dimensions to the demo while keeping the canvas layout.
     const scale = window.devicePixelRatio;
     const pixelWidth = extent.value === "width" ? 0 : Math.round(width * scale);
     const pixelHeight = extent.value === "height" ? 0 : Math.round(height * scale);

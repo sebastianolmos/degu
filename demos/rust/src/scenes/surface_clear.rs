@@ -1,3 +1,9 @@
+//! The scene chooses the clear color while the host supplies physical pixel sizes.
+//! `View` configures the latest nonzero size before acquiring a frame. It refreshes
+//! an outdated configuration and recreates a lost surface. The render pass fills
+//! the acquired image with `LoadOp::Clear` and keeps it with `StoreOp::Store` for
+//! presentation.
+
 use degu_gfx::{View, ViewError};
 
 pub(crate) struct ClearDemo {

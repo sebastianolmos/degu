@@ -1,3 +1,9 @@
+//! The surface starts blue. Press Space to alternate blue and amber, then resize,
+//! minimize, and restore the window to check that the selected color persists.
+//! Press 1 for zero width or 2 for zero height. Change color while rendering is
+//! suspended and press 0 to check that the new color appears at the window's size.
+//! The last frame may remain visible while suspended. Use the close button to exit.
+
 use std::{error::Error, sync::Arc};
 
 use degu_gfx::{View, ViewError};
@@ -37,7 +43,7 @@ impl NativeDemo {
         let window = Arc::new(
             event_loop.create_window(
                 Window::default_attributes()
-                    .with_title("DEGU 001b - Surface clear")
+                    .with_title("DEGU 001 - Surface Clear")
                     .with_inner_size(LogicalSize::new(640, 480)),
             )?,
         );

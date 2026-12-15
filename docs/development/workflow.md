@@ -31,7 +31,7 @@ When the user explicitly requests implementation, analyze, implement, test, corr
 - Acceptance requires evidence of the stated interaction and outcome, safe failure in the negative case and regression coverage where it exists. Record a visual check as passed only with valid automated evidence or explicit confirmation from the developer.
 - A DEGU demonstration has two source implementations and evidence for Rust native, Rust/Wasm and TS. Record host-only checks separately. External P/N milestones use their own contracts in separate repositories.
 - Track **implementation complete**, **automated verification passed** and **manual verification pending** separately. Mark automated verification passed when all applicable automated checks have run and passed. Record a failing check as failed. For pending checks, identify the gap and smallest reproduction. Give a reason for any inapplicable check.
-- Public behavior, learning notes, controls and relevant tests agree. A breaking change follows the compatibility policy. Update planning data only when the intended plan changes.
+- Public behavior, learning notes, controls and relevant tests agree. A breaking change follows the compatibility policy.
 - Inspect tracked and new files with Git. Preserve unrelated changes. No credentials, generated build directories or unlicensed assets in the change.
 - A completed step has all required evidence. Keep the last verified step unchanged until the evidence is complete. Record any regression or implementation blocker. When only the developer's manual checks remain, hand off the completed implementation with those checks pending and end the task without waiting or trying to perform them. Record explicit confirmation when the developer provides it, including with a request for the next increment.
 
@@ -45,7 +45,7 @@ Use a short record per relevant client in the brief or PR. Include revision or w
 
 > Rust/Wasm · build passed locally · browser lacks an adapter · successful clear and resize pending on WebGPU hardware. The missing-adapter diagnostic passed separately.
 
-Maintain a single [status page](../status.md) with last verified step, active brief, current result, evidence links, outstanding failures or blockers and next action. Store historical details in the issue, PR or Git history. Check for changes since the handoff before resuming. Never infer completion from step numbering.
+Keep the [status page](../status.md) operational and rotating. Record the last verified step, active work, relevant results, risks, blockers and next action. Replace obsolete entries and link to detailed historical evidence in PRs, issues, commits or test artifacts. Record implementation progress here and use the [documentation ownership guide](maintenance.md) to decide which other documents need updates. Check for changes since the handoff before resuming. Never infer completion from step numbering.
 
 ## Planning utilities
 

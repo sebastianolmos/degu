@@ -1,3 +1,4 @@
+// Use the same palette as Rust. The public facade delegates rendering to its private Wasm bridge.
 import { createView, type ClearColor } from "@degu-gfx/core";
 import palette from "../../../shared/surface-colors.json";
 
