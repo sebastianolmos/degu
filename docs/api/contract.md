@@ -6,6 +6,10 @@ These twelve decisions define consumer expectations. Method spellings, modules, 
 
 Offer a native runner, asynchronous Rust canvas mounting and asynchronous createView for TS. Hosts may supply a window or canvas. A missing adapter produces a useful typed failure. Stop acquisition at zero size. An automatic loop and manual frame calls on the same active clock conflict. Start and stop are repeatable. Dispose is idempotent. Subsequent use fails. Device loss reaches the host.
 
+001d exposes `degu_gfx::View::from_window` on native and `View::from_canvas` on Wasm. Set the linear RGBA clear color with `set_clear_color`, pass physical pixels to `resize` and request a frame with `draw`. The native host can notify its window immediately before presentation through the callback passed to `draw`.
+
+In TypeScript, `createView(canvas, clearColor)` from `@degu-gfx/core` returns an empty view with `setClearColor`, `resize`, `draw` and `dispose`. Both clients suspend acquisition at zero width or height and use the last requested size on the next draw. The facade reports failures as `DeguError` with a `code` and releases the view on `dispose`. [TypeScript entry](../../packages/core/src/index.ts)
+
 ## 2. Scenes
 
 Begin with a default retained scene and implicit root. Permit direct insertion of primitive and material descriptors. A renderable node references resources held by the context. Instantiate a reusable description into distinct subtrees with independent poses. Keep camera selection per view. Avoid requiring a scene builder for a triangle.

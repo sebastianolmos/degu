@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DEGU | Surface clear</title>
+<main>
+  <h1>Surface clear</h1>
+  <nav aria-label="Demo client" class="controls">
+    <a href="?mode=rust" id="rust-mode">Rust/Wasm</a>
+    <a href="?mode=typescript" id="typescript-mode">TypeScript</a>
+  </nav>
+  <p>Drag the bottom-right corner to resize the canvas.</p>
+  <div class="controls">
+    <button id="toggle" disabled>Toggle color</button>
+    <label for="extent">Render size
+      <select id="extent" disabled>
+        <option value="canvas">Canvas size</option>
+        <option value="width">Zero width</option>
+        <option value="height">Zero height</option>
+      </select>
+    </label>
+  </div>
+  <div class="surface"><canvas id="surface" aria-label="WebGPU clear color"></canvas></div>
+  <p id="status" role="status">Starting WebGPU…</p>
+</main>
+<script type="module" src="./main.mjs"></script>
+</html>

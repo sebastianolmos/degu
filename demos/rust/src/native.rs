@@ -1,5 +1,6 @@
 use std::{error::Error, sync::Arc};
 
+use degu_gfx::{View, ViewError};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalSize},
@@ -28,17 +29,7 @@ enum ExtentOverride {
 struct NativeDemo {
     clear: ClearDemo,
     window: Arc<Window>,
-    instance: wgpu::Instance,
     extent_override: ExtentOverride,
-}
-
-fn window_surface(
-    instance: &wgpu::Instance,
-    window: &Arc<Window>,
-) -> Result<wgpu::Surface<'static>, wgpu::CreateSurfaceError> {
-    instance.create_surface(wgpu::SurfaceTarget::from_window_without_display(
-        Arc::clone(window),
-    ))
 }
 
 impl NativeDemo {
@@ -51,21 +42,14 @@ impl NativeDemo {
             )?,
         );
 
-        let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
+        let view = pollster::block_on(View::from_window(
+            Arc::clone(&window),
             event_loop.owned_display_handle(),
-        ));
-        if cfg!(target_os = "windows") {
-            // Limit backend initialization to DX12 to avoid the observed Intel Vulkan driver crash.
-            descriptor.backends = wgpu::Backends::DX12;
-        }
-        descriptor.backends = descriptor.backends.with_env();
-        let instance = wgpu::Instance::new(descriptor);
-        let surface = window_surface(&instance, &window)?;
-        let clear = pollster::block_on(ClearDemo::new(&instance, surface))?;
+        ))?;
+        let clear = ClearDemo::new(view)?;
         let mut demo = Self {
             clear,
             window,
-            instance,
             extent_override: ExtentOverride::default(),
         };
         demo.resize(demo.window.inner_size());
@@ -82,26 +66,24 @@ impl NativeDemo {
         self.window.request_redraw();
     }
 
-    fn key_pressed(&mut self, key: Key) {
+    fn key_pressed(&mut self, key: Key) -> Result<(), ViewError> {
         match key.as_ref() {
             Key::Named(NamedKey::Space) => {
-                self.clear.toggle_color();
+                self.clear.toggle_color()?;
                 self.window.request_redraw();
-                return;
+                return Ok(());
             }
             Key::Character("1") => self.extent_override = ExtentOverride::ZeroWidth,
             Key::Character("2") => self.extent_override = ExtentOverride::ZeroHeight,
             Key::Character("0") => self.extent_override = ExtentOverride::WindowSize,
-            _ => return,
+            _ => return Ok(()),
         }
         self.resize(self.window.inner_size());
+        Ok(())
     }
 
-    fn draw(&mut self) -> Result<(), Box<dyn Error>> {
-        self.clear.draw(
-            || window_surface(&self.instance, &self.window),
-            || self.window.pre_present_notify(),
-        )
+    fn draw(&mut self) -> Result<(), ViewError> {
+        self.clear.draw(|| self.window.pre_present_notify())
     }
 }
 
@@ -139,11 +121,13 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed && !event.repeat =>
             {
-                demo.key_pressed(event.logical_key);
+                if let Err(error) = demo.key_pressed(event.logical_key) {
+                    self.fail(event_loop, error.into());
+                }
             }
             WindowEvent::RedrawRequested => {
                 if let Err(error) = demo.draw() {
-                    self.fail(event_loop, error);
+                    self.fail(event_loop, error.into());
                 }
             }
             _ => {}

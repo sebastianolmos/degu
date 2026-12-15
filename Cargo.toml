@@ -1,5 +1,5 @@
 [workspace]
-members = ["demos/rust"]
+members = ["crates/degu-gfx", "crates/degu-web", "demos/rust"]
 resolver = "3"
 
 [workspace.package]
@@ -8,5 +8,10 @@ license = "MIT"
 
 [workspace.dependencies]
 pollster = "0.4"
+degu-gfx = { path = "crates/degu-gfx" }
+js-sys = "0.3.107"
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+web-sys = "0.3.107"
 wgpu = "30.0.1"
 winit = "0.30.13"

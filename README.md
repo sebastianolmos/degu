@@ -4,7 +4,7 @@
 
 DEGU is designed for people who want to start with a triangle, inspect how an indexed mesh works, and eventually draw interactive scenes with custom shaders and GPU computation. The design calls for a shared Rust renderer across desktop, Rust applications compiled to WebAssembly, and JavaScript or TypeScript applications in the browser.
 
-The surface clear runs as a native Rust demo and as Rust/WebAssembly with WebGPU. The public API sketches describe the intended library. See [current state](docs/status.md) for implementation and verification status.
+The surface clear runs in native Rust, Rust/WebAssembly and TypeScript. The three clients share the view and presentation logic in `degu-gfx`. See [current state](docs/status.md) for implementation and verification status.
 
 ## Run the native surface clear
 
@@ -22,25 +22,30 @@ The **DEGU 001b - Surface clear** window starts with a uniform, opaque blue inte
 
 On Windows the demo defaults to Direct3D 12. Set `WGPU_BACKEND` to select a different wgpu backend for diagnostics.
 
-The [native runner](demos/rust/src/native.rs) forwards physical pixel dimensions to the [clear demo](demos/rust/src/clear.rs). The demo applies the latest size just before acquiring a frame and skips acquisition if either dimension is zero. A render pass fills the acquired image with `LoadOp::Clear` and preserves it with `StoreOp::Store` for presentation. A stale surface configuration is refreshed. A lost surface is recreated, and the selected color stays in the demo state.
+The [native runner](demos/rust/src/native.rs) forwards physical pixel dimensions to `degu-gfx`. The view applies the latest size just before acquiring a frame and skips acquisition if either dimension is zero. A render pass fills the acquired image with `LoadOp::Clear` and preserves it with `StoreOp::Store` for presentation. A stale surface configuration is refreshed, and a lost surface is rebuilt. The [Rust demo](demos/rust/src/clear.rs) chooses the color.
 
-## Run the Rust/WebAssembly surface clear
+## Run the web gallery
 
-Use a browser with WebGPU enabled, a supported graphics driver, Python 3 and a stable Rust toolchain. Run from the repository root. Install the target and the `wasm-bindgen` CLI once. The CLI version must match `wasm-bindgen` in `Cargo.lock`.
+Use a WebGPU-capable browser, a stable Rust toolchain and Node.js 20.19 or newer in the 20.x series, or Node.js 22.12 or later. Run from the repository root. Install the Rust target and the matching `wasm-bindgen` CLI once. Build the Rust demo and the private bridge separately.
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install --locked wasm-bindgen-cli --version 0.2.130
+npm ci
 cargo build --locked -p degu-demos --lib --target wasm32-unknown-unknown --release
 wasm-bindgen --target web --out-dir demos/rust/web/pkg target/wasm32-unknown-unknown/release/degu_demo.wasm
-python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web
+cargo build --locked -p degu-web --lib --target wasm32-unknown-unknown --release
+wasm-bindgen --target web --out-dir packages/core/dist/wasm target/wasm32-unknown-unknown/release/degu_web.wasm
+npm run dev
 ```
 
-Open [the local demo](http://127.0.0.1:8000/) in that browser. The canvas starts blue. Click **Toggle color** to show amber, then drag the bottom-right corner. The selected color should fill the resized canvas.
+Open either gallery mode. The canvas starts blue. Click **Toggle color** to show amber, then drag the bottom-right corner. The selected color should fill the resized canvas. [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) · [TypeScript](http://127.0.0.1:5173/?mode=typescript)
 
 Choose **Zero width** in **Render size**, click **Toggle color**, and confirm the page reports a pause. The last image may remain visible. Select **Canvas size** to see the newly selected color. Repeat with **Zero height**. Close the page and press **Ctrl+C** in the server terminal when done.
 
-The [browser host](demos/rust/web/main.mjs) translates the canvas's CSS size into physical pixels and schedules a redraw with `requestAnimationFrame`. The [Rust Wasm entry](demos/rust/src/browser.rs) attaches wgpu to the HTML canvas and uses the same `ClearDemo` as the desktop runner. A forced zero extent pauses frame acquisition while the canvas keeps its layout size.
+The browser controls translate CSS size into physical pixels and request a redraw. Rust/Wasm runs the native demo's Rust color logic on a canvas. The TypeScript demo uses `@degu-gfx/core` to set the same shared palette, resize and draw through a private Wasm bridge. A forced zero extent pauses frame acquisition while the canvas keeps its layout size. [Rust/Wasm entry](demos/rust/src/browser.rs) · [TypeScript demo](demos/typescript/src/surface-clear.ts)
+
+After generating the Wasm files, run `npm run build` for the production gallery and `npm run typecheck` to check the facade and the TypeScript demo. The standalone Rust/Wasm page can also be served with `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web`. [Standalone Rust/Wasm](http://127.0.0.1:8000/)
 
 | I want to… | Start here |
 |---|---|

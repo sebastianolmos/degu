@@ -1,0 +1,13 @@
+{
+  "name": "degu-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/core", "demos/typescript", "apps/gallery"],
+  "scripts": {
+    "predev": "npm run build -w @degu-gfx/core",
+    "dev": "npm run dev -w @degu-gfx/gallery",
+    "prebuild": "npm run build -w @degu-gfx/core",
+    "build": "npm run build -w @degu-gfx/gallery",
+    "typecheck": "npm run build -w @degu-gfx/core && npm run typecheck -w @degu-gfx/demo-typescript"
+  }
+}
