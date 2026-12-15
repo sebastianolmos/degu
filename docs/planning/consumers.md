@@ -13,7 +13,11 @@ Use the exact observations in [the roadmap](roadmap.md) and check the prerequisi
 | 090 | P6 Sea Animation · 11396dd | Share three waves and one clock. Compare multipoint hull sampling as a separate improvement. Shore foam and ripples are independent. |
 | 094 | P5 Conway GPU · 609dccc | Include history immediately. Keep world size independent from viewport and windowless benchmark external. |
 | 100 | P7 Particle System · 34ab63c | Validate synthetic core after 098 as 100a, then use 099 to reach full 100b configurations. Precomputed XYZ does not require runtime voxelization. Preserve all additional scenes. |
-| 120 | P8 Journey Engine · 8ca0bfd | Limit scope to inspection and sprite ordering. Keep depth writes and ks.x tie break. Compare in HDR after isolated 063 and 064. Exclude CatchGame. |
+| 120 | P8 Journey Engine · 8ca0bfd | Limit scope to inspection and the [sprite queue](#journey-engine-sprite-queue). Compare in HDR after isolated 063 and 064. Exclude CatchGame. |
+
+## Journey Engine sprite queue
+
+Draw the reference transparent sprites from farthest to nearest using squared Euclidean distance from the active camera. Break distance ties using `ks.x`. The direction of the secondary sort is pending verification. Keep depth writes enabled and draw these sprites last in the HDR pass, after opaque objects and before bloom.
 
 ## Integration checks beyond the teaching scenes
 
@@ -26,4 +30,4 @@ Use the exact observations in [the roadmap](roadmap.md) and check the prerequisi
 - P6 verifies a positive timestep and the summed derivatives. One panel is acceptable if it retains all controls and the view.
 - P5 configures a fixed world before launch. Report unavailable compute explicitly or identify a CPU fallback. Measure simulation and presentation separately.
 - P7 supplies WGSL kernels, spatial grid, sort and physics. Require 099 for the extended configurations. Avoid a CUDA dependency.
-- P8 saves the prior camera, preserves freeze and checks 41 XY lines per direction. Put the sprite queue last in the HDR pass before bloom. Extra thickness and the browser shortcut may vary.
+- P8 saves the prior camera, preserves freeze and checks 41 XY lines per direction. Extra thickness and the browser shortcut may vary.

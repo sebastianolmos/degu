@@ -1,5 +1,11 @@
 # Verification strategy
 
+## Verification responsibilities
+
+The agent needs an explicit user request to launch interactive graphical applications, open native windows or browsers, start persistent development servers, or visually inspect the user's screen. The same rule applies to using alternative capture methods, desktop automation or AI visual inspection to replace manual checks.
+
+The agent may run existing automated tests that require no human interaction, including windowless GPU tests and headless visual tests. Add visual automation only when it serves a testing need beyond replacing a simple manual check.
+
 ## 4. Test levels
 
 ```mermaid

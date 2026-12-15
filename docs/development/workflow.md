@@ -4,7 +4,7 @@ Start with [AGENTS.md](../../AGENTS.md) and [current state](../status.md). The s
 
 ## Choose the lightest useful specification
 
-For a small step use one brief in the current issue, the active status section or an existing linked task. Pick one home. A documentation fix does not require a demo, spec file or status rewrite. For a cross-package change, record a short design and checklist there. Split out a specification only if the user requests one or the work spans multiple sessions and needs durable detail. Record a consequential decision once in the [decision log](../decisions/README.md).
+Use one brief in the current issue, the active status section or an existing linked task. For a documentation fix, the request itself can serve as the brief. Record a short design and checklist where the change calls for them. Skip automatic creation of `spec.md`, `plan.md`, `tasks.md` and other per-example planning files. Create a standalone specification only when the user requests one or the task's complexity, duration or cross-cutting scope calls for one. Record a consequential decision once in the [decision log](../decisions/README.md).
 
 | Brief field | What to capture |
 |---|---|
@@ -17,21 +17,27 @@ For a small step use one brief in the current issue, the active status section o
 
 ## Execution
 
+When the user explicitly requests implementation, analyze, implement, test, correct problems and update the relevant documentation in the same session. Pause for a decision only when an important choice is unresolved, a material incompatibility must be addressed or additional authorization is needed.
+
 1. Query only the active row. Check prerequisites against actual code. A link in the catalog is not proof of completion. Inspect the nearest relevant test and example.
 2. Describe how the consumer should use the operation. If a composition suffices, keep it in the demo. Explain any new dependency or public surface by the concrete need.
 3. Implement the narrowest complete path. Keep Rust host wiring separate from shared Rust scene code. Have TS exercise public exports. Keep the instructional algorithm visible in both languages.
-4. Test the highest-risk invariant and the visible interaction. Run affected earlier examples, including direct consumers when changing an existing capability. Use the [verification guide](testing.md) for milestones.
-5. Review the diff, names, public errors and documentation. Explain how data reaches the screen and who owns changed resources. For a clear-only step explain acquisition, clear, submission and presentation. Record new verified commands with their working directory and prerequisites.
-6. Update the handoff for substantive project work. Stop at the requested boundary. A follow-up suggestion does not change the active scope.
+4. Build the affected components. Run applicable automated tests, type checks, format checks and static analysis, and fix the errors found. Cover the highest-risk invariant and affected earlier behavior, including direct consumers. Use the [verification guide](testing.md) to identify interactive checks for the developer's handoff.
+5. Review the diff, names and public errors. Update the applicable [contracts, tests, API documentation and demo catalog](maintenance.md). Record launch and test commands from the actual project configuration, with their working directory and prerequisites.
+6. Update the compact [project status](../status.md) for substantive project work. Stop at the requested boundary.
 
 ## Completion criteria
 
-- The stated interaction and outcome have been observed. The negative case fails safely. A regression check covers earlier work where it exists.
+- Acceptance requires evidence of the stated interaction and outcome, safe failure in the negative case and regression coverage where it exists. Record a visual check as passed only with valid automated evidence or explicit confirmation from the developer.
 - A DEGU demonstration has two source implementations and evidence for Rust native, Rust/Wasm and TS. Record host-only checks separately. External P/N milestones use their own contracts in separate repositories.
-- Applicable format, type, build and test checks have actually run. A missing tool, adapter or browser is pending. Identify the exact gap and smallest reproduction. An executed failing check is a failure. Only mark inapplicable with a reason.
-- Public behavior, learning notes, controls and relevant tests agree. A breaking change follows the compatibility policy. Update planning data only when the intended plan changes. The runtime catalog tracks implemented demos when it exists.
+- Track **implementation complete**, **automated verification passed** and **manual verification pending** separately. Mark automated verification passed when all applicable automated checks have run and passed. Record a failing check as failed. For pending checks, identify the gap and smallest reproduction. Give a reason for any inapplicable check.
+- Public behavior, learning notes, controls and relevant tests agree. A breaking change follows the compatibility policy. Update planning data only when the intended plan changes.
 - Inspect tracked and new files with Git. Preserve unrelated changes. No credentials, generated build directories or unlicensed assets in the change.
-- A completed step has all required evidence. If code exists and any required result remains unknown, label it **verification pending**. If a regression remains, label it **failing**. If progress cannot continue, record the blocker. Keep the last verified step unchanged until the gap closes.
+- A completed step has all required evidence. Keep the last verified step unchanged until the evidence is complete. Record any regression or implementation blocker. When only the developer's manual checks remain, hand off the completed implementation with those checks pending and end the task without waiting or trying to perform them. Record explicit confirmation when the developer provides it, including with a request for the next increment.
+
+## Chat handoff
+
+After implementation, explain what changed and the Rust or graphics concepts needed to understand it. Keep the explanation proportional to the change. Give the exact commands to run from the repository root, interaction instructions where applicable, the expected visual result and a short manual checklist. List the automated checks actually run and their results. Report implementation, automated verification and manual verification status separately.
 
 ## Evidence and continuity
 

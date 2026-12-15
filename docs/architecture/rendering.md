@@ -17,7 +17,7 @@ flowchart TD
 
 Include shader revision, entry points, specialization constants, binding layouts, vertex formats and step modes, topology, strip state, winding, culling, output formats and masks, blend, depth, stencil, sampling and relevant multiview state. Exclude IDs, transforms, uniform values, viewport extent and labels. Texture identity can require rebinding without recompilation. Retire stale shader variants. Resizing may recreate depth attachments while preserving the pipeline.
 
-Prepare draw records by view and pass with mesh range, material, object reference and priority. Resolve resources before entering the pass. Batch opaque draws only where safe. Preserve stable 2D layering. Conventional transparency follows opaque objects, sorted far to near with testing on and usually writes off. Intersecting planes expose limitations. Aquarium uses fixed order and writes. Journey uses squared distance, ks.x tie break and writes before bloom. Never sort the whole list by pipeline.
+Prepare draw records by view and pass with mesh range, material, object reference and priority. Resolve resources before entering the pass. Batch opaque draws only where safe. Preserve stable 2D layering. Conventional transparency follows opaque objects, sorted far to near with testing on and usually writes off. Intersecting planes expose limitations. Aquarium uses fixed order and writes. Follow the reference behavior for the [Journey Engine sprite queue](../planning/consumers.md#journey-engine-sprite-queue). Never sort the whole list by pipeline.
 
 ## 9. Shader contracts
 

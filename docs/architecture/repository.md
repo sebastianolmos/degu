@@ -52,6 +52,6 @@ Check the dependency tree and isolated package contents at 005. Add automated bo
 
 ## 9. Launching
 
-Target a single native command such as `cargo run -p degu-demos -- indexed-quad` and a gallery selector by key and client. Unknown keys should enumerate valid choices. Use a simple page reload to switch web modes initially. No launch commands are implemented in this design snapshot.
+From the repository root, aim to launch native examples through one Cargo runner and web examples through one npm-managed gallery. Select examples by key and web client in the gallery. Unknown keys should enumerate valid choices. Use a simple page reload to switch web modes initially.
 
 Select host code using target configuration. Use additive Cargo features for optional capabilities and allow a consumer to disable the runner. Build each package for its own target so workspace feature unification cannot hide missing declarations. Build the demo library alone for Wasm.
