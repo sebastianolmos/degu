@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./src/surface-clear.ts",
+  "exports": "./src/scenes/surface-clear.ts",
   "scripts": {
     "typecheck": "tsc --noEmit"
   },

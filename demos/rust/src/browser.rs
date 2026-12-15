@@ -2,7 +2,7 @@ use degu_gfx::View;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-use crate::clear::ClearDemo;
+use crate::scenes::surface_clear::ClearDemo;
 
 #[wasm_bindgen]
 pub struct BrowserDemo {

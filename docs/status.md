@@ -24,6 +24,8 @@ The agent builds the affected clients and runs applicable automated checks. The 
 
 **Manual verification** · The developer confirmed 001c in the browser and verified 001d in all three modes: native Rust, Rust/Wasm and TypeScript.
 
+**Post-001d refactor** · The Rust and TypeScript implementations now live under their respective `src/scenes/` directories. See [example layout and semantic keys](architecture/repository.md#6-example-layout-and-semantic-keys) and the [launch instructions](../README.md#run-the-native-surface-clear). Native and Wasm builds, both presentation tests, TypeScript type checking and Vite resolution and packaging passed. Manual confirmation of the reorganized examples is pending.
+
 **Resume** · 001e awaits authorization. The [acceptance row](planning/roadmap.md#01--foundations-and-inspection) and [first boundary](planning/README.md#first-boundary) cover the full 001 step.
 
 Keep this file short. Replace obsolete resume notes. Link durable evidence from the active brief or change history rather than appending a diary. See [workflow](development/workflow.md).

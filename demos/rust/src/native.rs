@@ -10,7 +10,7 @@ use winit::{
     window::{Window, WindowId},
 };
 
-use crate::clear::ClearDemo;
+use crate::scenes::surface_clear::ClearDemo;
 
 #[derive(Default)]
 struct App {

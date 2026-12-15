@@ -1,5 +1,5 @@
 import { createView, type ClearColor } from "@degu-gfx/core";
-import palette from "../../shared/surface-colors.json";
+import palette from "../../../shared/surface-colors.json";
 
 function colorAt(index: number): ClearColor {
   const [red, green, blue, alpha] = palette[index];

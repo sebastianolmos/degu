@@ -22,7 +22,7 @@ The **DEGU 001b - Surface clear** window starts with a uniform, opaque blue inte
 
 On Windows the demo defaults to Direct3D 12. Set `WGPU_BACKEND` to select a different wgpu backend for diagnostics.
 
-The [native runner](demos/rust/src/native.rs) forwards physical pixel dimensions to `degu-gfx`. The view applies the latest size just before acquiring a frame and skips acquisition if either dimension is zero. A render pass fills the acquired image with `LoadOp::Clear` and preserves it with `StoreOp::Store` for presentation. A stale surface configuration is refreshed, and a lost surface is rebuilt. The [Rust demo](demos/rust/src/clear.rs) chooses the color.
+The [native runner](demos/rust/src/native.rs) forwards physical pixel dimensions to `degu-gfx`. The view applies the latest size just before acquiring a frame and skips acquisition if either dimension is zero. A render pass fills the acquired image with `LoadOp::Clear` and preserves it with `StoreOp::Store` for presentation. A stale surface configuration is refreshed, and a lost surface is rebuilt. The [Rust demo](demos/rust/src/scenes/surface_clear.rs) chooses the color.
 
 ## Run the web gallery
 
@@ -43,7 +43,7 @@ Open either gallery mode. The canvas starts blue. Click **Toggle color** to show
 
 Choose **Zero width** in **Render size**, click **Toggle color**, and confirm the page reports a pause. The last image may remain visible. Select **Canvas size** to see the newly selected color. Repeat with **Zero height**. Close the page and press **Ctrl+C** in the server terminal when done.
 
-The browser controls translate CSS size into physical pixels and request a redraw. Rust/Wasm runs the native demo's Rust color logic on a canvas. The TypeScript demo uses `@degu-gfx/core` to set the same shared palette, resize and draw through a private Wasm bridge. A forced zero extent pauses frame acquisition while the canvas keeps its layout size. [Rust/Wasm entry](demos/rust/src/browser.rs) · [TypeScript demo](demos/typescript/src/surface-clear.ts)
+The browser controls translate CSS size into physical pixels and request a redraw. Rust/Wasm runs the native demo's Rust color logic on a canvas. The TypeScript demo uses `@degu-gfx/core` to set the same shared palette, resize and draw through a private Wasm bridge. A forced zero extent pauses frame acquisition while the canvas keeps its layout size. [Rust/Wasm entry](demos/rust/src/browser.rs) · [TypeScript demo](demos/typescript/src/scenes/surface-clear.ts)
 
 After generating the Wasm files, run `npm run build` for the production gallery and `npm run typecheck` to check the facade and the TypeScript demo. The standalone Rust/Wasm page can also be served with `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web`. [Standalone Rust/Wasm](http://127.0.0.1:8000/)
 
