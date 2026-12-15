@@ -1,8 +1,8 @@
 # Current state
 
-**Baseline** · The Cargo workspace and native 001a clear demo are in the working tree. The full 001 step still awaits verification.
+**Baseline** · 001a verified. The developer confirmed the native blue clear worked on Windows after the switch to Direct3D 12 for the Intel UHD Graphics 630. The full 001 step remains open.
 
-**Active work** · 001a. See the [native launch instructions](../README.md#run-the-native-surface-clear).
+**Active work** · 001b. See the [native launch instructions and controls](../README.md#run-the-native-surface-clear).
 
 ## 001 Surface lifecycle
 
@@ -18,12 +18,12 @@ The agent builds the affected clients and runs applicable automated checks. The 
 | 001d | Add the private Wasm bridge, public TypeScript facade and independent TypeScript demo. | Repeat the 001c canvas checks through the public facade. |
 | 001e | Verify end-to-end behavior in all three clients and simulate a missing adapter to check the diagnostic. | Run Rust native, Rust/Wasm and TypeScript end to end. Confirm the missing-adapter diagnostic gives an actionable next step. |
 
-**Implementation** · 001a complete. The desktop runner presents a fixed opaque blue clear on redraw.
+**Implementation** · 001b complete. The native demo toggles blue and amber, coalesces resize events before redraw, suspends acquisition at zero extent and repairs stale or lost surfaces.
 
-**Automated verification** · Passed on `x86_64-pc-windows-msvc` with Rust 1.100.1, wgpu 30.0.2 and winit 0.30.13. A one-off windowless probe created a Direct3D 12 device on Intel UHD Graphics 630. From the repository root, `cargo build --locked --offline -p degu-demos` built and linked the demo, `cargo test --workspace --locked --offline` completed with zero tests, and `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`, `cargo fmt --all -- --check` and `python docs/planning/render.py --check` passed. Browser checks apply when the browser clients are added.
+**Automated verification** · Passed in the 001b working tree on `x86_64-pc-windows-msvc`. `cargo test --locked --offline --workspace` passed two tests covering both zero dimensions, restoration, resize coalescing and reconfiguration. The locked native build, Clippy with `-D warnings`, Cargo format and planning checks passed. Browser checks apply when the browser clients are added.
 
-**Manual verification** · The first Windows launch showed a white window and exited with `0xc0000005`. Windows logged the crash in Intel's Vulkan driver (`igvk64.dll` 31.0.101.2140). The runner now defaults to Direct3D 12 on Windows. A repeat visual check is pending. Run `cargo run --locked -p degu-demos` from the repository root, confirm the window interior is uniformly blue and close the window.
+**Manual verification** · 001b pending. Run `cargo run --locked -p degu-demos` from the repository root. Verify the color toggle, resize, minimize and restore, then independently force each zero dimension and restore the window extent using the documented controls.
 
-**Resume** · Record the 001a visual result. The [acceptance row](planning/roadmap.md#01--foundations-and-inspection) and [first boundary](planning/README.md#first-boundary) cover the full 001 step.
+**Resume** · Record the 001b visual result. The [acceptance row](planning/roadmap.md#01--foundations-and-inspection) and [first boundary](planning/README.md#first-boundary) cover the full 001 step.
 
 Keep this file short. Replace obsolete resume notes. Link durable evidence from the active brief or change history rather than appending a diary. See [workflow](development/workflow.md).

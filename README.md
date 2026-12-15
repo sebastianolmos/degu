@@ -4,7 +4,7 @@
 
 DEGU is designed for people who want to start with a triangle, inspect how an indexed mesh works, and eventually draw interactive scenes with custom shaders and GPU computation. The design calls for a shared Rust renderer across desktop, Rust applications compiled to WebAssembly, and JavaScript or TypeScript applications in the browser.
 
-The first runnable example is the 001a native surface clear. The public API sketches describe the intended library. See [current state](docs/status.md) for implementation and verification status.
+The native surface clear demonstrates the window surface lifecycle through 001b. The public API sketches describe the intended library. See [current state](docs/status.md) for implementation and verification status.
 
 ## Run the native surface clear
 
@@ -14,11 +14,15 @@ Use a desktop session with a graphics adapter and driver supported by wgpu, plus
 cargo run --locked -p degu-demos
 ```
 
-The **DEGU 001a - Surface clear** window should have a uniform, opaque blue interior. Use the window's close button to exit.
+The **DEGU 001b - Surface clear** window starts with a uniform, opaque blue interior.
+
+- Press **Space** to alternate between blue and amber. Resize the window, then minimize and restore it. The selected color should fill the interior again.
+- Press **1** to give the renderer a zero width, or **2** to give it a zero height. The window keeps its size. Press **Space** once while rendering is suspended. The last frame may remain visible. Press **0** to restore the window's current dimensions and see the newly selected color. Repeat for the other zero dimension.
+- Use the window's close button to exit.
 
 On Windows the demo defaults to Direct3D 12. Set `WGPU_BACKEND` to select a different wgpu backend for diagnostics.
 
-The [native runner](demos/rust/src/main.rs) creates the window and asks for a redraw. The [clear demo](demos/rust/src/clear.rs) acquires an image from the window surface and starts a render pass with `LoadOp::Clear`. That operation fills the image with blue before any draw commands. `StoreOp::Store` preserves the result so the queue can present the image after submitting the pass.
+The [native runner](demos/rust/src/main.rs) forwards physical pixel dimensions to the [clear demo](demos/rust/src/clear.rs). The demo applies the latest size just before acquiring a frame and skips acquisition if either dimension is zero. A render pass fills the acquired image with `LoadOp::Clear` and preserves it with `StoreOp::Store` for presentation. A stale surface configuration is refreshed. A lost surface is recreated, and the selected color stays in the demo state.
 
 | I want to… | Start here |
 |---|---|
