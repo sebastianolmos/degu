@@ -5,6 +5,7 @@ fn main() -> std::process::ExitCode {
         Some("rgb-triangle") => degu_demo::run_triangle(),
         Some("indexed-quad") => degu_demo::run_indexed_quad(),
         Some("triangle-edges") => degu_demo::run_triangle_edges(),
+        Some("pivot") => degu_demo::run_pivot(),
         _ => degu_demo::run_native(),
     };
     if let Err(error) = result {

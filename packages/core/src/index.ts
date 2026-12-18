@@ -15,6 +15,12 @@ export type Triangle =
 
 export type QuadDiagonal = "top-left-to-bottom-right" | "bottom-left-to-top-right";
 export type TriangleDisplay = "fill" | "lines" | "overlay";
+/** Columns of an affine 2D transform: transformed X axis, Y axis and origin. */
+export type Transform2d = readonly [
+  x: readonly [number, number],
+  y: readonly [number, number],
+  origin: readonly [number, number],
+];
 export type IndexedMesh =
   | {
       /** Quad colors in top-left, bottom-left, bottom-right, top-right order. */
@@ -31,6 +37,7 @@ export type DeguErrorCode =
   | "INVALID_TRIANGLE"
   | "INVALID_INDEXED_MESH"
   | "INVALID_TRIANGLE_DISPLAY"
+  | "INVALID_TRANSFORM_2D"
   | "INVALID_SIZE"
   | "VIEW_DISPOSED";
 
@@ -64,6 +71,11 @@ export interface TriangleDisplayView extends IndexedMeshView {
   setTriangleDisplay(display: TriangleDisplay): void;
 }
 
+export interface Transform2dView extends TriangleDisplayView {
+  /** Map geometry XY to clip space. Defaults to identity and persists across geometry changes. */
+  setTransform2d(transform: Transform2d): void;
+}
+
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
 
 function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
@@ -77,6 +89,7 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
     case "INVALID_CLEAR_COLOR":
     case "INVALID_TRIANGLE":
     case "INVALID_INDEXED_MESH":
+    case "INVALID_TRANSFORM_2D":
       return new DeguError(code, message, { cause });
     default:
       return new DeguError(fallback, message, { cause });
@@ -153,7 +166,7 @@ function validateIndexedMesh(mesh: IndexedMesh): void {
 }
 
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<TriangleDisplayView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<Transform2dView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -180,6 +193,16 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
   }
 
   return {
+    setTransform2d(transform) {
+      withView((mounted) => {
+        if (!Array.isArray(transform) || transform.length !== 3 ||
+          ![...transform].every((column) =>
+            isTuple(column, 2, (value) => Number.isFinite(Math.fround(value))))) {
+          throw new DeguError("INVALID_TRANSFORM_2D", "Provide three XY columns with finite float32 coefficients.");
+        }
+        mounted.set_transform_2d(Float32Array.from(transform.flat()));
+      });
+    },
     setTriangleDisplay(display) {
       withView((mounted) => {
         if (display !== "fill" && display !== "lines" && display !== "overlay") {

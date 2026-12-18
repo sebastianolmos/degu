@@ -6,7 +6,7 @@ use std::sync::{
 #[cfg(not(target_arch = "wasm32"))]
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use crate::{IndexedMesh, Triangle, TriangleDisplay, vertex_color::VertexColorDraw};
+use crate::{IndexedMesh, Transform2d, Triangle, TriangleDisplay, vertex_color::VertexColorDraw};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -17,6 +17,8 @@ pub enum ViewError {
     Surface(String),
     #[error("Clear color components must be finite and between 0 and 1")]
     InvalidClearColor,
+    #[error("2D transform coefficients must be finite")]
+    InvalidTransform2d,
     #[error(
         "Invalid triangle vertex {index} {attribute}: positions must be finite and colors must be between 0 and 1"
     )]
@@ -222,6 +224,14 @@ impl View {
     /// Replace the geometry used by the next draw with a validated indexed mesh.
     pub fn set_indexed_mesh(&mut self, mesh: IndexedMesh) {
         self.geometry.set_indexed_mesh(mesh);
+    }
+
+    /// Map geometry XY coordinates into clip space. The default is identity.
+    ///
+    /// The transform applies to the next drawn frame and persists across
+    /// geometry changes and resizes. Non-finite input leaves it unchanged.
+    pub fn set_transform_2d(&mut self, transform: Transform2d) -> Result<(), ViewError> {
+        self.geometry.set_transform_2d(transform)
     }
 
     /// Select the triangle display for the next frame. The default is filled.

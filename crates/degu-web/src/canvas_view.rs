@@ -1,5 +1,6 @@
 use degu_gfx::{
-    IndexedMesh, QuadDiagonal, Triangle, TriangleDisplay, TriangleVertex, View, ViewError,
+    IndexedMesh, QuadDiagonal, Transform2d, Triangle, TriangleDisplay, TriangleVertex, View,
+    ViewError,
 };
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -8,6 +9,7 @@ fn js_error(error: ViewError) -> JsValue {
     let code = match error {
         ViewError::GpuUnavailable(_) => "GPU_UNAVAILABLE",
         ViewError::InvalidClearColor => "INVALID_CLEAR_COLOR",
+        ViewError::InvalidTransform2d => "INVALID_TRANSFORM_2D",
         ViewError::InvalidTriangleVertex { .. } => "INVALID_TRIANGLE",
         ViewError::InvalidMeshVertex { .. }
         | ViewError::InvalidIndexCount { .. }
@@ -120,6 +122,15 @@ impl CanvasView {
 
     pub fn draw(&mut self) -> Result<(), JsValue> {
         self.view.draw(|| {}).map_err(js_error)
+    }
+
+    pub fn set_transform_2d(&mut self, columns: &[f32]) -> Result<(), JsValue> {
+        let &[a, b, c, d, tx, ty] = columns else {
+            return Err(js_error(ViewError::InvalidTransform2d));
+        };
+        self.view
+            .set_transform_2d(Transform2d::from_columns([[a, b], [c, d], [tx, ty]]))
+            .map_err(js_error)
     }
 
     pub fn set_triangle_display(&mut self, display: &str) -> Result<(), JsValue> {

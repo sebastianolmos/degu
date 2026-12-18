@@ -20,6 +20,29 @@ Begin with a default retained scene and implicit root. Permit direct insertion o
 
 Use a tree with one parent per node. Validate owner and cycle constraints before changing links. Keep local pose by default. Explicit keep-world computes inverse(newParentWorld) · oldWorld and fails atomically if unsupported. Support affine transforms for shear. Removing a leaf rejects children. Removing a subtree invalidates all its node handles. Moving children requires explicit reparenting.
 
+006 exposes a single affine 2D placement for the current geometry. In Rust,
+use `Transform2d::from_translation`, `from_rotation` (radians) or
+`from_columns`, then pass the result to `View::set_transform_2d`.
+`first.then(second)` applies `first` and then `second`, so the product for
+column vectors is `second * first`. Rotation around the local origin followed
+by translation places that origin at the requested offset. Translation
+followed by rotation rotates the offset about the center of the view.
+
+The TypeScript view returned by `createView` adds `setTransform2d`. Pass
+`[[a, b], [c, d], [tx, ty]]`, the X axis, Y axis and origin columns. This
+maps `[x, y]` to `[a*x + c*y + tx, b*x + d*y + ty]` in clip space, with Y
+up. Both APIs default to the identity and apply the accepted transform to
+the next acquired frame. The transform persists across geometry replacement
+and size changes, including a zero-size pause. Filled triangles and their
+edges share the same transform. The view updates draw parameters separately
+from geometry, and the host continues to own scheduling and interaction.
+
+All six coefficients must be finite float32 values. Rust reports
+`ViewError::InvalidTransform2d` for a non-finite coefficient. TypeScript
+reports `INVALID_TRANSFORM_2D` for an invalid shape or a coefficient that
+cannot be represented as a finite float32. A rejected update preserves the
+last accepted transform.
+
 ## 4. Primitives
 
 Offer short constructors and adjustable descriptors such as sphere radius and segments. Allow inspection or conversion to mesh data. A default triangle includes vertex colors. A user mesh without colors must supply them for a vertex-color material or choose solid color. Validate resolution, topology, winding and seams.

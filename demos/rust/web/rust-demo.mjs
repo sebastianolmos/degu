@@ -5,6 +5,16 @@ export async function mountRustDemo(canvas, scene = "surface-clear") {
   if (scene === "rgb-triangle") mount = BrowserDemo.mount_triangle;
   if (scene === "indexed-quad") mount = BrowserDemo.mount_indexed_quad;
   if (scene === "triangle-edges") mount = BrowserDemo.mount_triangle_edges;
+  if (scene === "pivot") {
+    const demo = await BrowserDemo.mount_pivot(canvas);
+    return {
+      move: (x, y) => demo.move_pivot(x, y),
+      setPaused: (paused) => demo.set_pivot_paused(paused),
+      setTranslateFirst: (translateFirst) => demo.set_pivot_translate_first(translateFirst),
+      draw: (width, height, seconds = 0) => demo.draw_pivot(width, height, seconds),
+      dispose: () => demo.free(),
+    };
+  }
   const demo = await mount(canvas);
   return {
     toggleColor: () => demo.toggle_color(),

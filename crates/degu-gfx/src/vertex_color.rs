@@ -1,4 +1,4 @@
-use crate::{IndexedMesh, Triangle, TriangleVertex};
+use crate::{IndexedMesh, Transform2d, Triangle, TriangleVertex, ViewError};
 
 pub(crate) const VERTEX_STRIDE: usize = 5 * size_of::<f32>();
 
@@ -43,8 +43,67 @@ pub(crate) struct VertexColorDraw {
     index_buffer: Option<wgpu::Buffer>,
     triangle_indices: Option<Box<[u32]>>,
     edge_buffers: Option<Vec<wgpu::Buffer>>,
+    transform: Transform2d,
+    transform_dirty: bool,
+    transform_binding: Option<TransformBinding>,
     fill_pipeline: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     line_pipeline: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+}
+
+struct TransformBinding {
+    buffer: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    pipeline_layout: wgpu::PipelineLayout,
+}
+
+impl TransformBinding {
+    fn new(device: &wgpu::Device) -> Self {
+        let size = size_of::<[[f32; 4]; 3]>() as u64;
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("2D transform"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(size),
+                },
+                count: None,
+            }],
+        });
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("2D transform"),
+            size,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("2D transform"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            }],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Vertex colors and 2D transform"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        Self {
+            buffer,
+            bind_group,
+            pipeline_layout,
+        }
+    }
+
+    fn write(&self, queue: &wgpu::Queue, transform: Transform2d) {
+        let [[a, b], [c, d], [tx, ty]] = transform.to_columns();
+        // WGSL columns map homogeneous XY to clip XYZW.
+        let bytes = [a, b, 0.0, 0.0, c, d, 0.0, 0.0, tx, ty, 0.0, 1.0].map(f32::to_le_bytes);
+        queue.write_buffer(&self.buffer, 0, bytes.as_flattened());
+    }
 }
 
 impl VertexColorDraw {
@@ -54,6 +113,20 @@ impl VertexColorDraw {
 
     pub(crate) fn set_indexed_mesh(&mut self, mesh: IndexedMesh) {
         self.pending = Some(Geometry::Indexed(mesh));
+    }
+
+    pub(crate) fn set_transform_2d(&mut self, transform: Transform2d) -> Result<(), ViewError> {
+        if !transform
+            .to_columns()
+            .into_iter()
+            .flatten()
+            .all(f32::is_finite)
+        {
+            return Err(ViewError::InvalidTransform2d);
+        }
+        self.transform_dirty |= self.transform != transform;
+        self.transform = transform;
+        Ok(())
     }
 
     pub(crate) fn prepare(
@@ -99,10 +172,19 @@ impl VertexColorDraw {
         if self.vertex_buffer.is_none() {
             return;
         }
+        if self.transform_binding.is_none() {
+            self.transform_binding = Some(TransformBinding::new(device));
+            self.transform_dirty = true;
+        }
+        let transform = self.transform_binding.as_ref().expect("prepared transform");
+        if std::mem::take(&mut self.transform_dirty) {
+            transform.write(queue, self.transform);
+        }
         if self.display != TriangleDisplay::Lines {
             prepare_pipeline(
                 &mut self.fill_pipeline,
                 device,
+                &transform.pipeline_layout,
                 format,
                 wgpu::PrimitiveTopology::TriangleList,
             );
@@ -140,6 +222,7 @@ impl VertexColorDraw {
             prepare_pipeline(
                 &mut self.line_pipeline,
                 device,
+                &transform.pipeline_layout,
                 format,
                 wgpu::PrimitiveTopology::LineList,
             );
@@ -151,6 +234,8 @@ impl VertexColorDraw {
             return;
         };
         pass.set_vertex_buffer(0, buffer.slice(..));
+        let transform = self.transform_binding.as_ref().expect("prepared transform");
+        pass.set_bind_group(0, &transform.bind_group, &[]);
         if self.display != TriangleDisplay::Lines {
             let (_, pipeline) = self.fill_pipeline.as_ref().expect("prepared fill pipeline");
             pass.set_pipeline(pipeline);
@@ -200,6 +285,7 @@ fn upload(
 fn prepare_pipeline(
     pipeline: &mut Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
     topology: wgpu::PrimitiveTopology,
 ) {
@@ -207,12 +293,16 @@ fn prepare_pipeline(
         .as_ref()
         .is_none_or(|(current, _)| *current != format)
     {
-        *pipeline = Some((format, vertex_color_pipeline(device, format, topology)));
+        *pipeline = Some((
+            format,
+            vertex_color_pipeline(device, layout, format, topology),
+        ));
     }
 }
 
 fn vertex_color_pipeline(
     device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
     topology: wgpu::PrimitiveTopology,
 ) -> wgpu::RenderPipeline {
@@ -224,7 +314,7 @@ fn vertex_color_pipeline(
         } else {
             "Vertex color triangle list"
         }),
-        layout: None,
+        layout: Some(layout),
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: None,
@@ -478,5 +568,50 @@ mod tests {
         let triangle = render_pixels(&device, &queue, &mut draw);
         assert!(!has_edge(&triangle, border));
         assert!(triangle.as_chunks::<4>().0.contains(&[255; 4]));
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn renders_both_pivot_orders_and_preserves_the_frame_on_invalid_transform() {
+        let (device, queue) = test_device();
+        let mut draw = VertexColorDraw::default();
+        let vertices = [
+            [-0.125, 0.125],
+            [-0.125, -0.125],
+            [0.125, -0.125],
+            [0.125, 0.125],
+        ]
+        .map(|position| TriangleVertex {
+            position,
+            color: [1.0, 0.0, 0.0],
+        });
+        draw.set_indexed_mesh(IndexedMesh::from_parts(vertices, [0, 1, 2, 0, 2, 3]).unwrap());
+
+        let translate = Transform2d::from_translation([0.35, 0.0]);
+        let rotate = Transform2d::from_rotation(std::f32::consts::FRAC_PI_2);
+        let red = [255, 0, 0, 255];
+        let black = [0, 0, 0, 255];
+        // The sampled centers are independently specified in the 64 × 64 target.
+        for (pose, (x, y), (other_x, other_y)) in [
+            (Transform2d::IDENTITY, (32, 32), (43, 32)),
+            (rotate.then(translate), (43, 32), (32, 20)),
+            (translate.then(rotate), (32, 20), (43, 32)),
+        ] {
+            draw.set_transform_2d(pose).unwrap();
+            draw.display = TriangleDisplay::Fill;
+            let fill = render_pixels(&device, &queue, &mut draw);
+            assert_eq!(pixel(&fill, x + 1, y), red);
+            assert_eq!(pixel(&fill, other_x, other_y), black);
+
+            draw.display = TriangleDisplay::Overlay;
+            let overlay = render_pixels(&device, &queue, &mut draw);
+            assert!((x + 3..=x + 5).any(|edge_x| pixel(&overlay, edge_x, y) == [255; 4]));
+            assert_eq!(pixel(&overlay, other_x, other_y), black);
+            assert!(matches!(
+                draw.set_transform_2d(Transform2d::from_translation([f32::NAN, 0.0])),
+                Err(ViewError::InvalidTransform2d)
+            ));
+            assert_eq!(render_pixels(&device, &queue, &mut draw), overlay);
+        }
     }
 }

@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/scenes/surface-clear.ts",
     "./rgb-triangle": "./src/scenes/rgb-triangle.ts",
-    "./indexed-quad": "./src/scenes/indexed-quad.ts"
+    "./indexed-quad": "./src/scenes/indexed-quad.ts",
+    "./pivot": "./src/scenes/pivot.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
