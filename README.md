@@ -10,6 +10,7 @@ Use DEGU from native Rust on the desktop, Rust compiled to WebAssembly in the br
 - **Browser:** [prepare the web toolchain and generate both Wasm modules](docs/development/setup.md#build-the-webassembly-modules) before running `npm run dev` from the repository root. Choose [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript) in the gallery.
 
 Browse the [Rust examples](demos/rust/src/scenes/) and [TypeScript examples](demos/typescript/src/scenes/).
+The gallery offers both lessons. On desktop, append `-- rgb-triangle` to the run command to open the [RGB triangle lesson](docs/development/testing.md#rgb-triangle).
 
 ## Documentation
 

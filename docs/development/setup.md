@@ -21,6 +21,7 @@ npm ci
 ```sh
 cargo build --locked -p degu-demos
 cargo run --locked -p degu-demos
+cargo run --locked -p degu-demos -- rgb-triangle
 ```
 
 `cargo run` also builds the runner when needed. See the [native example controls](../../demos/rust/src/native.rs).
@@ -36,6 +37,11 @@ cargo build --locked -p degu-web --lib --target wasm32-unknown-unknown --release
 wasm-bindgen --target web --out-dir packages/core/dist/wasm target/wasm32-unknown-unknown/release/degu_web.wasm
 ```
 
+If a stale Cargo release artifact causes unresolved imports after a source change,
+append `--target-dir target/step-002` to both Cargo builds and use
+`target/step-002/wasm32-unknown-unknown/release` as the input directory for
+both `wasm-bindgen` commands.
+
 ## Run the gallery
 
 Generate [both Wasm modules](#build-the-webassembly-modules) before starting Vite. The npm script compiles the TypeScript facade and starts the gallery.
@@ -44,9 +50,9 @@ Generate [both Wasm modules](#build-the-webassembly-modules) before starting Vit
 npm run dev
 ```
 
-Open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript). Press **Ctrl+C** in the terminal to stop the server.
+Open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript), then choose **Surface clear** or **RGB triangle** in the gallery. Add `&scene=rgb-triangle` to either URL to open that lesson directly. Press **Ctrl+C** in the terminal to stop the server.
 
-To serve the standalone Rust/Wasm page after generating its module, run `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web` and open [the standalone page](http://127.0.0.1:8000/).
+To serve the standalone Rust/Wasm page after generating its module, run `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web` and open [Surface clear](http://127.0.0.1:8000/) or [RGB triangle](http://127.0.0.1:8000/?scene=rgb-triangle).
 
 ## Rebuild after Rust changes
 

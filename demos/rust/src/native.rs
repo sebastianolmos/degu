@@ -16,12 +16,13 @@ use winit::{
     window::{Window, WindowId},
 };
 
-use crate::scenes::surface_clear::ClearDemo;
+use crate::scenes::{rgb_triangle::TriangleDemo, surface_clear::ClearDemo};
 
 #[derive(Default)]
 struct App {
     demo: Option<NativeDemo>,
     error: Option<Box<dyn Error>>,
+    triangle: bool,
 }
 
 #[derive(Default)]
@@ -33,28 +34,49 @@ enum ExtentOverride {
 }
 
 struct NativeDemo {
-    clear: ClearDemo,
+    view: View,
+    scene: Scene,
     window: Arc<Window>,
     extent_override: ExtentOverride,
 }
 
+enum Scene {
+    Clear(ClearDemo),
+    Triangle(TriangleDemo),
+}
+
 impl NativeDemo {
-    fn open(event_loop: &ActiveEventLoop) -> Result<Self, Box<dyn Error>> {
+    fn open(event_loop: &ActiveEventLoop, triangle: bool) -> Result<Self, Box<dyn Error>> {
+        let title = if triangle {
+            triangle_title(false)
+        } else {
+            "DEGU 001 - Surface Clear".into()
+        };
+        let size = if triangle {
+            LogicalSize::new(640, 640)
+        } else {
+            LogicalSize::new(640, 480)
+        };
         let window = Arc::new(
             event_loop.create_window(
                 Window::default_attributes()
-                    .with_title("DEGU 001 - Surface Clear")
-                    .with_inner_size(LogicalSize::new(640, 480)),
+                    .with_title(title)
+                    .with_inner_size(size),
             )?,
         );
 
-        let view = pollster::block_on(View::from_window(
+        let mut view = pollster::block_on(View::from_window(
             Arc::clone(&window),
             event_loop.owned_display_handle(),
         ))?;
-        let clear = ClearDemo::new(view)?;
+        let scene = if triangle {
+            Scene::Triangle(TriangleDemo::new(&mut view)?)
+        } else {
+            Scene::Clear(ClearDemo::new(&mut view)?)
+        };
         let mut demo = Self {
-            clear,
+            view,
+            scene,
             window,
             extent_override: ExtentOverride::default(),
         };
@@ -68,29 +90,55 @@ impl NativeDemo {
             ExtentOverride::ZeroWidth => (0, size.height),
             ExtentOverride::ZeroHeight => (size.width, 0),
         };
-        self.clear.resize(width, height);
+        self.view.resize(width, height);
         self.window.request_redraw();
     }
 
     fn key_pressed(&mut self, key: Key) -> Result<(), ViewError> {
         match key.as_ref() {
-            Key::Named(NamedKey::Space) => {
-                self.clear.toggle_color()?;
-                self.window.request_redraw();
-                return Ok(());
-            }
             Key::Character("1") => self.extent_override = ExtentOverride::ZeroWidth,
             Key::Character("2") => self.extent_override = ExtentOverride::ZeroHeight,
             Key::Character("0") => self.extent_override = ExtentOverride::WindowSize,
-            _ => return Ok(()),
+            _ => {
+                match (&mut self.scene, key.as_ref()) {
+                    (Scene::Clear(demo), Key::Named(NamedKey::Space)) => {
+                        demo.toggle_color(&mut self.view)?
+                    }
+                    (Scene::Triangle(demo), Key::Named(NamedKey::Space)) => {
+                        demo.set_explicit(&mut self.view, !demo.explicit)?;
+                        self.window.set_title(&triangle_title(demo.explicit));
+                    }
+                    (Scene::Triangle(demo), Key::Character("r" | "R")) => {
+                        demo.toggle_vertex(&mut self.view, 0)?
+                    }
+                    (Scene::Triangle(demo), Key::Character("g" | "G")) => {
+                        demo.toggle_vertex(&mut self.view, 1)?
+                    }
+                    (Scene::Triangle(demo), Key::Character("b" | "B")) => {
+                        demo.toggle_vertex(&mut self.view, 2)?
+                    }
+                    _ => return Ok(()),
+                }
+                self.window.request_redraw();
+                return Ok(());
+            }
         }
         self.resize(self.window.inner_size());
         Ok(())
     }
 
     fn draw(&mut self) -> Result<(), ViewError> {
-        self.clear.draw(|| self.window.pre_present_notify())
+        self.view.draw(|| self.window.pre_present_notify())
     }
+}
+
+fn triangle_title(explicit: bool) -> String {
+    let source = if explicit {
+        "Explicit vertices"
+    } else {
+        "Primitive"
+    };
+    format!("DEGU 002 - RGB Triangle | {source} | R/G/B: colors | Space: geometry")
 }
 
 impl App {
@@ -106,7 +154,7 @@ impl ApplicationHandler for App {
             return;
         }
 
-        match NativeDemo::open(event_loop) {
+        match NativeDemo::open(event_loop, self.triangle) {
             Ok(demo) => self.demo = Some(demo),
             Err(error) => self.fail(event_loop, error),
         }
@@ -142,8 +190,19 @@ impl ApplicationHandler for App {
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
+    run_scene(false)
+}
+
+pub fn run_triangle() -> Result<(), Box<dyn Error>> {
+    run_scene(true)
+}
+
+fn run_scene(triangle: bool) -> Result<(), Box<dyn Error>> {
     let event_loop = EventLoop::new()?;
-    let mut app = App::default();
+    let mut app = App {
+        triangle,
+        ..App::default()
+    };
     event_loop.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
 }

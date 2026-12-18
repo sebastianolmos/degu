@@ -6,4 +6,4 @@ mod browser;
 mod native;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::run as run_native;
+pub use native::{run as run_native, run_triangle};

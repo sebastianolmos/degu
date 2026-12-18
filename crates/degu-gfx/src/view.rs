@@ -6,6 +6,8 @@ use std::sync::{
 #[cfg(not(target_arch = "wasm32"))]
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
+use crate::triangle::{Triangle, TriangleDraw};
+
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ViewError {
@@ -15,6 +17,13 @@ pub enum ViewError {
     Surface(String),
     #[error("Clear color components must be finite and between 0 and 1")]
     InvalidClearColor,
+    #[error(
+        "Invalid triangle vertex {index} {attribute}: positions must be finite and colors must be between 0 and 1"
+    )]
+    InvalidTriangleVertex {
+        index: usize,
+        attribute: &'static str,
+    },
     #[error("The graphics device was lost")]
     DeviceLost,
 }
@@ -67,7 +76,7 @@ impl PresentationSize {
     }
 }
 
-/// An independently configured window or canvas presenting a clear color.
+/// An independently configured window or canvas with a clear color and optional triangle.
 pub struct View {
     surface: Option<wgpu::Surface<'static>>,
     adapter: wgpu::Adapter,
@@ -77,6 +86,7 @@ pub struct View {
     create_surface: SurfaceFactory,
     size: PresentationSize,
     clear_color: wgpu::Color,
+    triangle: TriangleDraw,
     device_lost: Arc<AtomicBool>,
 }
 
@@ -164,6 +174,7 @@ impl View {
             create_surface,
             size: PresentationSize::default(),
             clear_color: wgpu::Color::BLACK,
+            triangle: TriangleDraw::default(),
             device_lost,
         })
     }
@@ -186,7 +197,12 @@ impl View {
         Ok(())
     }
 
-    /// Clear and present a frame when ready. The host callback runs just before presentation.
+    /// Replace the triangle used by the next draw.
+    pub fn set_triangle(&mut self, triangle: Triangle) {
+        self.triangle.set(triangle);
+    }
+
+    /// Render and present a frame when ready. The host callback runs just before presentation.
     pub fn draw(&mut self, before_present: impl FnOnce()) -> Result<(), ViewError> {
         use wgpu::CurrentSurfaceTexture;
 
@@ -246,7 +262,9 @@ impl View {
         Ok(())
     }
 
-    fn present(&self, frame: wgpu::SurfaceTexture, before_present: impl FnOnce()) {
+    fn present(&mut self, frame: wgpu::SurfaceTexture, before_present: impl FnOnce()) {
+        self.triangle
+            .prepare(&self.device, &self.queue, frame.texture.format());
         let color = self.clear_color;
         let view = frame.texture.create_view(&Default::default());
         let mut encoder = self
@@ -254,8 +272,8 @@ impl View {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
 
         // The load operation fills the attachment when the pass begins.
-        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Surface clear"),
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("View"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 depth_slice: None,
@@ -266,7 +284,9 @@ impl View {
                 },
             })],
             ..Default::default()
-        }));
+        });
+        self.triangle.draw(&mut pass);
+        drop(pass);
 
         self.queue.submit([encoder.finish()]);
         before_present();

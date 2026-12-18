@@ -8,22 +8,33 @@ const toggle = document.querySelector("#toggle");
 const extent = document.querySelector("#extent");
 const status = document.querySelector("#status");
 
-export async function mountSurfaceControls(mountDemo) {
+export async function mountSurfaceControls(mountDemo, triangle = false) {
+  const geometry = triangle ? document.querySelector("#geometry") : null;
+  const vertices = triangle ? [...document.querySelectorAll("[data-vertex]")] : [];
+  if (triangle) {
+    document.title = "DEGU | RGB triangle";
+    document.querySelector("h1").textContent = "RGB triangle";
+    document.querySelector("#triangle-controls").hidden = false;
+    canvas.parentElement.classList.add("square-surface");
+    canvas.setAttribute("aria-label", "WebGPU triangle with interpolated vertex colors");
+    toggle.hidden = true;
+  }
   try {
     if (!navigator.gpu) {
       throw new Error("Use a WebGPU-capable browser on localhost or HTTPS.");
     }
     const demo = await mountDemo(canvas);
-    run(demo);
+    run(demo, geometry, vertices);
   } catch (error) {
     status.textContent = `Could not start the demo. ${error?.message ?? error}`;
   }
 }
 
-function run(demo) {
+function run(demo, geometry, vertices) {
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   const observer = new ResizeObserver(scheduleDraw);
+  const controls = [extent, ...(geometry ? [geometry, ...vertices] : [toggle])];
   let frame = null;
 
   function scheduleDraw() {
@@ -49,8 +60,7 @@ function run(demo) {
     if (frame !== null) cancelAnimationFrame(frame);
     observer.disconnect();
     listeners.abort();
-    toggle.disabled = true;
-    extent.disabled = true;
+    for (const control of controls) control.disabled = true;
     demo.dispose();
   }
 
@@ -59,14 +69,26 @@ function run(demo) {
     status.textContent = `Could not render the canvas. ${error?.message ?? error}`;
   }
 
-  toggle.addEventListener("click", () => {
+  function update(action) {
     try {
-      demo.toggleColor();
+      action();
       scheduleDraw();
     } catch (error) {
       fail(error);
     }
-  }, options);
+  }
+
+  if (geometry) {
+    geometry.value = "primitive";
+    geometry.addEventListener("change", () => update(() => {
+      demo.setExplicit(geometry.value === "vertices");
+    }), options);
+    vertices.forEach((button, index) => {
+      button.addEventListener("click", () => update(() => demo.toggleVertex(index)), options);
+    });
+  } else {
+    toggle.addEventListener("click", () => update(() => demo.toggleColor()), options);
+  }
   extent.addEventListener("change", scheduleDraw, options);
   window.addEventListener("resize", scheduleDraw, options);
   window.addEventListener("pageshow", scheduleDraw, options);
@@ -74,7 +96,6 @@ function run(demo) {
     if (!event.persisted) stop();
   }, options);
   observer.observe(canvas);
-  toggle.disabled = false;
-  extent.disabled = false;
+  for (const control of controls) control.disabled = false;
   scheduleDraw();
 }

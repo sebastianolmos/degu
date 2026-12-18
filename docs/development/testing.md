@@ -41,6 +41,30 @@ node --test apps/gallery/test/missing-adapter.test.mjs
 
 Node supplies a WebGPU API whose adapter request returns `null`. The test checks recovery guidance and disabled controls for both web clients and verifies the public TypeScript error code `GPU_UNAVAILABLE`.
 
+## RGB triangle
+
+Use the [native or browser launch commands](setup.md) from the repository root.
+Run the following windowless test when a native graphics adapter is available.
+It reads back a 64 × 64 frame and checks the clear background, the dominant
+channel near each corner, and the interpolated center.
+
+```sh
+cargo test --locked -p degu-gfx renders_interpolated_triangle -- --ignored
+```
+
+In native Rust, Rust/Wasm and TypeScript:
+
+1. Confirm that the drawing area opens square. Check for red at the top, green at the bottom-left and blue at the bottom-right. Look inside the edges for smooth color blending.
+2. Change each corner individually. On desktop use **R**, **G** and **B**. In the browser use the three color buttons. The corners switch to cyan, magenta and yellow respectively.
+3. Use **Space** on desktop or **Geometry** in the browser to switch between **Primitive** and **Explicit vertices**. Check that the shape, color assignments and interpolation match in both modes and that changing colors also works with explicit vertices.
+4. Resize the window or drag the web canvas resize handle horizontally. The web canvas should stay square. Suspend at zero width and at zero height, change a color while suspended, and restore the render size. Use **1**, **2** and **0** on desktop or **Render size** in the browser. Check that the selected colors appear on recovery. Minimize and restore the desktop window as well.
+5. Open **Surface clear** and check its original color toggle and resize.
+
+The [Rust scene](../../demos/rust/src/scenes/rgb_triangle.rs) serves desktop and
+Rust/Wasm. The [TypeScript scene](../../demos/typescript/src/scenes/rgb-triangle.ts)
+uses the public facade. Both share the [palette](../../demos/shared/triangle-colors.json)
+and the core [WGSL shader](../../crates/degu-gfx/src/shaders/vertex-color.wgsl).
+
 ## 4. Test levels
 
 ```mermaid

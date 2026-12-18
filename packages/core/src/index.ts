@@ -3,11 +3,22 @@ import type { CanvasView } from "#degu-web";
 /** Linear RGBA components in the range [0, 1]. */
 export type ClearColor = readonly [number, number, number, number];
 
+/** Linear RGB components in [0, 1]. */
+export type VertexColor = readonly [number, number, number];
+export interface TriangleVertex {
+  readonly position: readonly [number, number];
+  readonly color: VertexColor;
+}
+export type Triangle =
+  | { readonly colors: readonly [VertexColor, VertexColor, VertexColor] }
+  | { readonly vertices: readonly [TriangleVertex, TriangleVertex, TriangleVertex] };
+
 export type DeguErrorCode =
   | "GPU_UNAVAILABLE"
   | "SURFACE_ERROR"
   | "DEVICE_LOST"
   | "INVALID_CLEAR_COLOR"
+  | "INVALID_TRIANGLE"
   | "INVALID_SIZE"
   | "VIEW_DISPOSED";
 
@@ -26,6 +37,11 @@ export interface View {
   dispose(): void;
 }
 
+export interface TriangleView extends View {
+  /** Replace the triangle. Primitive colors are ordered top, bottom-left, bottom-right. */
+  setTriangle(triangle: Triangle): void;
+}
+
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
 
 function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
@@ -37,6 +53,7 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
     case "SURFACE_ERROR":
     case "DEVICE_LOST":
     case "INVALID_CLEAR_COLOR":
+    case "INVALID_TRIANGLE":
       return new DeguError(code, message, { cause });
     default:
       return new DeguError(fallback, message, { cause });
@@ -65,8 +82,27 @@ function isExtent(dimension: number): boolean {
   return Number.isInteger(dimension) && dimension >= 0 && dimension <= 0xffffffff;
 }
 
+function isTuple(values: unknown, length: number, valid: (value: number) => boolean): values is number[] {
+  return Array.isArray(values) && values.length === length &&
+    [...values].every((value) => typeof value === "number" && valid(value));
+}
+
+function validateTriangle(triangle: Triangle): void {
+  const isColor = (value: unknown) => isTuple(value, 3, (channel) => channel >= 0 && channel <= 1);
+  if (triangle && typeof triangle === "object") {
+    if ("colors" in triangle) {
+      if (Array.isArray(triangle.colors) && triangle.colors.length === 3 &&
+          [...triangle.colors].every(isColor)) return;
+    } else if (Array.isArray(triangle.vertices) && triangle.vertices.length === 3 &&
+        [...triangle.vertices].every((vertex) => vertex &&
+          isTuple(vertex.position, 2, (value) => Number.isFinite(Math.fround(value))) &&
+          isColor(vertex.color))) return;
+  }
+  throw new DeguError("INVALID_TRIANGLE", "Provide three RGB colors in [0, 1], with three finite float32 XY positions for explicit vertices.");
+}
+
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<View> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<TriangleView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -93,6 +129,19 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
   }
 
   return {
+    setTriangle(triangle) {
+      withView((mounted) => {
+        validateTriangle(triangle);
+        if ("colors" in triangle) {
+          mounted.set_triangle(Float32Array.from(triangle.colors.flat()));
+        } else {
+          mounted.set_triangle(
+            Float32Array.from(triangle.vertices.flatMap((vertex) => vertex.color)),
+            Float32Array.from(triangle.vertices.flatMap((vertex) => vertex.position)),
+          );
+        }
+      });
+    },
     setClearColor(color) {
       withView((mounted) => {
         validateColor(color);
