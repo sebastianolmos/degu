@@ -111,6 +111,9 @@ pub struct View {
     clear_color: wgpu::Color,
     geometry: VertexColorDraw,
     guides: VertexColorDraw,
+    geometry_display: TriangleDisplay,
+    guide_display: TriangleDisplay,
+    triangle_display_override: Option<TriangleDisplay>,
     device_lost: Arc<AtomicBool>,
 }
 
@@ -200,6 +203,9 @@ impl View {
             clear_color: wgpu::Color::BLACK,
             geometry: VertexColorDraw::default(),
             guides: VertexColorDraw::default(),
+            geometry_display: TriangleDisplay::Fill,
+            guide_display: TriangleDisplay::Fill,
+            triangle_display_override: None,
             device_lost,
         })
     }
@@ -232,8 +238,8 @@ impl View {
         self.geometry.set_indexed_mesh(mesh);
     }
 
-    /// Replace the optional filled guide mesh drawn over the geometry in clip space.
-    /// Guides use vertex colors and are independent of the geometry transform and display mode.
+    /// Replace the optional guide mesh drawn over the main geometry in clip space.
+    /// Guide positions are independent of the main geometry transform.
     pub fn set_guide_mesh(&mut self, mesh: Option<IndexedMesh>) {
         if let Some(mesh) = mesh {
             self.guides.set_indexed_mesh(mesh);
@@ -250,9 +256,20 @@ impl View {
         self.geometry.set_transform_2d(transform)
     }
 
-    /// Select the triangle display for the next frame. The default is filled.
+    /// Select the main geometry display. The default is filled.
     pub fn set_triangle_display(&mut self, display: TriangleDisplay) {
-        self.geometry.display = display;
+        self.geometry_display = display;
+    }
+
+    /// Select the guide mesh display. The default is filled.
+    pub fn set_guide_display(&mut self, display: TriangleDisplay) {
+        self.guide_display = display;
+    }
+
+    /// Select a display mode for all geometry, including guides.
+    /// Pass `None` to use the individual modes again.
+    pub fn set_triangle_display_override(&mut self, display: Option<TriangleDisplay>) {
+        self.triangle_display_override = display;
     }
 
     /// Render and present a frame when ready. The host callback runs just before presentation.
@@ -316,6 +333,10 @@ impl View {
     }
 
     fn present(&mut self, frame: wgpu::SurfaceTexture, before_present: impl FnOnce()) {
+        self.geometry.display = self
+            .triangle_display_override
+            .unwrap_or(self.geometry_display);
+        self.guides.display = self.triangle_display_override.unwrap_or(self.guide_display);
         self.geometry
             .prepare(&self.device, &self.queue, frame.texture.format());
         self.guides

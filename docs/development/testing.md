@@ -190,9 +190,10 @@ checks in desktop Rust, Rust/Wasm and TypeScript.
    the browser, focus the canvas to use the arrows or use the four move
    buttons. The cross and quad move together in the indicated direction.
    The ring stays in the center, and the canvas arrows keep the page in place.
-4. Press **M** or select **Lines** under **Display**. The quad shows its
-   triangle edges, including the diagonal. The gray ring and the white cross
-   keep their appearance. Return to **Fill** and check that the color returns.
+4. Press **M** or select **Lines** under **Display**. The quad, ring and
+   cross all show their triangle edges. Look for the quad diagonal and
+   the tessellation of the ring. Return to **Fill** and check that the
+   vertex colors return on all three elements.
 5. Resize the window or canvas and check that the animation continues from
    its previous angle. Minimize and restore the native window. In the
    browser, switch tabs and change lessons, then return to Pivot and check
@@ -209,10 +210,11 @@ node --test apps/gallery/test/indexed-mesh.test.mjs apps/gallery/test/missing-ad
 ```
 
 The readbacks check composition, frame preservation after rejected input,
-and the filled circle guide in the main geometry's fill and line modes.
+and the circle guide in both fill and line modes.
 The web tests use both Wasm modules with a simulated device. They check
 the circle side count, clip-space guides, draw order, stable quad buffers
-during animation, validation and disposal. A simulated page checks the
+during animation, and restoration of individual modes after a global
+override. A simulated page checks the
 focused arrow controls, pause, zero-size recovery through actual size
 changes, and cancellation and restart of the frame clock.
 

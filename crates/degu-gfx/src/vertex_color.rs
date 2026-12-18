@@ -481,6 +481,11 @@ mod tests {
         }
         assert_eq!(pixel(&filled, 48, 32), [255, 0, 0, 255]);
         assert_eq!(pixel(&lines, 48, 32), [0, 0, 0, 255]);
+
+        guides.display = TriangleDisplay::Lines;
+        let all_lines = render_pixels_with_guides(&device, &queue, &mut draw, Some(&mut guides));
+        assert!(!all_lines.as_chunks::<4>().0.contains(&[128, 128, 128, 255]));
+        assert!((37..=40).any(|x| (30..=33).any(|y| pixel(&all_lines, x, y) == [255; 4])));
     }
 
     #[test]

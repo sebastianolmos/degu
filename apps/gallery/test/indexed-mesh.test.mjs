@@ -173,7 +173,7 @@ test("both web clients submit indexed fills and edges and preserve them after re
   }
 });
 
-test("Pivot spins or orbits while the guides stay upright and the quad alone switches to lines", async () => {
+test("Pivot spins or orbits while the guides stay upright and the entire view switches to lines", async () => {
   // Compile the real TypeScript entry even on supported Node versions without type stripping.
   const [{ output }] = await build({
     configFile: false,
@@ -244,7 +244,7 @@ test("Pivot spins or orbits while the guides stay upright and the quad alone swi
     }
     client.setLines(true);
     client.draw(64, 64);
-    assert.deepEqual(draws.slice(-2), [["line-list", 12], ["triangle-list", 204]]);
+    assert.deepEqual(draws.slice(-2), [["line-list", 12], ["line-list", 408]]);
     client.setLines(false);
     client.draw(64, 64);
     assert.deepEqual(draws.slice(-2), [["triangle-list", 6], ["triangle-list", 204]]);
@@ -257,6 +257,51 @@ test("Pivot spins or orbits while the guides stay upright and the quad alone swi
     assert.equal(vertexUploads.length, firstVertices + 3);
     client.dispose();
   }
+});
+
+test("the global display takes priority and clearing it restores individual modes", async () => {
+  const { canvas, draws } = recordWebGpu();
+  const view = await createView(canvas, [0, 0, 0, 1]);
+  const guide = await createCircle({ radius: 0.1, sides: 3, color: [1, 1, 1] });
+  view.resize(64, 64);
+  view.setIndexedMesh({
+    colors: [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]],
+    diagonal: "top-left-to-bottom-right",
+  });
+  view.setGuideMesh(guide);
+  view.setTriangleDisplay("lines");
+  view.draw();
+  assert.deepEqual(draws.slice(-2), [["line-list", 12], ["triangle-list", 9]]);
+
+  view.setGuideDisplay("lines");
+  view.setTriangleDisplay("fill");
+  view.draw();
+  assert.deepEqual(draws.slice(-2), [["triangle-list", 6], ["line-list", 18]]);
+
+  view.setTriangleDisplayOverride("lines");
+  view.resize(0, 64);
+  view.setGuideMesh(null);
+  view.setGuideMesh(guide);
+  view.setGuideDisplay("fill");
+  const beforeRestore = draws.length;
+  view.draw();
+  assert.equal(draws.length, beforeRestore);
+  view.resize(64, 64);
+  view.draw();
+  assert.deepEqual(draws.slice(-2), [["line-list", 12], ["line-list", 18]]);
+
+  for (const apply of [view.setGuideDisplay, view.setTriangleDisplayOverride]) {
+    assert.throws(() => apply("unknown"),
+      (error) => error instanceof DeguError && error.code === "INVALID_TRIANGLE_DISPLAY");
+  }
+  view.draw();
+  assert.deepEqual(draws.slice(-2), [["line-list", 12], ["line-list", 18]]);
+
+  view.setGuideDisplay("overlay");
+  view.setTriangleDisplayOverride(null);
+  view.draw();
+  assert.deepEqual(draws.slice(-3), [["triangle-list", 6], ["triangle-list", 9], ["line-list", 18]]);
+  view.dispose();
 });
 
 test("the public circle primitive honors side count and rejects invalid descriptors", async () => {

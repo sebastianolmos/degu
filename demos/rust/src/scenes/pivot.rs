@@ -139,7 +139,9 @@ impl PivotDemo {
             view.set_guide_mesh(Some(self.guides()?));
             self.guides_dirty = false;
         }
-        view.set_triangle_display(self.display);
+        view.set_triangle_display_override(
+            (self.display == TriangleDisplay::Lines).then_some(TriangleDisplay::Lines),
+        );
         view.set_transform_2d(self.transform())
     }
 

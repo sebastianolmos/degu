@@ -67,7 +67,7 @@ export async function mountPivot(canvas: HTMLCanvasElement) {
       translateFirst = value;
     },
     setLines(lines: boolean) {
-      view.setTriangleDisplay(lines ? "lines" : "fill");
+      view.setTriangleDisplayOverride(lines ? "lines" : null);
     },
     draw(width: number, height: number, seconds = 0) {
       if (!paused && width && height && Number.isFinite(seconds) && seconds > 0) {

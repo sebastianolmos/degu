@@ -96,9 +96,8 @@ validates numeric indices before converting to u32 and reports
 A valid triangle or indexed mesh replaces the previous geometry on the next
 acquired frame. Rejected input preserves the previous geometry.
 
-An optional filled guide mesh draws in clip space after the main geometry.
-It has independent vertex colors and an identity transform. Both the main
-geometry's transform and its triangle display apply only to the main geometry.
+An optional guide mesh draws in clip space after the main geometry.
+It has independent vertex colors and an identity transform.
 Use `View::set_guide_mesh(Some(mesh))` in Rust or
 `setGuideMesh({ vertices, indices })` in TypeScript. Passing `None` or
 `null` removes the guide. An invalid TypeScript mesh preserves the last guide.
@@ -134,6 +133,14 @@ Overlay draws the same segments after the filled triangles. The selection takes
 effect on the next acquired frame and persists when geometry changes or drawing
 is suspended. An empty view still clears normally. TypeScript reports
 `INVALID_TRIANGLE_DISPLAY` for unknown modes and preserves the previous selection.
+
+Use `View::set_guide_display` or `setGuideDisplay` to set the guide mesh's
+individual mode. To apply a mode to the whole view, use
+`View::set_triangle_display_override(Some(mode))` or
+`setTriangleDisplayOverride(mode)`. The override takes priority over both
+individual settings, including when either mesh is replaced. Passing `None`
+or `null` restores the latest individual settings. Both individual modes
+default to Fill, and the override starts disabled.
 
 For a triangle with indices `a, b, c`, the renderer issues line-list pairs
 `a, b, b, c, c, a` using the same vertices. A standalone triangle uses implicit

@@ -178,13 +178,30 @@ impl CanvasView {
     }
 
     pub fn set_triangle_display(&mut self, display: &str) -> Result<(), JsValue> {
-        let display = match display {
-            "fill" => TriangleDisplay::Fill,
-            "lines" => TriangleDisplay::Lines,
-            "overlay" => TriangleDisplay::Overlay,
-            _ => return Err(JsError::new("Expected fill, lines or overlay").into()),
-        };
-        self.view.set_triangle_display(display);
+        self.view.set_triangle_display(triangle_display(display)?);
         Ok(())
+    }
+
+    pub fn set_guide_display(&mut self, display: &str) -> Result<(), JsValue> {
+        self.view.set_guide_display(triangle_display(display)?);
+        Ok(())
+    }
+
+    pub fn set_triangle_display_override(
+        &mut self,
+        display: Option<String>,
+    ) -> Result<(), JsValue> {
+        self.view
+            .set_triangle_display_override(display.as_deref().map(triangle_display).transpose()?);
+        Ok(())
+    }
+}
+
+fn triangle_display(display: &str) -> Result<TriangleDisplay, JsValue> {
+    match display {
+        "fill" => Ok(TriangleDisplay::Fill),
+        "lines" => Ok(TriangleDisplay::Lines),
+        "overlay" => Ok(TriangleDisplay::Overlay),
+        _ => Err(JsError::new("Expected fill, lines or overlay").into()),
     }
 }

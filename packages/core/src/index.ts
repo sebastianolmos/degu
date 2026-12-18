@@ -88,8 +88,15 @@ export interface Transform2dView extends TriangleDisplayView {
 }
 
 export interface GuideMeshView extends Transform2dView {
-  /** Draw a filled guide mesh in clip space over the main geometry. Pass null to remove it. */
+  /** Draw a guide mesh in clip space over the main geometry. Pass null to remove it. */
   setGuideMesh(mesh: IndexedMeshData | null): void;
+}
+
+export interface DebugDisplayView extends GuideMeshView {
+  /** Select the guide mesh display. Defaults to fill. */
+  setGuideDisplay(display: TriangleDisplay): void;
+  /** Apply a display mode to the whole view. Pass null to use the individual modes. */
+  setTriangleDisplayOverride(display: TriangleDisplay | null): void;
 }
 
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
@@ -142,6 +149,12 @@ function isTuple(values: unknown, length: number, valid: (value: number) => bool
 
 function isColor(value: unknown): boolean {
   return isTuple(value, 3, (channel) => channel >= 0 && channel <= 1);
+}
+
+function validateTriangleDisplay(display: TriangleDisplay): void {
+  if (display !== "fill" && display !== "lines" && display !== "overlay") {
+    throw new DeguError("INVALID_TRIANGLE_DISPLAY", "Expected fill, lines or overlay.");
+  }
 }
 
 function isVertex(vertex: TriangleVertex): boolean {
@@ -207,7 +220,7 @@ export async function createCircle(options: CircleOptions): Promise<IndexedMeshD
 }
 
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<GuideMeshView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<DebugDisplayView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -246,10 +259,20 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
     },
     setTriangleDisplay(display) {
       withView((mounted) => {
-        if (display !== "fill" && display !== "lines" && display !== "overlay") {
-          throw new DeguError("INVALID_TRIANGLE_DISPLAY", "Expected fill, lines or overlay.");
-        }
+        validateTriangleDisplay(display);
         mounted.set_triangle_display(display);
+      });
+    },
+    setGuideDisplay(display) {
+      withView((mounted) => {
+        validateTriangleDisplay(display);
+        mounted.set_guide_display(display);
+      });
+    },
+    setTriangleDisplayOverride(display) {
+      withView((mounted) => {
+        if (display !== null) validateTriangleDisplay(display);
+        mounted.set_triangle_display_override(display);
       });
     },
     setIndexedMesh(mesh) {
