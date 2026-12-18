@@ -17,6 +17,28 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo clippy --locked -p degu-demos -p degu-web --lib --target wasm32-unknown-unknown -- -D warnings
 ```
 
+## sRGB presentation
+
+From the repository root, run the native adapter readback below. It renders
+through an sRGB view of an unorm texture. A clear channel and an interpolated
+vertex channel at 0.25 linear both produce approximately 137 in 8-bit sRGB.
+
+```sh
+cargo test --locked -p degu-gfx encodes_linear_clear_and_interpolated_color_through_an_srgb_view -- --ignored
+```
+
+After generating both Wasm modules and running `npm run typecheck`, verify
+that both browser clients declare the sRGB view format when configuring either
+unorm canvas format and use it for clear and draw passes after resize.
+
+```sh
+node --test --test-name-pattern="sRGB canvas view" apps/gallery/test/indexed-mesh.test.mjs
+```
+
+On the same display, compare native Rust, Rust/Wasm and TypeScript in
+**Surface clear**, **RGB triangle** and **Planar primitives**. Check the clear
+colors, triangle gradients and both color modes, including after resizing.
+
 ## Missing adapter diagnostic
 
 On Windows the native runner defaults to Direct3D 12. `WGPU_BACKEND` selects an alternative wgpu backend. Use PowerShell to request the browser-only backend in the native process and restore the previous selection afterward.

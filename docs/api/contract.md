@@ -10,6 +10,10 @@ Offer a native runner, asynchronous Rust canvas mounting and asynchronous create
 
 In TypeScript, `createView(canvas, clearColor)` from `@degu-gfx/core` returns an empty view with `setClearColor`, `resize`, `draw` and `dispose`. Both clients suspend acquisition at zero width or height and use the last requested size on the next draw. The facade reports failures as `DeguError` with a `code` and releases the view on `dispose`. [TypeScript entry](../../packages/core/src/index.ts)
 
+Browser views use an sRGB render attachment for SDR presentation. Clear colors
+and vertex colors enter as linear RGB. The attachment encodes RGB on write and
+alpha stays linear.
+
 An unavailable graphics adapter during mounting reports `ViewError::GpuUnavailable` in Rust and `DeguError` with code `GPU_UNAVAILABLE` in TypeScript. The diagnostic includes recovery steps for the platform. See [how to reproduce the diagnostic](../development/testing.md#missing-adapter-diagnostic).
 
 ## 2. Scenes

@@ -6,7 +6,7 @@ import { createCircle, createRectangle, createView, DeguError } from "@degu-gfx/
 import { build } from "vite";
 import { mountRustDemo } from "../../../demos/rust/web/rust-demo.mjs";
 
-function recordWebGpu() {
+function recordWebGpu(canvasFormat = "rgba8unorm") {
   const uploads = [];
   const edgeUploads = [];
   const draws = [];
@@ -14,6 +14,9 @@ function recordWebGpu() {
   const transforms = [];
   const drawTransforms = [];
   const drawBindings = [];
+  const configurations = [];
+  const attachmentFormats = [];
+  const pipelineFormats = [];
   let topology;
   let boundVertex;
   let boundIndex;
@@ -71,12 +74,22 @@ function recordWebGpu() {
     createBindGroup: (descriptor) => descriptor,
     createPipelineLayout: (descriptor) => descriptor,
     createShaderModule: () => ({}),
-    createRenderPipeline: ({ primitive }) => ({ topology: primitive.topology }),
-    createCommandEncoder: () => ({ label: "", beginRenderPass: () => pass, finish: () => ({}) }),
+    createRenderPipeline: ({ primitive, fragment }) => {
+      pipelineFormats.push(fragment.targets[0].format);
+      return { topology: primitive.topology };
+    },
+    createCommandEncoder: () => ({
+      label: "",
+      beginRenderPass({ colorAttachments: [attachment] }) {
+        attachmentFormats.push(attachment.view.format);
+        return pass;
+      },
+      finish: () => ({}),
+    }),
   };
   const context = {
-    configure() {},
-    getCurrentTexture: () => ({ createView: () => ({}) }),
+    configure(config) { configurations.push(config); },
+    getCurrentTexture: () => ({ createView: ({ format }) => ({ format }) }),
   };
   const canvas = { getContext: () => context };
   globalThis.Window = class Window {};
@@ -86,14 +99,15 @@ function recordWebGpu() {
     value: {
       gpu: {
         requestAdapter: async () => ({ requestDevice: async () => device }),
-        getPreferredCanvasFormat: () => "rgba8unorm",
+        getPreferredCanvasFormat: () => canvasFormat,
       },
     },
   });
   globalThis.fetch = async (url) => new Response(await readFile(url), {
     headers: { "Content-Type": "application/wasm" },
   });
-  return { canvas, uploads, edgeUploads, draws, vertexUploads, transforms, drawTransforms, drawBindings };
+  return { canvas, uploads, edgeUploads, draws, vertexUploads, transforms, drawTransforms, drawBindings,
+    configurations, attachmentFormats, pipelineFormats };
 }
 
 test("the public view shares two mesh uploads across four independent placements", async (t) => {
@@ -284,6 +298,37 @@ async function loadTypeScriptScene(key) {
   });
   return import(`data:text/javascript,${encodeURIComponent(output[0].code)}`);
 }
+
+test("both web clients render clear and geometry through an sRGB canvas view", async () => {
+  const { mountPlanarPrimitives } = await loadTypeScriptScene("planar-primitives");
+  for (const base of ["rgba8unorm", "bgra8unorm"]) {
+    const srgb = `${base}-srgb`;
+    for (const [mount, geometry] of [
+      [(canvas) => mountRustDemo(canvas), false],
+      [(canvas) => mountRustDemo(canvas, "planar-primitives"), true],
+      [(canvas) => createView(canvas, [0.25, 0.25, 0.25, 1]), false],
+      [mountPlanarPrimitives, true],
+    ]) {
+      const { canvas, configurations, attachmentFormats, pipelineFormats } = recordWebGpu(base);
+      const demo = await mount(canvas);
+      const draw = (width, height) => {
+        if ("resize" in demo) demo.resize(width, height);
+        demo.draw(width, height);
+      };
+      try {
+        draw(64, 64);
+        draw(0, 64);
+        draw(96, 64);
+        assert.deepEqual(configurations.map(({ format, viewFormats }) => [format, [...viewFormats]]),
+          [[base, [srgb]], [base, [srgb]]]);
+        assert.deepEqual(attachmentFormats, [srgb, srgb]);
+        assert.deepEqual(pipelineFormats, geometry ? [srgb] : []);
+      } finally {
+        demo.dispose();
+      }
+    }
+  }
+});
 
 test("Planar primitives submits matching figures, colors and closed edges in both clients", async () => {
   const { mountPlanarPrimitives } = await loadTypeScriptScene("planar-primitives");

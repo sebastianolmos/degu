@@ -471,24 +471,49 @@ mod tests {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         draw: &mut VertexColorDraw,
+        guides: Option<&mut VertexColorDraw>,
+        shared: Option<&mut SharedDraws>,
+    ) -> Vec<u8> {
+        read_target_pixels(
+            device,
+            queue,
+            draw,
+            guides,
+            shared,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::Color::BLACK,
+        )
+    }
+
+    fn read_target_pixels(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        draw: &mut VertexColorDraw,
         mut guides: Option<&mut VertexColorDraw>,
         mut shared: Option<&mut SharedDraws>,
+        format: wgpu::TextureFormat,
+        clear: wgpu::Color,
     ) -> Vec<u8> {
         let size = wgpu::Extent3d {
             width: 64,
             height: 64,
             depth_or_array_layers: 1,
         };
-        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let base_format = format.remove_srgb_suffix();
+        let view_formats = if format == base_format {
+            &[]
+        } else {
+            std::slice::from_ref(&format)
+        };
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Geometry test target"),
             size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format,
+            format: base_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats,
         });
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Geometry test readback"),
@@ -508,11 +533,14 @@ mod tests {
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target.create_view(&Default::default()),
+                    view: &target.create_view(&wgpu::TextureViewDescriptor {
+                        format: Some(format),
+                        ..Default::default()
+                    }),
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: wgpu::LoadOp::Clear(clear),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -553,6 +581,57 @@ mod tests {
     fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 4] {
         let start = y * 256 + x * 4;
         pixels[start..start + 4].try_into().unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn encodes_linear_clear_and_interpolated_color_through_an_srgb_view() {
+        let (device, queue) = test_device();
+        let mut draw = VertexColorDraw::default();
+        let vertices = [
+            TriangleVertex {
+                position: [0.0, 31.0 / 64.0],
+                color: [0.5, 0.0, 0.0],
+            },
+            TriangleVertex {
+                position: [-0.65, -33.0 / 64.0],
+                color: [0.0; 3],
+            },
+            TriangleVertex {
+                position: [0.65, -33.0 / 64.0],
+                color: [0.0; 3],
+            },
+        ];
+        draw.set_triangle(Triangle::from_vertices(vertices).unwrap());
+        let frame = read_target_pixels(
+            &device,
+            &queue,
+            &mut draw,
+            None,
+            None,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            wgpu::Color {
+                r: 0.0,
+                g: 0.25,
+                b: 0.0,
+                a: 0.5,
+            },
+        );
+
+        // The center is halfway up the triangle. Both the interpolated red
+        // and the clear green are 0.25 linear, or about 137 in 8-bit sRGB.
+        for (actual, expected) in [
+            (pixel(&frame, 32, 32), [137_u8, 0, 0, 255]),
+            (pixel(&frame, 0, 0), [0, 137, 0, 128]),
+        ] {
+            assert!(
+                actual
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| a.abs_diff(b) <= 1),
+                "expected {expected:?}, read {actual:?}"
+            );
+        }
     }
 
     #[test]
