@@ -24,7 +24,7 @@ Use a tree with one parent per node. Validate owner and cycle constraints before
 
 Offer short constructors and adjustable descriptors such as sphere radius and segments. Allow inspection or conversion to mesh data. A default triangle includes vertex colors. A user mesh without colors must supply them for a vertex-color material or choose solid color. Validate resolution, topology, winding and seams.
 
-002 exposes one optional triangle per view. In Rust, construct it with
+Each view starts without geometry. In Rust, construct a triangle with
 `Triangle::primitive(colors)` or `Triangle::from_vertices(vertices)`, inspect
 its three vertices with `vertices()`, then call `View::set_triangle`. In
 TypeScript, the view returned by `createView` adds `setTriangle({ colors })`
@@ -42,6 +42,24 @@ drawn on the next acquired frame, including after a zero-size pause.
 ## 5. Vertex data
 
 Start with positions and optional indices, colors, normals and UV. Accept named custom attributes with declared format. Match component counts, finite values, vertex lengths, index range, topology and material inputs. Report attribute, expected and received values. Reserve explicit stride, locations, interleaving and instance layouts for advanced uses.
+
+003 adds indexed triangle lists. In Rust, construct an `IndexedMesh` with
+`from_parts(vertices, indices)` or `quad(colors, diagonal)`, inspect it with
+`vertices()` and `indices()`, then call `View::set_indexed_mesh`. The view
+returned by TypeScript's `createView` adds
+`setIndexedMesh({ vertices, indices })` and
+`setIndexedMesh({ colors, diagonal })`. Quad colors follow top-left,
+bottom-left, bottom-right and top-right order. The two TypeScript diagonal
+values are `"top-left-to-bottom-right"` and `"bottom-left-to-top-right"`.
+
+Explicit meshes use the triangle's XY and linear RGB vertex format. Supply a
+nonempty multiple of three zero-based u32 indices, each smaller than the
+vertex count. Each buffer must fit within the default device buffer limit.
+Rust reports the attribute or index location when applicable. TypeScript
+validates numeric indices before converting to u32 and reports
+`INVALID_INDEXED_MESH` on rejection. The view keeps one geometry at a time.
+A valid triangle or indexed mesh replaces the previous geometry on the next
+acquired frame. Rejected input preserves the previous geometry.
 
 ## 6. Resource sharing
 

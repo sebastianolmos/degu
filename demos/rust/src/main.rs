@@ -1,9 +1,10 @@
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> std::process::ExitCode {
-    let result = if std::env::args_os().nth(1).as_deref() == Some("rgb-triangle".as_ref()) {
-        degu_demo::run_triangle()
-    } else {
-        degu_demo::run_native()
+    let argument = std::env::args_os().nth(1);
+    let result = match argument.as_deref().and_then(std::ffi::OsStr::to_str) {
+        Some("rgb-triangle") => degu_demo::run_triangle(),
+        Some("indexed-quad") => degu_demo::run_indexed_quad(),
+        _ => degu_demo::run_native(),
     };
     if let Err(error) = result {
         eprintln!("{error}");

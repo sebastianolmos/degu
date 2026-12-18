@@ -16,13 +16,15 @@ use winit::{
     window::{Window, WindowId},
 };
 
-use crate::scenes::{rgb_triangle::TriangleDemo, surface_clear::ClearDemo};
+use crate::scenes::{
+    SceneKind, indexed_quad::QuadDemo, rgb_triangle::TriangleDemo, surface_clear::ClearDemo,
+};
 
 #[derive(Default)]
 struct App {
     demo: Option<NativeDemo>,
     error: Option<Box<dyn Error>>,
-    triangle: bool,
+    scene: SceneKind,
 }
 
 #[derive(Default)]
@@ -43,19 +45,18 @@ struct NativeDemo {
 enum Scene {
     Clear(ClearDemo),
     Triangle(TriangleDemo),
+    Quad(QuadDemo),
 }
 
 impl NativeDemo {
-    fn open(event_loop: &ActiveEventLoop, triangle: bool) -> Result<Self, Box<dyn Error>> {
-        let title = if triangle {
-            triangle_title(false)
-        } else {
-            "DEGU 001 - Surface Clear".into()
-        };
-        let size = if triangle {
-            LogicalSize::new(640, 640)
-        } else {
-            LogicalSize::new(640, 480)
+    fn open(event_loop: &ActiveEventLoop, kind: SceneKind) -> Result<Self, Box<dyn Error>> {
+        let (title, size) = match kind {
+            SceneKind::Clear => (
+                "DEGU 001 - Surface Clear".into(),
+                LogicalSize::new(640, 480),
+            ),
+            SceneKind::Triangle => (triangle_title(false), LogicalSize::new(640, 640)),
+            SceneKind::Quad => ("DEGU 003 - Indexed Quad".into(), LogicalSize::new(640, 640)),
         };
         let window = Arc::new(
             event_loop.create_window(
@@ -69,10 +70,14 @@ impl NativeDemo {
             Arc::clone(&window),
             event_loop.owned_display_handle(),
         ))?;
-        let scene = if triangle {
-            Scene::Triangle(TriangleDemo::new(&mut view)?)
-        } else {
-            Scene::Clear(ClearDemo::new(&mut view)?)
+        let scene = match kind {
+            SceneKind::Clear => Scene::Clear(ClearDemo::new(&mut view)?),
+            SceneKind::Triangle => Scene::Triangle(TriangleDemo::new(&mut view)?),
+            SceneKind::Quad => {
+                let demo = QuadDemo::new(&mut view)?;
+                window.set_title(&demo.title());
+                Scene::Quad(demo)
+            }
         };
         let mut demo = Self {
             view,
@@ -117,6 +122,20 @@ impl NativeDemo {
                     (Scene::Triangle(demo), Key::Character("b" | "B")) => {
                         demo.toggle_vertex(&mut self.view, 2)?
                     }
+                    (Scene::Quad(demo), Key::Named(NamedKey::Space)) => {
+                        demo.set_geometry(&mut self.view, !demo.explicit, demo.alternate)?;
+                        self.window.set_title(&demo.title());
+                    }
+                    (Scene::Quad(demo), Key::Character("d" | "D")) => {
+                        demo.set_geometry(&mut self.view, demo.explicit, !demo.alternate)?;
+                        self.window.set_title(&demo.title());
+                    }
+                    (Scene::Quad(demo), Key::Character("i" | "I")) => {
+                        let message = demo.try_invalid_index(&mut self.view)?;
+                        self.window
+                            .set_title(&format!("{message} | {}", demo.title()));
+                        println!("{message}");
+                    }
                     _ => return Ok(()),
                 }
                 self.window.request_redraw();
@@ -154,7 +173,7 @@ impl ApplicationHandler for App {
             return;
         }
 
-        match NativeDemo::open(event_loop, self.triangle) {
+        match NativeDemo::open(event_loop, self.scene) {
             Ok(demo) => self.demo = Some(demo),
             Err(error) => self.fail(event_loop, error),
         }
@@ -190,17 +209,21 @@ impl ApplicationHandler for App {
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
-    run_scene(false)
+    run_scene(SceneKind::Clear)
 }
 
 pub fn run_triangle() -> Result<(), Box<dyn Error>> {
-    run_scene(true)
+    run_scene(SceneKind::Triangle)
 }
 
-fn run_scene(triangle: bool) -> Result<(), Box<dyn Error>> {
+pub fn run_indexed_quad() -> Result<(), Box<dyn Error>> {
+    run_scene(SceneKind::Quad)
+}
+
+fn run_scene(scene: SceneKind) -> Result<(), Box<dyn Error>> {
     let event_loop = EventLoop::new()?;
     let mut app = App {
-        triangle,
+        scene,
         ..App::default()
     };
     event_loop.run_app(&mut app)?;

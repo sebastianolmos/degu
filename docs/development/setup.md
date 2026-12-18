@@ -22,6 +22,7 @@ npm ci
 cargo build --locked -p degu-demos
 cargo run --locked -p degu-demos
 cargo run --locked -p degu-demos -- rgb-triangle
+cargo run --locked -p degu-demos -- indexed-quad
 ```
 
 `cargo run` also builds the runner when needed. See the [native example controls](../../demos/rust/src/native.rs).
@@ -38,8 +39,8 @@ wasm-bindgen --target web --out-dir packages/core/dist/wasm target/wasm32-unknow
 ```
 
 If a stale Cargo release artifact causes unresolved imports after a source change,
-append `--target-dir target/step-002` to both Cargo builds and use
-`target/step-002/wasm32-unknown-unknown/release` as the input directory for
+append `--target-dir target/web-build` to both Cargo builds and use
+`target/web-build/wasm32-unknown-unknown/release` as the input directory for
 both `wasm-bindgen` commands.
 
 ## Run the gallery
@@ -50,9 +51,9 @@ Generate [both Wasm modules](#build-the-webassembly-modules) before starting Vit
 npm run dev
 ```
 
-Open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript), then choose **Surface clear** or **RGB triangle** in the gallery. Add `&scene=rgb-triangle` to either URL to open that lesson directly. Press **Ctrl+C** in the terminal to stop the server.
+Open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript), then choose **Surface clear**, **RGB triangle** or **Indexed quad** in the gallery. Add `&scene=rgb-triangle` or `&scene=indexed-quad` to either URL to open that lesson directly. Press **Ctrl+C** in the terminal to stop the server.
 
-To serve the standalone Rust/Wasm page after generating its module, run `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web` and open [Surface clear](http://127.0.0.1:8000/) or [RGB triangle](http://127.0.0.1:8000/?scene=rgb-triangle).
+To serve the standalone Rust/Wasm page after generating its module, run `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web` and open [Surface clear](http://127.0.0.1:8000/), [RGB triangle](http://127.0.0.1:8000/?scene=rgb-triangle) or [Indexed quad](http://127.0.0.1:8000/?scene=indexed-quad).
 
 ## Rebuild after Rust changes
 

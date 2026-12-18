@@ -13,12 +13,22 @@ export type Triangle =
   | { readonly colors: readonly [VertexColor, VertexColor, VertexColor] }
   | { readonly vertices: readonly [TriangleVertex, TriangleVertex, TriangleVertex] };
 
+export type QuadDiagonal = "top-left-to-bottom-right" | "bottom-left-to-top-right";
+export type IndexedMesh =
+  | {
+      /** Quad colors in top-left, bottom-left, bottom-right, top-right order. */
+      readonly colors: readonly [VertexColor, VertexColor, VertexColor, VertexColor];
+      readonly diagonal: QuadDiagonal;
+    }
+  | { readonly vertices: readonly TriangleVertex[]; readonly indices: readonly number[] };
+
 export type DeguErrorCode =
   | "GPU_UNAVAILABLE"
   | "SURFACE_ERROR"
   | "DEVICE_LOST"
   | "INVALID_CLEAR_COLOR"
   | "INVALID_TRIANGLE"
+  | "INVALID_INDEXED_MESH"
   | "INVALID_SIZE"
   | "VIEW_DISPOSED";
 
@@ -38,8 +48,13 @@ export interface View {
 }
 
 export interface TriangleView extends View {
-  /** Replace the triangle. Primitive colors are ordered top, bottom-left, bottom-right. */
+  /** Replace the geometry with a triangle. Primitive colors are ordered top, bottom-left, bottom-right. */
   setTriangle(triangle: Triangle): void;
+}
+
+export interface IndexedMeshView extends TriangleView {
+  /** Replace the geometry with a quad primitive or an explicit indexed triangle list. */
+  setIndexedMesh(mesh: IndexedMesh): void;
 }
 
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
@@ -54,6 +69,7 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
     case "DEVICE_LOST":
     case "INVALID_CLEAR_COLOR":
     case "INVALID_TRIANGLE":
+    case "INVALID_INDEXED_MESH":
       return new DeguError(code, message, { cause });
     default:
       return new DeguError(fallback, message, { cause });
@@ -87,22 +103,50 @@ function isTuple(values: unknown, length: number, valid: (value: number) => bool
     [...values].every((value) => typeof value === "number" && valid(value));
 }
 
+function isColor(value: unknown): boolean {
+  return isTuple(value, 3, (channel) => channel >= 0 && channel <= 1);
+}
+
+function isVertex(vertex: TriangleVertex): boolean {
+  return !!vertex &&
+    isTuple(vertex.position, 2, (value) => Number.isFinite(Math.fround(value))) &&
+    isColor(vertex.color);
+}
+
 function validateTriangle(triangle: Triangle): void {
-  const isColor = (value: unknown) => isTuple(value, 3, (channel) => channel >= 0 && channel <= 1);
   if (triangle && typeof triangle === "object") {
     if ("colors" in triangle) {
       if (Array.isArray(triangle.colors) && triangle.colors.length === 3 &&
           [...triangle.colors].every(isColor)) return;
     } else if (Array.isArray(triangle.vertices) && triangle.vertices.length === 3 &&
-        [...triangle.vertices].every((vertex) => vertex &&
-          isTuple(vertex.position, 2, (value) => Number.isFinite(Math.fround(value))) &&
-          isColor(vertex.color))) return;
+        [...triangle.vertices].every(isVertex)) return;
   }
   throw new DeguError("INVALID_TRIANGLE", "Provide three RGB colors in [0, 1], with three finite float32 XY positions for explicit vertices.");
 }
 
+function validateIndexedMesh(mesh: IndexedMesh): void {
+  if (mesh && typeof mesh === "object") {
+    if ("colors" in mesh) {
+      if (Array.isArray(mesh.colors) && mesh.colors.length === 4 &&
+          [...mesh.colors].every(isColor) &&
+          (mesh.diagonal === "top-left-to-bottom-right" || mesh.diagonal === "bottom-left-to-top-right")) return;
+    } else if (Array.isArray(mesh.vertices) && [...mesh.vertices].every(isVertex) &&
+        Array.isArray(mesh.indices) && mesh.indices.length > 0 && mesh.indices.length % 3 === 0) {
+      for (const [offset, index] of mesh.indices.entries()) {
+        if (!isExtent(index) || index >= mesh.vertices.length) {
+          throw new DeguError("INVALID_INDEXED_MESH",
+            `Expected a u32 index in 0..${mesh.vertices.length} at offset ${offset}, received ${String(index)}.`);
+        }
+      }
+      return;
+    }
+  }
+  throw new DeguError("INVALID_INDEXED_MESH",
+    "Provide four RGB colors and a quad diagonal, or finite XY/RGB vertices and a nonempty list of index triples.");
+}
+
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<TriangleView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<IndexedMeshView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -129,6 +173,20 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
   }
 
   return {
+    setIndexedMesh(mesh) {
+      withView((mounted) => {
+        validateIndexedMesh(mesh);
+        if ("colors" in mesh) {
+          mounted.set_quad(Float32Array.from(mesh.colors.flat()), mesh.diagonal === "bottom-left-to-top-right");
+        } else {
+          mounted.set_indexed_mesh(
+            Float32Array.from(mesh.vertices.flatMap((vertex) => vertex.position)),
+            Float32Array.from(mesh.vertices.flatMap((vertex) => vertex.color)),
+            Uint32Array.from(mesh.indices),
+          );
+        }
+      });
+    },
     setTriangle(triangle) {
       withView((mounted) => {
         validateTriangle(triangle);
