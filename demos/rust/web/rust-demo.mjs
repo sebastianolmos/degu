@@ -5,6 +5,18 @@ export async function mountRustDemo(canvas, scene = "surface-clear") {
   if (scene === "rgb-triangle") mount = BrowserDemo.mount_triangle;
   if (scene === "indexed-quad") mount = BrowserDemo.mount_indexed_quad;
   if (scene === "triangle-edges") mount = BrowserDemo.mount_triangle_edges;
+  if (scene === "local-world-axes") {
+    const { axesControls } = JSON.parse(BrowserDemo.local_world_axes_data());
+    const demo = await BrowserDemo.mount_local_world_axes(canvas);
+    return {
+      axesControls,
+      move: (x, y) => demo.move_axes_figure(x, y),
+      turn: (direction) => demo.turn_axes_figure(direction),
+      setAxesSettings: (...settings) => demo.set_axes_settings(...settings),
+      draw: (width, height) => demo.draw(width, height),
+      dispose: () => demo.free(),
+    };
+  }
   if (scene === "planar-primitives") {
     const planarControls = JSON.parse(BrowserDemo.planar_controls());
     const demo = await BrowserDemo.mount_planar_primitives(canvas);

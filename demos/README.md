@@ -24,6 +24,7 @@ Node test file after the web setup.
 | 006 | `pivot` | [Pivot](#pivot) |
 | 007 | `four-clocks` | [Four clocks](#four-clocks) |
 | 008 | `planar-primitives` | [Planar primitives](#planar-primitives) |
+| 009 | `local-world-axes` | [Local and world axes](#local-and-world-axes) |
 
 ## Surface clear
 
@@ -120,3 +121,33 @@ Readback `renders_the_planar_ring_closing_sector_and_preserves_its_hole`.
 For generator validation, run `cargo test --locked -p degu-gfx rectangle`
 and filter the web regressions by `public rectangle primitive`.
 [Rust scene](rust/src/scenes/planar_primitives.rs) · [TypeScript scene](typescript/src/scenes/planar-primitives.ts) · [Web rendering and generator](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/planar-primitives-controls.test.mjs)
+
+## Local and world axes
+
+Run `cargo run --locked -p degu-demos -- local-world-axes` from the
+repository root. For the browser, [build both Wasm modules and start the
+gallery](../docs/development/setup.md#build-the-webassembly-modules), then use
+[Rust/Wasm](http://127.0.0.1:5173/?mode=rust&scene=local-world-axes) or
+[TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=local-world-axes).
+The [standalone Rust/Wasm page](../docs/development/setup.md#standalone-rustwasm)
+accepts `?scene=local-world-axes`.
+
+1. A gray rectangle starts off center and turned 30 degrees, over a white XY
+   grid. Both pairs of axes are visible. X is red and Y is green. World X
+   points right and world Y points up.
+2. Use **Arrows** or the move buttons to move the rectangle along world X and
+   Y. In the browser the arrows work when the canvas has focus. Use **Q/E**
+   or **Turn left/Turn right** for 15-degree steps around the rectangle's
+   center. The local axes follow both actions. The world axes and grid stay fixed.
+3. Use **L/W** or **Local axes/World axes** to show each pair by itself, then
+   hide both. The rectangle and white grid remain visible. Use **J/K** or
+   **Axis length** to shorten or lengthen both pairs, and **U/I** or
+   **Grid spacing** to bring grid lines closer or farther apart. The center
+   lines keep crossing at the world origin as the spacing changes.
+4. Test wide and tall sizes while the rectangle is moved and turned. Check
+   that cells stay square and the pose and settings survive. Restore the
+   native window after minimizing it. In the gallery switch clients and
+   confirm that the selected lesson reopens at the same initial pose.
+
+Readback `renders_fixed_world_inspection_and_axes_attached_to_the_main_geometry`.
+[Rust scene](rust/src/scenes/local_world_axes.rs) · [TypeScript scene](typescript/src/scenes/local-world-axes.ts) · [Web rendering](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/local-world-axes-controls.test.mjs)

@@ -11,6 +11,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
   const edgeUploads = [];
   const draws = [];
   const vertexUploads = [];
+  const inspectionUploads = [];
   const transforms = [];
   const drawTransforms = [];
   const drawBindings = [];
@@ -33,6 +34,11 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
         const values = Array.from({ length: bytes.byteLength / 4 }, (_, i) => payload.getFloat32(i * 4, true));
         (buffer.label === "2D transform" ? transforms : vertexUploads).push(values);
         if (buffer.label === "2D transform") buffer.transform = values;
+      }
+      if (buffer.label === "Inspection vertices") {
+        const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        inspectionUploads.push(Array.from({ length: bytes.byteLength / 4 },
+          (_, i) => payload.getFloat32(i * 4, true)));
       }
     },
     submit() {},
@@ -106,9 +112,85 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
   globalThis.fetch = async (url) => new Response(await readFile(url), {
     headers: { "Content-Type": "application/wasm" },
   });
-  return { canvas, uploads, edgeUploads, draws, vertexUploads, transforms, drawTransforms, drawBindings,
+  return { canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
     configurations, attachmentFormats, pipelineFormats };
 }
+
+test("2D inspection keeps world lines fixed while local axes share the main pose", async (t) => {
+  const { canvas, draws, drawTransforms, inspectionUploads } = recordWebGpu();
+  const view = await createView(canvas, [0, 0, 0, 1]);
+  t.after(() => view.dispose());
+  const worldToClip = [[0.5, 0], [0, 1], [0, 0]];
+  const options = {
+    localAxes: true, worldAxes: true, axisLength: 0.5,
+    grid: { halfExtent: 1, spacing: 0.5 }, worldToClip,
+  };
+  const worldUniform = [0.5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+  view.resize(128, 64);
+  view.draw();
+  assert.deepEqual(draws, []);
+  assert.deepEqual(inspectionUploads, []);
+
+  view.setInspection2d(options);
+  view.draw();
+  assert.deepEqual(draws, [["line-list", 20], ["line-list", 4]]);
+  assert.deepEqual(drawTransforms, [worldUniform, worldUniform]);
+  assert.deepEqual(inspectionUploads[0].slice(0, 10), [-1, -1, 1, 1, 1, -1, 1, 1, 1, 1]);
+  assert.deepEqual(inspectionUploads[1], [
+    0, 0, 1, 0, 0, 0.5, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0.5, 0, 1, 0,
+  ]);
+
+  view.setTriangle({ colors: [[0, 0, 1], [0, 0, 1], [0, 0, 1]] });
+  view.setTransform2d([[0.5, 0], [0, 1], [0.25, -0.25]]);
+  view.draw();
+  assert.deepEqual(draws.slice(-4), [
+    ["line-list", 20], ["triangle-list", 3], ["line-list", 4], ["line-list", 4],
+  ]);
+  const movedUniform = [0, 1, 0, 0, -0.5, 0, 0, 0, 0.5, 0.25, 0, 1];
+  view.setTransform2d([[0, 1], [-0.5, 0], [0.5, 0.25]]);
+  view.draw();
+  assert.deepEqual(drawTransforms.slice(-4), [worldUniform, movedUniform, worldUniform, movedUniform]);
+  assert.equal(inspectionUploads.length, 2);
+
+  for (const invalid of [
+    { ...options, axisLength: Number.MIN_VALUE },
+    { ...options, grid: { halfExtent: 1, spacing: 0.000001 } },
+    { ...options, grid: { halfExtent: 1 } },
+    { ...options, worldToClip: [[1, 0], [0, 1], [Infinity, 0]] },
+    { ...options, localAxes: "false" },
+  ]) {
+    assert.throws(() => view.setInspection2d(invalid),
+      (error) => error instanceof DeguError && error.code === "INVALID_INSPECTION_2D");
+  }
+  view.draw();
+  assert.deepEqual(drawTransforms.slice(-4), [worldUniform, movedUniform, worldUniform, movedUniform]);
+  assert.equal(inspectionUploads.length, 2);
+
+  view.resize(0, 64);
+  const drawCount = draws.length;
+  view.setInspection2d({ ...options, localAxes: false, axisLength: 0.75,
+    grid: { halfExtent: 1, spacing: 0.25 } });
+  view.draw();
+  assert.equal(draws.length, drawCount);
+  assert.equal(inspectionUploads.length, 2);
+  view.resize(128, 64);
+  view.draw();
+  assert.deepEqual(draws.slice(drawCount), [["line-list", 36], ["triangle-list", 3], ["line-list", 4]]);
+  assert.deepEqual(drawTransforms.slice(-3), [worldUniform, movedUniform, worldUniform]);
+  assert.equal(inspectionUploads[3][5], 0.75);
+
+  view.setInspection2d({ localAxes: true });
+  view.setTriangleDisplayOverride("lines");
+  view.draw();
+  assert.deepEqual(draws.slice(-2), [["line-list", 6], ["line-list", 4]]);
+  assert.deepEqual(drawTransforms.slice(-2), [movedUniform, movedUniform]);
+  view.setInspection2d(null);
+  const clearedAt = draws.length;
+  const uploadedBefore = inspectionUploads.length;
+  view.draw();
+  assert.deepEqual(draws.slice(clearedAt), [["line-list", 6]]);
+  assert.equal(inspectionUploads.length, uploadedBefore);
+});
 
 test("the public view shares two mesh uploads across four independent placements", async (t) => {
   const { canvas, draws, uploads, edgeUploads, vertexUploads, transforms, drawTransforms, drawBindings } = recordWebGpu();
@@ -387,6 +469,69 @@ test("Planar primitives submits matching figures, colors and closed edges in bot
     }
   }
   assert.deepEqual(captures[0], captures[1]);
+});
+
+test("Local and world axes matches in both scenes through movement, rotation and resize", async () => {
+  const { mountLocalWorldAxes } = await loadTypeScriptScene("local-world-axes");
+  const wideWorld = [0.75, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+  const tallWorld = [1, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0, 1];
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6,
+    `received ${actual}, expected ${expected}`);
+
+  for (const mount of [mountLocalWorldAxes, (canvas) => mountRustDemo(canvas, "local-world-axes")]) {
+    const { canvas, draws, vertexUploads, inspectionUploads, drawTransforms } = recordWebGpu();
+    const demo = await mount(canvas);
+    try {
+      demo.draw(640, 480);
+      assert.deepEqual(draws, [["line-list", 36], ["triangle-list", 6], ["line-list", 4], ["line-list", 4]]);
+      assert.deepEqual(drawTransforms[0], wideWorld);
+      assert.deepEqual(drawTransforms[2], wideWorld);
+      assert.deepEqual(drawTransforms[1], drawTransforms[3]);
+      near(drawTransforms[1][0], 0.75 * Math.sqrt(3) / 2);
+      near(drawTransforms[1][1], 0.5);
+      assert.deepEqual(drawTransforms[1].slice(8, 10), [0.234375, -0.25]);
+      near(inspectionUploads[1][5], 0.45);
+
+      demo.move(-1, 1);
+      demo.turn(1);
+      demo.draw(640, 480);
+      const moved = drawTransforms.at(-3);
+      assert.deepEqual(drawTransforms.slice(-4), [wideWorld, moved, wideWorld, moved]);
+      near(moved[0], 0.75 * Math.SQRT1_2);
+      near(moved[1], Math.SQRT1_2);
+      assert.deepEqual(moved.slice(8, 10), [0.1875, -0.1875]);
+      assert.equal(inspectionUploads.length, 2);
+
+      demo.setAxesSettings(false, true, 65, 50);
+      demo.draw(640, 480);
+      assert.deepEqual(draws.slice(-3), [["line-list", 20], ["triangle-list", 6], ["line-list", 4]]);
+      assert.deepEqual(drawTransforms.slice(-3), [wideWorld, moved, wideWorld]);
+      near(inspectionUploads.at(-1)[5], 0.65);
+
+      demo.draw(640, 0);
+      const pausedAt = draws.length;
+      demo.setAxesSettings(true, false, 65, 50);
+      demo.turn(-1);
+      assert.throws(() => demo.setAxesSettings(false, true, 42, 5), /out of range/);
+      demo.draw(640, 0);
+      assert.equal(draws.length, pausedAt);
+      demo.draw(320, 640);
+      assert.deepEqual(draws.slice(pausedAt), [["line-list", 20], ["triangle-list", 6], ["line-list", 4]]);
+      const restored = drawTransforms.at(-2);
+      assert.deepEqual(drawTransforms.slice(-3), [tallWorld, restored, restored]);
+      near(restored[0], Math.sqrt(3) / 2);
+      near(restored[1], 0.25);
+      assert.deepEqual(restored.slice(8, 10), [0.25, -0.09375]);
+
+      demo.setAxesSettings(false, false, 65, 50);
+      demo.draw(320, 640);
+      assert.deepEqual(draws.slice(-2), [["line-list", 20], ["triangle-list", 6]]);
+      assert.equal(vertexUploads.length, 1);
+      assert.equal(inspectionUploads.length, 4);
+    } finally {
+      demo.dispose();
+    }
+  }
 });
 
 test("Pivot spins or orbits while the guides stay upright and the entire view switches to lines", async () => {

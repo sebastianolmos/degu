@@ -34,6 +34,23 @@ export type Transform2d = readonly [
   y: readonly [number, number],
   origin: readonly [number, number],
 ];
+/** A white XY grid centered at the world origin. Both distances are in world units. */
+export interface Grid2d {
+  readonly halfExtent: number;
+  readonly spacing: number;
+}
+export interface Inspection2d {
+  /** Show axes for the main geometry. Defaults to false. */
+  readonly localAxes?: boolean;
+  /** Show axes at the world origin. Defaults to false. */
+  readonly worldAxes?: boolean;
+  /** Positive axis length in each pair's own space. Defaults to 1. */
+  readonly axisLength?: number;
+  /** Grid settings. By default the grid is hidden. */
+  readonly grid?: Grid2d;
+  /** Map the grid and world axes to clip XY. Defaults to identity. */
+  readonly worldToClip?: Transform2d;
+}
 export interface IndexedMeshData {
   readonly vertices: readonly TriangleVertex[];
   readonly indices: readonly number[];
@@ -62,6 +79,7 @@ export type DeguErrorCode =
   | "INVALID_INDEXED_MESH"
   | "INVALID_TRIANGLE_DISPLAY"
   | "INVALID_TRANSFORM_2D"
+  | "INVALID_INSPECTION_2D"
   | "INVALID_MESH_ID"
   | "INVALID_PLACEMENT_ID"
   | "MESH_IN_USE"
@@ -130,6 +148,13 @@ export interface SharedMeshView extends DebugDisplayView {
   removePlacement(placement: PlacementId): void;
 }
 
+export interface Inspection2dView extends SharedMeshView {
+  /** Replace the 2D inspection settings. Pass null to hide all aids.
+   * Rejected updates preserve the previous configuration.
+   */
+  setInspection2d(options: Inspection2d | null): void;
+}
+
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
 
 function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
@@ -144,6 +169,7 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
     case "INVALID_TRIANGLE":
     case "INVALID_INDEXED_MESH":
     case "INVALID_TRANSFORM_2D":
+    case "INVALID_INSPECTION_2D":
     case "INVALID_MESH_ID":
     case "INVALID_PLACEMENT_ID":
     case "MESH_IN_USE":
@@ -228,11 +254,14 @@ function encodeIndexedMesh(mesh: IndexedMeshData): [Float32Array, Float32Array, 
     "Provide finite XY/RGB vertices and a nonempty list of index triples.");
 }
 
-function encodeTransform2d(transform: Transform2d): Float32Array {
+function encodeTransform2d(
+  transform: Transform2d,
+  code: "INVALID_TRANSFORM_2D" | "INVALID_INSPECTION_2D" = "INVALID_TRANSFORM_2D",
+): Float32Array {
   if (!Array.isArray(transform) || transform.length !== 3 ||
       ![...transform].every((column) =>
         isTuple(column, 2, (value) => Number.isFinite(Math.fround(value))))) {
-    throw new DeguError("INVALID_TRANSFORM_2D", "Provide three XY columns with finite float32 coefficients.");
+    throw new DeguError(code, "Provide three XY columns with finite float32 coefficients.");
   }
   return Float32Array.from(transform.flat());
 }
@@ -308,7 +337,7 @@ export async function createRectangle(options: RectangleOptions): Promise<Indexe
 }
 
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<SharedMeshView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<Inspection2dView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -340,6 +369,26 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
   return {
     setTransform2d(transform) {
       withView((mounted) => mounted.set_transform_2d(encodeTransform2d(transform)));
+    },
+    setInspection2d(options) {
+      withView((mounted) => {
+        if (options === null) {
+          mounted.clear_inspection_2d();
+          return;
+        }
+        if (!options || typeof options !== "object" || Array.isArray(options)) {
+          throw new DeguError("INVALID_INSPECTION_2D", "Provide a 2D inspection descriptor or null.");
+        }
+        const { localAxes = false, worldAxes = false, axisLength = 1, grid,
+          worldToClip = [[1, 0], [0, 1], [0, 0]] } = options;
+        if (typeof localAxes !== "boolean" || typeof worldAxes !== "boolean" || typeof axisLength !== "number" ||
+            (grid !== undefined && (!grid || typeof grid !== "object" ||
+              typeof grid.halfExtent !== "number" || typeof grid.spacing !== "number"))) {
+          throw new DeguError("INVALID_INSPECTION_2D", "Provide boolean axis visibility and numeric lengths.");
+        }
+        mounted.set_inspection_2d(encodeTransform2d(worldToClip, "INVALID_INSPECTION_2D"),
+          localAxes, worldAxes, axisLength, grid?.halfExtent, grid?.spacing);
+      });
     },
     registerMesh(mesh) {
       return withView((mounted) => {

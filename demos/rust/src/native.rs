@@ -20,6 +20,7 @@ use crate::scenes::{
     SceneKind,
     four_clocks::FourClocksDemo,
     indexed_quad::QuadDemo,
+    local_world_axes::AxesDemo,
     pivot::PivotDemo,
     planar_primitives::{PlanarDemo, Shape},
     rgb_triangle::TriangleDemo,
@@ -58,6 +59,7 @@ enum Scene {
     Pivot(PivotDemo),
     FourClocks(FourClocksDemo),
     PlanarPrimitives(PlanarDemo),
+    LocalWorldAxes(AxesDemo),
 }
 
 impl NativeDemo {
@@ -77,6 +79,10 @@ impl NativeDemo {
             SceneKind::FourClocks => ("DEGU 007 - Four clocks".into(), LogicalSize::new(720, 720)),
             SceneKind::PlanarPrimitives => (
                 "DEGU 008 - Planar primitives".into(),
+                LogicalSize::new(640, 640),
+            ),
+            SceneKind::LocalWorldAxes => (
+                "DEGU 009 - Local and world axes".into(),
                 LogicalSize::new(640, 640),
             ),
         };
@@ -117,6 +123,14 @@ impl NativeDemo {
                     "1–4: Triangle, Rectangle, Circle, Ring | Left/Right: size | Down/Up: segments | C: color | M: display"
                 );
                 Scene::PlanarPrimitives(demo)
+            }
+            SceneKind::LocalWorldAxes => {
+                let demo = AxesDemo::new(&mut view)?;
+                window.set_title(&demo.title());
+                println!(
+                    "Arrows: move | Q/E: turn left/right | L/W: toggle local/world axes | J/K: shorten/lengthen axes | U/I: decrease/increase grid spacing"
+                );
+                Scene::LocalWorldAxes(demo)
             }
         };
         let mut demo = Self {
@@ -287,6 +301,24 @@ impl NativeDemo {
                         }
                         self.window.set_title(&demo.title());
                     }
+                    (Scene::LocalWorldAxes(demo), key) => {
+                        match key {
+                            Key::Named(NamedKey::ArrowLeft) => demo.move_by(-1, 0),
+                            Key::Named(NamedKey::ArrowRight) => demo.move_by(1, 0),
+                            Key::Named(NamedKey::ArrowUp) => demo.move_by(0, 1),
+                            Key::Named(NamedKey::ArrowDown) => demo.move_by(0, -1),
+                            Key::Character("q" | "Q") => demo.turn(1),
+                            Key::Character("e" | "E") => demo.turn(-1),
+                            Key::Character("l" | "L") => demo.local = !demo.local,
+                            Key::Character("w" | "W") => demo.world = !demo.world,
+                            Key::Character("j" | "J") => demo.change_length(false),
+                            Key::Character("k" | "K") => demo.change_length(true),
+                            Key::Character("u" | "U") => demo.change_spacing(false),
+                            Key::Character("i" | "I") => demo.change_spacing(true),
+                            _ => return Ok(()),
+                        }
+                        self.window.set_title(&demo.title());
+                    }
                     _ => return Ok(()),
                 }
                 self.window.request_redraw();
@@ -324,6 +356,7 @@ impl NativeDemo {
             }
             Scene::FourClocks(demo) => demo.apply(&mut self.view, width, height, seconds)?,
             Scene::PlanarPrimitives(demo) => demo.fit(&mut self.view, width, height)?,
+            Scene::LocalWorldAxes(demo) => demo.apply(&mut self.view, width, height)?,
             _ => {}
         }
         self.view.draw(|| self.window.pre_present_notify())?;
@@ -430,6 +463,10 @@ pub fn run_four_clocks() -> Result<(), Box<dyn Error>> {
 
 pub fn run_planar_primitives() -> Result<(), Box<dyn Error>> {
     run_scene(SceneKind::PlanarPrimitives)
+}
+
+pub fn run_local_world_axes() -> Result<(), Box<dyn Error>> {
+    run_scene(SceneKind::LocalWorldAxes)
 }
 
 fn run_scene(scene: SceneKind) -> Result<(), Box<dyn Error>> {

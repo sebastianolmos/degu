@@ -1,6 +1,6 @@
 use degu_gfx::{
-    IndexedMesh, MeshId, PlacementId, QuadDiagonal, Transform2d, Triangle, TriangleDisplay,
-    TriangleVertex, View, ViewError,
+    Grid2d, IndexedMesh, Inspection2d, MeshId, PlacementId, QuadDiagonal, Transform2d, Triangle,
+    TriangleDisplay, TriangleVertex, View, ViewError,
 };
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -10,6 +10,7 @@ fn js_error(error: ViewError) -> JsValue {
         ViewError::GpuUnavailable(_) => "GPU_UNAVAILABLE",
         ViewError::InvalidClearColor => "INVALID_CLEAR_COLOR",
         ViewError::InvalidTransform2d => "INVALID_TRANSFORM_2D",
+        ViewError::InvalidInspection2d => "INVALID_INSPECTION_2D",
         ViewError::InvalidCircle => "INVALID_CIRCLE",
         ViewError::InvalidTriangleVertex { .. } => "INVALID_TRIANGLE",
         ViewError::InvalidRectangleSize
@@ -259,6 +260,33 @@ impl CanvasView {
         self.view
             .set_transform_2d(transform_2d(columns)?)
             .map_err(js_error)
+    }
+
+    pub fn set_inspection_2d(
+        &mut self,
+        columns: &[f32],
+        local_axes: bool,
+        world_axes: bool,
+        axis_length: f32,
+        grid_half_extent: Option<f32>,
+        grid_spacing: Option<f32>,
+    ) -> Result<(), JsValue> {
+        let world_to_clip =
+            transform_2d(columns).map_err(|_| js_error(ViewError::InvalidInspection2d))?;
+        let grid = match (grid_half_extent, grid_spacing) {
+            (None, None) => None,
+            (Some(half_extent), Some(spacing)) => Some(Grid2d::new(half_extent, spacing)),
+            _ => return Err(js_error(ViewError::InvalidInspection2d)),
+        };
+        let options = Inspection2d::default()
+            .with_axes(local_axes, world_axes, axis_length)
+            .with_grid(grid)
+            .with_world_to_clip(world_to_clip);
+        self.view.set_inspection_2d(Some(options)).map_err(js_error)
+    }
+
+    pub fn clear_inspection_2d(&mut self) -> Result<(), JsValue> {
+        self.view.set_inspection_2d(None).map_err(js_error)
     }
 
     pub fn set_triangle_display(&mut self, display: &str) -> Result<(), JsValue> {

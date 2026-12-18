@@ -7,7 +7,8 @@ use std::sync::{
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
-    IndexedMesh, MeshId, PlacementId, Transform2d, Triangle, TriangleDisplay,
+    IndexedMesh, Inspection2d, MeshId, PlacementId, Transform2d, Triangle, TriangleDisplay,
+    inspection_2d::InspectionDraw,
     shared_draws::SharedDraws,
     vertex_color::{VertexColorDraw, VertexColorPipelines},
 };
@@ -23,6 +24,10 @@ pub enum ViewError {
     InvalidClearColor,
     #[error("2D transform coefficients must be finite")]
     InvalidTransform2d,
+    #[error(
+        "2D inspection requires finite transform coefficients, positive finite lengths, and at most 256 grid steps on either side of the origin"
+    )]
+    InvalidInspection2d,
     #[error(
         "A circle requires at least three sides, finite radii with 0 <= inner radius < radius, and RGB in [0, 1]"
     )]
@@ -124,6 +129,7 @@ pub struct View {
     size: PresentationSize,
     clear_color: wgpu::Color,
     geometry: VertexColorDraw,
+    inspection: InspectionDraw,
     guides: VertexColorDraw,
     shared_draws: SharedDraws,
     pipelines: Option<VertexColorPipelines>,
@@ -218,6 +224,7 @@ impl View {
             size: PresentationSize::default(),
             clear_color: wgpu::Color::BLACK,
             geometry: VertexColorDraw::default(),
+            inspection: InspectionDraw::default(),
             guides: VertexColorDraw::default(),
             shared_draws: SharedDraws::default(),
             pipelines: None,
@@ -309,6 +316,12 @@ impl View {
     /// geometry changes and resizes. Non-finite input leaves it unchanged.
     pub fn set_transform_2d(&mut self, transform: Transform2d) -> Result<(), ViewError> {
         self.geometry.set_transform_2d(transform)
+    }
+
+    /// Replace the optional 2D inspection settings for the next frame.
+    /// Pass `None` to hide all aids. An invalid update keeps the previous settings.
+    pub fn set_inspection_2d(&mut self, options: Option<Inspection2d>) -> Result<(), ViewError> {
+        self.inspection.set(options.unwrap_or_default())
     }
 
     /// Select the main geometry display. The default is filled.
@@ -408,9 +421,11 @@ impl View {
         self.guides.display = self.triangle_display_override.unwrap_or(self.guide_display);
         let placement_display = self.triangle_display_override.unwrap_or_default();
         let format = Self::render_target_format(frame.texture.format());
-        if self.geometry.has_geometry()
+        let has_geometry = self.geometry.has_geometry();
+        if has_geometry
             || self.guides.has_geometry()
             || self.shared_draws.has_placements()
+            || self.inspection.has_draws(has_geometry)
         {
             let pipelines = self
                 .pipelines
@@ -426,6 +441,8 @@ impl View {
             );
             self.guides
                 .prepare(&self.device, &self.queue, pipelines, format);
+            self.inspection
+                .prepare(&self.device, &self.queue, pipelines, format, has_geometry);
         }
         let color = self.clear_color;
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
@@ -451,9 +468,12 @@ impl View {
             ..Default::default()
         });
         if let Some(pipelines) = &self.pipelines {
+            self.inspection.draw_grid(&mut pass, pipelines);
             self.geometry.draw(&mut pass, pipelines);
             self.shared_draws
                 .draw(&mut pass, pipelines, placement_display);
+            self.inspection
+                .draw_axes(&mut pass, pipelines, &self.geometry);
             self.guides.draw(&mut pass, pipelines);
         }
         drop(pass);

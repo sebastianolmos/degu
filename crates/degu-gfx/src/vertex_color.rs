@@ -48,6 +48,7 @@ pub(crate) struct VertexColorPipelines {
     layout: wgpu::PipelineLayout,
     fill: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     lines: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    colored_lines: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
 }
 
 impl VertexColorPipelines {
@@ -76,6 +77,7 @@ impl VertexColorPipelines {
             layout: pipeline_layout,
             fill: None,
             lines: None,
+            colored_lines: None,
         }
     }
 
@@ -91,7 +93,7 @@ impl VertexColorPipelines {
                 device,
                 &self.layout,
                 format,
-                wgpu::PrimitiveTopology::TriangleList,
+                PipelineKind::Fill,
             );
         }
         if display != TriangleDisplay::Fill {
@@ -100,9 +102,23 @@ impl VertexColorPipelines {
                 device,
                 &self.layout,
                 format,
-                wgpu::PrimitiveTopology::LineList,
+                PipelineKind::Edges,
             );
         }
+    }
+
+    pub(crate) fn prepare_colored_lines(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+    ) {
+        prepare_pipeline(
+            &mut self.colored_lines,
+            device,
+            &self.layout,
+            format,
+            PipelineKind::Inspection,
+        );
     }
 }
 
@@ -188,19 +204,11 @@ impl VertexColorGeometry {
     }
 
     fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, geometry: Geometry) {
-        let vertices = geometry.vertices();
-        let mut bytes = Vec::with_capacity(vertices.len() * VERTEX_STRIDE);
-        for vertex in vertices {
-            for component in vertex.position.into_iter().chain(vertex.color) {
-                bytes.extend_from_slice(&component.to_le_bytes());
-            }
-        }
-        upload(
+        upload_vertices(
             device,
             queue,
             &mut self.vertex_buffer,
-            &bytes,
-            wgpu::BufferUsages::VERTEX,
+            geometry.vertices(),
             "Vertex colors and positions",
         );
 
@@ -341,10 +349,79 @@ impl VertexColorDraw {
 
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &VertexColorPipelines) {
         if self.geometry.vertex_buffer.is_some() {
-            self.transform.bind(pass);
+            self.bind_transform(pass);
             self.geometry.draw(pass, pipelines, self.display);
         }
     }
+
+    pub(crate) fn bind_transform(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.transform.bind(pass);
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ColoredLines {
+    buffer: Option<wgpu::Buffer>,
+    vertex_count: u32,
+}
+
+impl ColoredLines {
+    pub(crate) fn invalidate(&mut self) {
+        self.vertex_count = 0;
+    }
+
+    pub(crate) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        vertices: impl FnOnce() -> Vec<TriangleVertex>,
+    ) {
+        if self.vertex_count == 0 {
+            let vertices = vertices();
+            upload_vertices(
+                device,
+                queue,
+                &mut self.buffer,
+                &vertices,
+                "Inspection vertices",
+            );
+            self.vertex_count = vertices.len() as u32;
+        }
+    }
+
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &VertexColorPipelines) {
+        let (_, pipeline) = pipelines
+            .colored_lines
+            .as_ref()
+            .expect("prepared inspection pipeline");
+        let buffer = self.buffer.as_ref().expect("uploaded inspection vertices");
+        pass.set_pipeline(pipeline);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.draw(0..self.vertex_count, 0..1);
+    }
+}
+
+fn upload_vertices(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    buffer: &mut Option<wgpu::Buffer>,
+    vertices: &[TriangleVertex],
+    label: &str,
+) {
+    let mut bytes = Vec::with_capacity(vertices.len() * VERTEX_STRIDE);
+    for vertex in vertices {
+        for component in vertex.position.into_iter().chain(vertex.color) {
+            bytes.extend_from_slice(&component.to_le_bytes());
+        }
+    }
+    upload(
+        device,
+        queue,
+        buffer,
+        &bytes,
+        wgpu::BufferUsages::VERTEX,
+        label,
+    );
 }
 
 fn upload(
@@ -367,21 +444,25 @@ fn upload(
     queue.write_buffer(buffer.as_ref().expect("allocated buffer"), 0, bytes);
 }
 
+#[derive(Clone, Copy)]
+enum PipelineKind {
+    Fill,
+    Edges,
+    Inspection,
+}
+
 fn prepare_pipeline(
     pipeline: &mut Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
-    topology: wgpu::PrimitiveTopology,
+    kind: PipelineKind,
 ) {
     if pipeline
         .as_ref()
         .is_none_or(|(current, _)| *current != format)
     {
-        *pipeline = Some((
-            format,
-            vertex_color_pipeline(device, layout, format, topology),
-        ));
+        *pipeline = Some((format, vertex_color_pipeline(device, layout, format, kind)));
     }
 }
 
@@ -389,16 +470,17 @@ fn vertex_color_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
-    topology: wgpu::PrimitiveTopology,
+    kind: PipelineKind,
 ) -> wgpu::RenderPipeline {
-    let lines = topology == wgpu::PrimitiveTopology::LineList;
+    use wgpu::PrimitiveTopology::{LineList, TriangleList};
+    let (label, topology, fragment) = match kind {
+        PipelineKind::Fill => ("Vertex color triangle list", TriangleList, "fragment_main"),
+        PipelineKind::Edges => ("Triangle edge line list", LineList, "fragment_edge"),
+        PipelineKind::Inspection => ("Inspection line list", LineList, "fragment_main"),
+    };
     let shader = device.create_shader_module(wgpu::include_wgsl!("shaders/vertex-color.wgsl"));
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(if lines {
-            "Triangle edge line list"
-        } else {
-            "Vertex color triangle list"
-        }),
+        label: Some(label),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: &shader,
@@ -418,11 +500,7 @@ fn vertex_color_pipeline(
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: Some(if lines {
-                "fragment_edge"
-            } else {
-                "fragment_main"
-            }),
+            entry_point: Some(fragment),
             compilation_options: Default::default(),
             targets: &[Some(format.into())],
         }),
@@ -434,7 +512,17 @@ fn vertex_color_pipeline(
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use crate::{QuadDiagonal, shared_draws::SharedDraws};
+    use crate::{
+        Grid2d, Inspection2d, QuadDiagonal, inspection_2d::InspectionDraw,
+        shared_draws::SharedDraws,
+    };
+
+    #[derive(Default)]
+    struct Layers<'a> {
+        guides: Option<&'a mut VertexColorDraw>,
+        shared: Option<&'a mut SharedDraws>,
+        inspection: Option<&'a mut InspectionDraw>,
+    }
 
     fn test_device() -> (wgpu::Device, wgpu::Queue) {
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -478,8 +566,11 @@ mod tests {
             device,
             queue,
             draw,
-            guides,
-            shared,
+            Layers {
+                guides,
+                shared,
+                ..Default::default()
+            },
             wgpu::TextureFormat::Rgba8Unorm,
             wgpu::Color::BLACK,
         )
@@ -489,8 +580,11 @@ mod tests {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         draw: &mut VertexColorDraw,
-        mut guides: Option<&mut VertexColorDraw>,
-        mut shared: Option<&mut SharedDraws>,
+        Layers {
+            mut guides,
+            mut shared,
+            mut inspection,
+        }: Layers<'_>,
         format: wgpu::TextureFormat,
         clear: wgpu::Color,
     ) -> Vec<u8> {
@@ -529,6 +623,9 @@ mod tests {
         if let Some(guides) = &mut guides {
             guides.prepare(device, queue, &mut pipelines, format);
         }
+        if let Some(inspection) = &mut inspection {
+            inspection.prepare(device, queue, &mut pipelines, format, draw.has_geometry());
+        }
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -546,9 +643,15 @@ mod tests {
                 })],
                 ..Default::default()
             });
+            if let Some(inspection) = &inspection {
+                inspection.draw_grid(&mut pass, &pipelines);
+            }
             draw.draw(&mut pass, &pipelines);
             if let Some(shared) = shared {
                 shared.draw(&mut pass, &pipelines, TriangleDisplay::Fill);
+            }
+            if let Some(inspection) = inspection {
+                inspection.draw_axes(&mut pass, &pipelines, draw);
             }
             if let Some(guides) = guides {
                 guides.draw(&mut pass, &pipelines);
@@ -585,6 +688,70 @@ mod tests {
 
     #[test]
     #[ignore = "requires a native graphics adapter"]
+    fn renders_fixed_world_inspection_and_axes_attached_to_the_main_geometry() {
+        let (device, queue) = test_device();
+        let world = Transform2d::from_columns([[0.5, 0.0], [0.0, 1.0], [1.0 / 64.0, -1.0 / 64.0]]);
+        let mut inspection = InspectionDraw::default();
+        inspection
+            .set(
+                Inspection2d::default()
+                    .with_axes(true, true, 0.5)
+                    .with_grid(Some(Grid2d::new(1.0, 0.5)))
+                    .with_world_to_clip(world),
+            )
+            .unwrap();
+        let mut draw = VertexColorDraw::default();
+        draw.set_indexed_mesh(
+            IndexedMesh::rectangle(
+                0.5,
+                0.5,
+                [[0.0, 0.0, 1.0]; 4],
+                QuadDiagonal::TopLeftToBottomRight,
+            )
+            .unwrap(),
+        );
+        let mut render = |pose: Transform2d| {
+            draw.set_transform_2d(pose.then(world)).unwrap();
+            read_target_pixels(
+                &device,
+                &queue,
+                &mut draw,
+                Layers {
+                    inspection: Some(&mut inspection),
+                    ..Default::default()
+                },
+                wgpu::TextureFormat::Rgba8Unorm,
+                wgpu::Color::BLACK,
+            )
+        };
+
+        let before = render(Transform2d::from_translation([0.5, -0.25]));
+        let after = render(Transform2d::from_columns([
+            [0.0, 1.0],
+            [-1.0, 0.0],
+            [1.0, 0.25],
+        ]));
+        let white = [255; 4];
+        let red = [255, 0, 0, 255];
+        let green = [0, 255, 0, 255];
+        let blue = [0, 0, 255, 255];
+        for pixels in [&before, &after] {
+            assert_eq!(pixel(pixels, 24, 24), white);
+            assert_eq!(pixel(pixels, 36, 32), red);
+            assert_eq!(pixel(pixels, 32, 24), green);
+        }
+        // The first pose covers a grid line. The second exposes it again.
+        assert_eq!(pixel(&before, 40, 43), blue);
+        assert_eq!(pixel(&after, 40, 43), white);
+        // Local X starts horizontal and becomes vertical at the new pose.
+        assert_eq!(pixel(&before, 42, 40), red);
+        assert_eq!(pixel(&after, 42, 40), [0, 0, 0, 255]);
+        assert_eq!(pixel(&after, 48, 18), red);
+        assert_eq!(pixel(&after, 46, 24), green);
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
     fn encodes_linear_clear_and_interpolated_color_through_an_srgb_view() {
         let (device, queue) = test_device();
         let mut draw = VertexColorDraw::default();
@@ -607,8 +774,7 @@ mod tests {
             &device,
             &queue,
             &mut draw,
-            None,
-            None,
+            Layers::default(),
             wgpu::TextureFormat::Rgba8UnormSrgb,
             wgpu::Color {
                 r: 0.0,
