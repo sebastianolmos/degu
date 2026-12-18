@@ -17,6 +17,10 @@ function recordWebGpu(canvas, events) {
     setVertexBuffer(_slot, buffer) {
       assert.equal(buffer.label, "Vertex colors and positions");
     },
+    setBindGroup(slot, group) {
+      assert.equal(slot, 0);
+      assert.equal(group.entries[0].resource.buffer.label, "2D transform");
+    },
     setIndexBuffer(buffer, format) {
       assert.equal(buffer.label, "Triangle indices");
       assert.equal(format, "uint32");
@@ -38,6 +42,9 @@ function recordWebGpu(canvas, events) {
         } else if (label === "Triangle indices") {
           events.push(["indices", Array.from({ length: bytes.byteLength / 4 },
             (_, i) => payload.getUint32(i * 4, true))]);
+        } else if (label === "2D transform") {
+          assert.deepEqual(Array.from({ length: bytes.byteLength / 4 },
+            (_, i) => payload.getFloat32(i * 4, true)), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]);
         }
       },
       submit() {
@@ -47,6 +54,9 @@ function recordWebGpu(canvas, events) {
     limits: { maxTextureDimension2D: 8192, maxBufferSize: 268435456 },
     lost: new Promise(() => {}),
     createBuffer: ({ label, size }) => ({ label, size }),
+    createBindGroupLayout: (descriptor) => descriptor,
+    createBindGroup: (descriptor) => descriptor,
+    createPipelineLayout: (descriptor) => descriptor,
     createShaderModule: () => ({}),
     createRenderPipeline: ({ primitive }) => ({ topology: primitive.topology }),
     createCommandEncoder: () => ({

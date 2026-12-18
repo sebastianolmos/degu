@@ -20,6 +20,29 @@ Begin with a default retained scene and implicit root. Permit direct insertion o
 
 Use a tree with one parent per node. Validate owner and cycle constraints before changing links. Keep local pose by default. Explicit keep-world computes inverse(newParentWorld) · oldWorld and fails atomically if unsupported. Support affine transforms for shear. Removing a leaf rejects children. Removing a subtree invalidates all its node handles. Moving children requires explicit reparenting.
 
+006 exposes a single affine 2D placement for the current geometry. In Rust,
+use `Transform2d::from_translation`, `from_rotation` (radians) or
+`from_columns`, then pass the result to `View::set_transform_2d`.
+`first.then(second)` applies `first` and then `second`, so the product for
+column vectors is `second * first`. Rotation around the local origin followed
+by translation places that origin at the requested offset. Translation
+followed by rotation rotates the offset about the center of the view.
+
+The TypeScript view returned by `createView` adds `setTransform2d`. Pass
+`[[a, b], [c, d], [tx, ty]]`, the X axis, Y axis and origin columns. This
+maps `[x, y]` to `[a*x + c*y + tx, b*x + d*y + ty]` in clip space, with Y
+up. Both APIs default to the identity and apply the accepted transform to
+the next acquired frame. The transform persists across geometry replacement
+and size changes, including a zero-size pause. Filled triangles and their
+edges share the same transform. The view updates draw parameters separately
+from geometry, and the host continues to own scheduling and interaction.
+
+All six coefficients must be finite float32 values. Rust reports
+`ViewError::InvalidTransform2d` for a non-finite coefficient. TypeScript
+reports `INVALID_TRANSFORM_2D` for an invalid shape or a coefficient that
+cannot be represented as a finite float32. A rejected update preserves the
+last accepted transform.
+
 ## 4. Primitives
 
 Offer short constructors and adjustable descriptors such as sphere radius and segments. Allow inspection or conversion to mesh data. A default triangle includes vertex colors. A user mesh without colors must supply them for a vertex-color material or choose solid color. Validate resolution, topology, winding and seams.
@@ -39,6 +62,18 @@ values in [0, 1]. Rust reports the vertex index and attribute in
 Invalid input leaves the previous triangle intact. A valid replacement is
 drawn on the next acquired frame, including after a zero-size pause.
 
+In Rust, `IndexedMesh::circle(radius, inner_radius, sides, color)` creates a
+regular polygon centered at XY zero. In TypeScript,
+`await createCircle({ radius, innerRadius, sides, color })` returns the
+same indexed mesh data without mounting a view. An inner radius of zero
+fills the polygon. A positive inner radius makes a concentric ring. The
+TypeScript default for `innerRadius` is zero.
+
+Supply at least three sides, finite radii with `0 <= innerRadius < radius`
+and linear RGB in [0, 1]. Invalid descriptors report
+`ViewError::InvalidCircle` or `INVALID_CIRCLE`. The usual indexed mesh size
+limits also apply.
+
 ## 5. Vertex data
 
 Start with positions and optional indices, colors, normals and UV. Accept named custom attributes with declared format. Match component counts, finite values, vertex lengths, index range, topology and material inputs. Report attribute, expected and received values. Reserve explicit stride, locations, interleaving and instance layouts for advanced uses.
@@ -57,9 +92,15 @@ nonempty multiple of three zero-based u32 indices, each smaller than the
 vertex count. Each buffer must fit within the default device buffer limit.
 Rust reports the attribute or index location when applicable. TypeScript
 validates numeric indices before converting to u32 and reports
-`INVALID_INDEXED_MESH` on rejection. The view keeps one geometry at a time.
+`INVALID_INDEXED_MESH` on rejection. The view keeps one main geometry at a time.
 A valid triangle or indexed mesh replaces the previous geometry on the next
 acquired frame. Rejected input preserves the previous geometry.
+
+An optional guide mesh draws in clip space after the main geometry.
+It has independent vertex colors and an identity transform.
+Use `View::set_guide_mesh(Some(mesh))` in Rust or
+`setGuideMesh({ vertices, indices })` in TypeScript. Passing `None` or
+`null` removes the guide. An invalid TypeScript mesh preserves the last guide.
 
 ## 6. Resource sharing
 
@@ -92,6 +133,14 @@ Overlay draws the same segments after the filled triangles. The selection takes
 effect on the next acquired frame and persists when geometry changes or drawing
 is suspended. An empty view still clears normally. TypeScript reports
 `INVALID_TRIANGLE_DISPLAY` for unknown modes and preserves the previous selection.
+
+Use `View::set_guide_display` or `setGuideDisplay` to set the guide mesh's
+individual mode. To apply a mode to the whole view, use
+`View::set_triangle_display_override(Some(mode))` or
+`setTriangleDisplayOverride(mode)`. The override takes priority over both
+individual settings, including when either mesh is replaced. Passing `None`
+or `null` restores the latest individual settings. Both individual modes
+default to Fill, and the override starts disabled.
 
 For a triangle with indices `a, b, c`, the renderer issues line-list pairs
 `a, b, b, c, c, a` using the same vertices. A standalone triangle uses implicit

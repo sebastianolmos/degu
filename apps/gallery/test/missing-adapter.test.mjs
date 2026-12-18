@@ -17,6 +17,7 @@ test("both web clients report a missing adapter without starting rendering", asy
     "#surface": canvas,
     "#toggle": { disabled: true },
     "#extent": { disabled: true },
+    "#extent-control": { hidden: false },
     "#status": { textContent: "" },
     "#geometry": { disabled: true },
     "#triangle-controls": { hidden: true },
@@ -28,9 +29,15 @@ test("both web clients report a missing adapter without starting rendering", asy
     "#quad-geometry": { disabled: true },
     "#diagonal": { disabled: true },
     "#invalid-index": { disabled: true },
+    "#pivot-controls": { hidden: true },
+    "#pivot-lesson": { hidden: true },
+    "#pivot-pause": { disabled: true },
+    "#pivot-order": { disabled: true },
+    "#pivot-display": { disabled: true },
     h1: { textContent: "" },
   };
   const vertices = Array.from({ length: 3 }, () => ({ disabled: true }));
+  const directions = Array.from({ length: 4 }, () => ({ disabled: true }));
   canvas.setAttribute = () => {};
 
   // Supply the browser APIs used before adapter selection. Both Wasm modules are real.
@@ -38,6 +45,7 @@ test("both web clients report a missing adapter without starting rendering", asy
   globalThis.document = {
     querySelector: (selector) => elements[selector],
     querySelectorAll: (selector) => {
+      if (selector === "[data-pivot-move]") return directions;
       assert.equal(selector, "[data-vertex]");
       return vertices;
     },
@@ -65,7 +73,7 @@ test("both web clients report a missing adapter without starting rendering", asy
     return true;
   });
 
-  for (const scene of ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"]) {
+  for (const scene of ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges", "pivot"]) {
     for (const mount of [(element) => mountRustDemo(element, scene), mountTypeScript]) {
       elements["#status"].textContent = "";
       await mountSurfaceControls(mount, scene);
@@ -89,8 +97,16 @@ test("both web clients report a missing adapter without starting rendering", asy
         assert.equal(elements["#display-control"].hidden, false);
         assert.equal(elements["#triangle-display"].disabled, true);
       }
+      if (scene === "pivot") {
+        assert.equal(elements["#pivot-controls"].hidden, false);
+        assert.equal(elements["#pivot-pause"].disabled, true);
+        assert.equal(elements["#pivot-order"].disabled, true);
+        assert.equal(elements["#pivot-display"].disabled, true);
+        assert.equal(elements["#extent-control"].hidden, true);
+        assert.ok(directions.every((button) => button.disabled));
+      }
       assert.equal(canvas.parentElement.classList.has("square-surface"), scene !== "surface-clear");
     }
   }
-  assert.equal(adapterRequests, 9);
+  assert.equal(adapterRequests, 11);
 });

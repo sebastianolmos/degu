@@ -1,5 +1,6 @@
 use degu_gfx::{
-    IndexedMesh, QuadDiagonal, Triangle, TriangleDisplay, TriangleVertex, View, ViewError,
+    IndexedMesh, QuadDiagonal, Transform2d, Triangle, TriangleDisplay, TriangleVertex, View,
+    ViewError,
 };
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -8,6 +9,8 @@ fn js_error(error: ViewError) -> JsValue {
     let code = match error {
         ViewError::GpuUnavailable(_) => "GPU_UNAVAILABLE",
         ViewError::InvalidClearColor => "INVALID_CLEAR_COLOR",
+        ViewError::InvalidTransform2d => "INVALID_TRANSFORM_2D",
+        ViewError::InvalidCircle => "INVALID_CIRCLE",
         ViewError::InvalidTriangleVertex { .. } => "INVALID_TRIANGLE",
         ViewError::InvalidMeshVertex { .. }
         | ViewError::InvalidIndexCount { .. }
@@ -20,6 +23,49 @@ fn js_error(error: ViewError) -> JsValue {
     js_sys::Reflect::set(&result, &"code".into(), &code.into())
         .expect("a new JavaScript Error is extensible");
     result.into()
+}
+
+#[wasm_bindgen]
+pub fn circle_mesh(
+    radius: f32,
+    inner_radius: f32,
+    sides: u32,
+    red: f32,
+    green: f32,
+    blue: f32,
+) -> Result<js_sys::Array, JsValue> {
+    let mesh =
+        IndexedMesh::circle(radius, inner_radius, sides, [red, green, blue]).map_err(js_error)?;
+    let positions: Vec<_> = mesh
+        .vertices()
+        .iter()
+        .flat_map(|vertex| vertex.position)
+        .collect();
+    let data = js_sys::Array::new();
+    data.push(&js_sys::Float32Array::from(positions.as_slice()));
+    data.push(&js_sys::Uint32Array::from(mesh.indices()));
+    Ok(data)
+}
+
+fn indexed_mesh(
+    positions: &[f32],
+    colors: &[f32],
+    indices: &[u32],
+) -> Result<IndexedMesh, JsValue> {
+    let (positions, position_remainder) = positions.as_chunks::<2>();
+    let (colors, color_remainder) = colors.as_chunks::<3>();
+    if !position_remainder.is_empty()
+        || !color_remainder.is_empty()
+        || positions.len() != colors.len()
+    {
+        return Err(JsError::new("Expected one XY position and one RGB color per vertex").into());
+    }
+    let vertices: Vec<_> = positions
+        .iter()
+        .zip(colors)
+        .map(|(&position, &color)| TriangleVertex { position, color })
+        .collect();
+    IndexedMesh::from_parts(vertices, indices).map_err(js_error)
 }
 
 #[wasm_bindgen]
@@ -98,38 +144,64 @@ impl CanvasView {
         colors: &[f32],
         indices: &[u32],
     ) -> Result<(), JsValue> {
-        let (positions, position_remainder) = positions.as_chunks::<2>();
-        let (colors, color_remainder) = colors.as_chunks::<3>();
-        if !position_remainder.is_empty()
-            || !color_remainder.is_empty()
-            || positions.len() != colors.len()
-        {
-            return Err(
-                JsError::new("Expected one XY position and one RGB color per vertex").into(),
-            );
-        }
-        let vertices: Vec<_> = positions
-            .iter()
-            .zip(colors)
-            .map(|(&position, &color)| TriangleVertex { position, color })
-            .collect();
-        let mesh = IndexedMesh::from_parts(vertices, indices).map_err(js_error)?;
-        self.view.set_indexed_mesh(mesh);
+        self.view
+            .set_indexed_mesh(indexed_mesh(positions, colors, indices)?);
         Ok(())
+    }
+
+    pub fn set_guide_mesh(
+        &mut self,
+        positions: &[f32],
+        colors: &[f32],
+        indices: &[u32],
+    ) -> Result<(), JsValue> {
+        self.view
+            .set_guide_mesh(Some(indexed_mesh(positions, colors, indices)?));
+        Ok(())
+    }
+
+    pub fn clear_guide_mesh(&mut self) {
+        self.view.set_guide_mesh(None);
     }
 
     pub fn draw(&mut self) -> Result<(), JsValue> {
         self.view.draw(|| {}).map_err(js_error)
     }
 
-    pub fn set_triangle_display(&mut self, display: &str) -> Result<(), JsValue> {
-        let display = match display {
-            "fill" => TriangleDisplay::Fill,
-            "lines" => TriangleDisplay::Lines,
-            "overlay" => TriangleDisplay::Overlay,
-            _ => return Err(JsError::new("Expected fill, lines or overlay").into()),
+    pub fn set_transform_2d(&mut self, columns: &[f32]) -> Result<(), JsValue> {
+        let &[a, b, c, d, tx, ty] = columns else {
+            return Err(js_error(ViewError::InvalidTransform2d));
         };
-        self.view.set_triangle_display(display);
+        self.view
+            .set_transform_2d(Transform2d::from_columns([[a, b], [c, d], [tx, ty]]))
+            .map_err(js_error)
+    }
+
+    pub fn set_triangle_display(&mut self, display: &str) -> Result<(), JsValue> {
+        self.view.set_triangle_display(triangle_display(display)?);
         Ok(())
+    }
+
+    pub fn set_guide_display(&mut self, display: &str) -> Result<(), JsValue> {
+        self.view.set_guide_display(triangle_display(display)?);
+        Ok(())
+    }
+
+    pub fn set_triangle_display_override(
+        &mut self,
+        display: Option<String>,
+    ) -> Result<(), JsValue> {
+        self.view
+            .set_triangle_display_override(display.as_deref().map(triangle_display).transpose()?);
+        Ok(())
+    }
+}
+
+fn triangle_display(display: &str) -> Result<TriangleDisplay, JsValue> {
+    match display {
+        "fill" => Ok(TriangleDisplay::Fill),
+        "lines" => Ok(TriangleDisplay::Lines),
+        "overlay" => Ok(TriangleDisplay::Overlay),
+        _ => Err(JsError::new("Expected fill, lines or overlay").into()),
     }
 }

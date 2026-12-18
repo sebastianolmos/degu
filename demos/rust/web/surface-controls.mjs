@@ -12,6 +12,12 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
   const triangle = scene === "rgb-triangle";
   const edges = scene === "triangle-edges";
   const quad = scene === "indexed-quad" || edges;
+  const pivot = scene === "pivot" ? {
+    move: [...document.querySelectorAll("[data-pivot-move]")],
+    pause: document.querySelector("#pivot-pause"),
+    order: document.querySelector("#pivot-order"),
+    display: document.querySelector("#pivot-display"),
+  } : null;
   const geometry = triangle ? document.querySelector("#geometry") : null;
   const vertices = triangle ? [...document.querySelectorAll("[data-vertex]")] : [];
   const quadControls = quad ? {
@@ -23,55 +29,79 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
   } : null;
   if (quad) document.querySelector(edges ? "#edges-lesson" : "#quad-lesson").hidden = false;
   if (edges) document.querySelector("#display-control").hidden = false;
-  if (triangle || quad) {
-    const title = edges ? "Triangle edges" : triangle ? "RGB triangle" : "Indexed quad";
+  if (triangle || quad || pivot) {
+    const title = pivot ? "Pivot" : edges ? "Triangle edges" : triangle ? "RGB triangle" : "Indexed quad";
     document.title = `DEGU | ${title}`;
     document.querySelector("h1").textContent = title;
-    document.querySelector(triangle ? "#triangle-controls" : "#quad-controls").hidden = false;
+    document.querySelector(pivot ? "#pivot-controls" : triangle ? "#triangle-controls" : "#quad-controls").hidden = false;
     canvas.parentElement.classList.add("square-surface");
-    canvas.setAttribute("aria-label", edges ? "WebGPU quad with triangle edge inspection" :
+    canvas.setAttribute("aria-label", pivot ? "Rotating quad and its marked local origin" :
+      edges ? "WebGPU quad with triangle edge inspection" :
       `WebGPU ${title.toLowerCase()} with interpolated vertex colors`);
     toggle.hidden = true;
+  }
+  if (pivot) {
+    document.querySelector("#extent-control").hidden = true;
+    document.querySelector("#pivot-lesson").hidden = false;
+    canvas.setAttribute("tabindex", "0");
+    canvas.setAttribute("aria-describedby", "pivot-lesson");
   }
   try {
     if (!navigator.gpu) {
       throw new Error("Use a WebGPU-capable browser on localhost or HTTPS.");
     }
     const demo = await mountDemo(canvas);
-    run(demo, geometry, vertices, quadControls);
+    run(demo, geometry, vertices, quadControls, pivot);
   } catch (error) {
     status.textContent = `Could not start the demo. ${error?.message ?? error}`;
   }
 }
 
-function run(demo, geometry, vertices, quad) {
+function run(demo, geometry, vertices, quad, pivot) {
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   const observer = new ResizeObserver(scheduleDraw);
-  const controls = [extent];
+  const controls = pivot ? [] : [extent];
   let frame = null;
+  let previousTime = null;
+  let paused = false;
+  let pageHidden = false;
 
   function scheduleDraw() {
-    if (frame === null) frame = requestAnimationFrame(draw);
+    if (frame === null && !listeners.signal.aborted && !(pivot && (pageHidden || document.hidden))) {
+      frame = requestAnimationFrame(draw);
+    }
   }
 
-  function draw() {
+  function draw(timestamp) {
     frame = null;
     const { width, height } = canvas.getBoundingClientRect();
     // Pass physical pixel dimensions to the demo while keeping the canvas layout.
     const scale = window.devicePixelRatio;
-    const pixelWidth = extent.value === "width" ? 0 : Math.round(width * scale);
-    const pixelHeight = extent.value === "height" ? 0 : Math.round(height * scale);
+    const pixelWidth = !pivot && extent.value === "width" ? 0 : Math.round(width * scale);
+    const pixelHeight = !pivot && extent.value === "height" ? 0 : Math.round(height * scale);
+    const hasArea = pixelWidth > 0 && pixelHeight > 0;
+    const animate = pivot && hasArea && !paused;
     try {
-      demo.draw(pixelWidth, pixelHeight);
-      status.textContent = pixelWidth && pixelHeight ? "" : "Rendering paused at zero size.";
+      const seconds = animate && previousTime !== null ? (timestamp - previousTime) / 1000 : 0;
+      demo.draw(pixelWidth, pixelHeight, seconds);
+      previousTime = animate ? timestamp : null;
+      const message = hasArea ? "" : "Rendering paused at zero size.";
+      if (status.textContent !== message) status.textContent = message;
+      if (animate) scheduleDraw();
     } catch (error) {
       fail(error);
     }
   }
 
-  function stop() {
+  function resetClock() {
     if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    previousTime = null;
+  }
+
+  function stop() {
+    resetClock();
     observer.disconnect();
     listeners.abort();
     for (const control of controls) control.disabled = true;
@@ -92,7 +122,41 @@ function run(demo, geometry, vertices, quad) {
     }
   }
 
-  if (quad) {
+  if (pivot) {
+    const directions = new Map([
+      ["left", [-1, 0]], ["up", [0, 1]], ["down", [0, -1]], ["right", [1, 0]],
+    ]);
+    controls.push(...pivot.move, pivot.pause, pivot.order, pivot.display);
+    pivot.order.value = "rotate-first";
+    pivot.display.value = "fill";
+    pivot.pause.textContent = "Pause rotation";
+    for (const button of pivot.move) {
+      button.addEventListener("click", () => update(() => demo.move(...directions.get(button.value))), options);
+    }
+    canvas.addEventListener("keydown", (event) => {
+      if (!event.key.startsWith("Arrow") || event.altKey || event.ctrlKey || event.metaKey) return;
+      const direction = directions.get(event.key.slice(5).toLowerCase());
+      if (!direction) return;
+      event.preventDefault();
+      if (!event.repeat) update(() => demo.move(...direction));
+    }, options);
+    pivot.pause.addEventListener("click", () => update(() => {
+      paused = !paused;
+      demo.setPaused(paused);
+      pivot.pause.textContent = paused ? "Resume rotation" : "Pause rotation";
+      resetClock();
+    }), options);
+    pivot.order.addEventListener("change", () => update(() => {
+      demo.setTranslateFirst(pivot.order.value === "translate-first");
+    }), options);
+    pivot.display.addEventListener("change", () => update(() => {
+      demo.setLines(pivot.display.value === "lines");
+    }), options);
+    document.addEventListener("visibilitychange", () => {
+      resetClock();
+      scheduleDraw();
+    }, options);
+  } else if (quad) {
     controls.push(quad.geometry, quad.diagonal, quad.invalid);
     quad.geometry.value = "primitive";
     quad.diagonal.value = "tl-br";
@@ -125,11 +189,18 @@ function run(demo, geometry, vertices, quad) {
     controls.push(toggle);
     toggle.addEventListener("click", () => update(() => demo.toggleColor()), options);
   }
-  extent.addEventListener("change", scheduleDraw, options);
+  if (!pivot) extent.addEventListener("change", scheduleDraw, options);
   window.addEventListener("resize", scheduleDraw, options);
-  window.addEventListener("pageshow", scheduleDraw, options);
+  window.addEventListener("pageshow", () => {
+    pageHidden = false;
+    scheduleDraw();
+  }, options);
   window.addEventListener("pagehide", (event) => {
     if (!event.persisted) stop();
+    else if (pivot) {
+      pageHidden = true;
+      resetClock();
+    }
   }, options);
   observer.observe(canvas);
   for (const control of controls) control.disabled = false;

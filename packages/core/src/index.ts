@@ -5,6 +5,12 @@ export type ClearColor = readonly [number, number, number, number];
 
 /** Linear RGB components in [0, 1]. */
 export type VertexColor = readonly [number, number, number];
+export interface CircleOptions {
+  readonly radius: number;
+  readonly innerRadius?: number;
+  readonly sides: number;
+  readonly color: VertexColor;
+}
 export interface TriangleVertex {
   readonly position: readonly [number, number];
   readonly color: VertexColor;
@@ -15,13 +21,23 @@ export type Triangle =
 
 export type QuadDiagonal = "top-left-to-bottom-right" | "bottom-left-to-top-right";
 export type TriangleDisplay = "fill" | "lines" | "overlay";
+/** Columns of an affine 2D transform: transformed X axis, Y axis and origin. */
+export type Transform2d = readonly [
+  x: readonly [number, number],
+  y: readonly [number, number],
+  origin: readonly [number, number],
+];
+export interface IndexedMeshData {
+  readonly vertices: readonly TriangleVertex[];
+  readonly indices: readonly number[];
+}
 export type IndexedMesh =
   | {
       /** Quad colors in top-left, bottom-left, bottom-right, top-right order. */
       readonly colors: readonly [VertexColor, VertexColor, VertexColor, VertexColor];
       readonly diagonal: QuadDiagonal;
     }
-  | { readonly vertices: readonly TriangleVertex[]; readonly indices: readonly number[] };
+  | IndexedMeshData;
 
 export type DeguErrorCode =
   | "GPU_UNAVAILABLE"
@@ -31,6 +47,8 @@ export type DeguErrorCode =
   | "INVALID_TRIANGLE"
   | "INVALID_INDEXED_MESH"
   | "INVALID_TRIANGLE_DISPLAY"
+  | "INVALID_TRANSFORM_2D"
+  | "INVALID_CIRCLE"
   | "INVALID_SIZE"
   | "VIEW_DISPOSED";
 
@@ -64,6 +82,23 @@ export interface TriangleDisplayView extends IndexedMeshView {
   setTriangleDisplay(display: TriangleDisplay): void;
 }
 
+export interface Transform2dView extends TriangleDisplayView {
+  /** Map geometry XY to clip space. Defaults to identity and persists across geometry changes. */
+  setTransform2d(transform: Transform2d): void;
+}
+
+export interface GuideMeshView extends Transform2dView {
+  /** Draw a guide mesh in clip space over the main geometry. Pass null to remove it. */
+  setGuideMesh(mesh: IndexedMeshData | null): void;
+}
+
+export interface DebugDisplayView extends GuideMeshView {
+  /** Select the guide mesh display. Defaults to fill. */
+  setGuideDisplay(display: TriangleDisplay): void;
+  /** Apply a display mode to the whole view. Pass null to use the individual modes. */
+  setTriangleDisplayOverride(display: TriangleDisplay | null): void;
+}
+
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
 
 function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
@@ -77,6 +112,8 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
     case "INVALID_CLEAR_COLOR":
     case "INVALID_TRIANGLE":
     case "INVALID_INDEXED_MESH":
+    case "INVALID_TRANSFORM_2D":
+    case "INVALID_CIRCLE":
       return new DeguError(code, message, { cause });
     default:
       return new DeguError(fallback, message, { cause });
@@ -114,6 +151,12 @@ function isColor(value: unknown): boolean {
   return isTuple(value, 3, (channel) => channel >= 0 && channel <= 1);
 }
 
+function validateTriangleDisplay(display: TriangleDisplay): void {
+  if (display !== "fill" && display !== "lines" && display !== "overlay") {
+    throw new DeguError("INVALID_TRIANGLE_DISPLAY", "Expected fill, lines or overlay.");
+  }
+}
+
 function isVertex(vertex: TriangleVertex): boolean {
   return !!vertex &&
     isTuple(vertex.position, 2, (value) => Number.isFinite(Math.fround(value))) &&
@@ -131,29 +174,53 @@ function validateTriangle(triangle: Triangle): void {
   throw new DeguError("INVALID_TRIANGLE", "Provide three RGB colors in [0, 1], with three finite float32 XY positions for explicit vertices.");
 }
 
-function validateIndexedMesh(mesh: IndexedMesh): void {
-  if (mesh && typeof mesh === "object") {
-    if ("colors" in mesh) {
-      if (Array.isArray(mesh.colors) && mesh.colors.length === 4 &&
-          [...mesh.colors].every(isColor) &&
-          (mesh.diagonal === "top-left-to-bottom-right" || mesh.diagonal === "bottom-left-to-top-right")) return;
-    } else if (Array.isArray(mesh.vertices) && [...mesh.vertices].every(isVertex) &&
-        Array.isArray(mesh.indices) && mesh.indices.length > 0 && mesh.indices.length % 3 === 0) {
-      for (const [offset, index] of mesh.indices.entries()) {
-        if (!isExtent(index) || index >= mesh.vertices.length) {
-          throw new DeguError("INVALID_INDEXED_MESH",
-            `Expected a u32 index in 0..${mesh.vertices.length} at offset ${offset}, received ${String(index)}.`);
-        }
+function encodeIndexedMesh(mesh: IndexedMeshData): [Float32Array, Float32Array, Uint32Array] {
+  if (mesh && Array.isArray(mesh.vertices) && [...mesh.vertices].every(isVertex) &&
+      Array.isArray(mesh.indices) && mesh.indices.length > 0 && mesh.indices.length % 3 === 0) {
+    for (const [offset, index] of mesh.indices.entries()) {
+      if (!isExtent(index) || index >= mesh.vertices.length) {
+        throw new DeguError("INVALID_INDEXED_MESH",
+          `Expected a u32 index in 0..${mesh.vertices.length} at offset ${offset}, received ${String(index)}.`);
       }
-      return;
     }
+    return [
+      Float32Array.from(mesh.vertices.flatMap((vertex) => vertex.position)),
+      Float32Array.from(mesh.vertices.flatMap((vertex) => vertex.color)),
+      Uint32Array.from(mesh.indices),
+    ];
   }
   throw new DeguError("INVALID_INDEXED_MESH",
-    "Provide four RGB colors and a quad diagonal, or finite XY/RGB vertices and a nonempty list of index triples.");
+    "Provide finite XY/RGB vertices and a nonempty list of index triples.");
+}
+
+/** Return a regular polygon mesh centered at XY zero. A positive inner radius leaves a hole. */
+export async function createCircle(options: CircleOptions): Promise<IndexedMeshData> {
+  if (!options || typeof options !== "object") {
+    throw new DeguError("INVALID_CIRCLE", "Provide a circle descriptor.");
+  }
+  const { radius, innerRadius = 0, sides, color } = options;
+  if (typeof radius !== "number" || typeof innerRadius !== "number" ||
+      !Number.isFinite(Math.fround(radius)) || !Number.isFinite(Math.fround(innerRadius)) ||
+      innerRadius < 0 || Math.fround(radius) <= Math.fround(innerRadius) ||
+      !isExtent(sides) || sides < 3 || !isColor(color)) {
+    throw new DeguError("INVALID_CIRCLE", "Provide at least three sides, finite radii with 0 <= inner radius < radius, and RGB in [0, 1].");
+  }
+  const rgb: VertexColor = [...color];
+  const { circle_mesh } = await loadBridge();
+  try {
+    const [positions, indices] = circle_mesh(radius, innerRadius, sides, ...rgb) as [Float32Array, Uint32Array];
+    const vertices: TriangleVertex[] = [];
+    for (let index = 0; index < positions.length; index += 2) {
+      vertices.push({ position: [positions[index], positions[index + 1]], color: [...rgb] });
+    }
+    return { vertices, indices: Array.from(indices) };
+  } catch (cause) {
+    throw normalizeError(cause, "INVALID_CIRCLE");
+  }
 }
 
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<TriangleDisplayView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<DebugDisplayView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -180,25 +247,54 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
   }
 
   return {
+    setTransform2d(transform) {
+      withView((mounted) => {
+        if (!Array.isArray(transform) || transform.length !== 3 ||
+          ![...transform].every((column) =>
+            isTuple(column, 2, (value) => Number.isFinite(Math.fround(value))))) {
+          throw new DeguError("INVALID_TRANSFORM_2D", "Provide three XY columns with finite float32 coefficients.");
+        }
+        mounted.set_transform_2d(Float32Array.from(transform.flat()));
+      });
+    },
     setTriangleDisplay(display) {
       withView((mounted) => {
-        if (display !== "fill" && display !== "lines" && display !== "overlay") {
-          throw new DeguError("INVALID_TRIANGLE_DISPLAY", "Expected fill, lines or overlay.");
-        }
+        validateTriangleDisplay(display);
         mounted.set_triangle_display(display);
+      });
+    },
+    setGuideDisplay(display) {
+      withView((mounted) => {
+        validateTriangleDisplay(display);
+        mounted.set_guide_display(display);
+      });
+    },
+    setTriangleDisplayOverride(display) {
+      withView((mounted) => {
+        if (display !== null) validateTriangleDisplay(display);
+        mounted.set_triangle_display_override(display);
       });
     },
     setIndexedMesh(mesh) {
       withView((mounted) => {
-        validateIndexedMesh(mesh);
-        if ("colors" in mesh) {
+        if (mesh && typeof mesh === "object" && "colors" in mesh) {
+          if (!Array.isArray(mesh.colors) || mesh.colors.length !== 4 ||
+              ![...mesh.colors].every(isColor) ||
+              (mesh.diagonal !== "top-left-to-bottom-right" && mesh.diagonal !== "bottom-left-to-top-right")) {
+            throw new DeguError("INVALID_INDEXED_MESH", "Provide four RGB colors and a valid quad diagonal.");
+          }
           mounted.set_quad(Float32Array.from(mesh.colors.flat()), mesh.diagonal === "bottom-left-to-top-right");
         } else {
-          mounted.set_indexed_mesh(
-            Float32Array.from(mesh.vertices.flatMap((vertex) => vertex.position)),
-            Float32Array.from(mesh.vertices.flatMap((vertex) => vertex.color)),
-            Uint32Array.from(mesh.indices),
-          );
+          mounted.set_indexed_mesh(...encodeIndexedMesh(mesh));
+        }
+      });
+    },
+    setGuideMesh(mesh) {
+      withView((mounted) => {
+        if (mesh === null) {
+          mounted.clear_guide_mesh();
+        } else {
+          mounted.set_guide_mesh(...encodeIndexedMesh(mesh));
         }
       });
     },

@@ -9,6 +9,7 @@
   <p>Drag the bottom-right corner to resize the canvas.</p>
   <p id="quad-lesson" hidden>Six indices form two triangles from four shared corners. Change the diagonal to see how the center color changes.</p>
   <p id="edges-lesson" hidden>Each triangle contributes three line segments. Switch to Lines or Overlay, then change the diagonal to see which corners the indices connect.</p>
+  <p id="pivot-lesson" hidden>The ring marks the fixed origin and the cross marks the movable pivot. Focus the canvas to use the arrow keys. Pause and change the order to compare spinning in place and orbiting.</p>
   <div class="controls">
     <button id="toggle" disabled>Toggle color</button>
     <span id="triangle-controls" hidden>
@@ -44,7 +45,26 @@
       </label>
       <button id="invalid-index" disabled>Try invalid index</button>
     </span>
-    <label for="extent">Render size
+    <span id="pivot-controls" hidden>
+      <button data-pivot-move value="left" aria-label="Move left" disabled>←</button>
+      <button data-pivot-move value="up" aria-label="Move up" disabled>↑</button>
+      <button data-pivot-move value="down" aria-label="Move down" disabled>↓</button>
+      <button data-pivot-move value="right" aria-label="Move right" disabled>→</button>
+      <button id="pivot-pause" disabled>Pause rotation</button>
+      <label>Operation order
+        <select id="pivot-order" disabled>
+          <option value="rotate-first">Rotate → Shift</option>
+          <option value="translate-first">Shift → Rotate</option>
+        </select>
+      </label>
+      <label>Display
+        <select id="pivot-display" disabled>
+          <option value="fill">Fill</option>
+          <option value="lines">Lines</option>
+        </select>
+      </label>
+    </span>
+    <label id="extent-control" for="extent">Render size
       <select id="extent" disabled>
         <option value="canvas">Canvas size</option>
         <option value="width">Zero width</option>

@@ -3,13 +3,15 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 use crate::scenes::{
-    SceneKind, indexed_quad::QuadDemo, rgb_triangle::TriangleDemo, surface_clear::ClearDemo,
+    SceneKind, indexed_quad::QuadDemo, pivot::PivotDemo, rgb_triangle::TriangleDemo,
+    surface_clear::ClearDemo,
 };
 
 enum Scene {
     Clear(ClearDemo),
     Triangle(TriangleDemo),
     Quad(QuadDemo),
+    Pivot(PivotDemo),
 }
 
 #[wasm_bindgen]
@@ -36,6 +38,10 @@ impl BrowserDemo {
         Self::mount_scene(canvas, SceneKind::TriangleEdges).await
     }
 
+    pub async fn mount_pivot(canvas: HtmlCanvasElement) -> Result<BrowserDemo, JsValue> {
+        Self::mount_scene(canvas, SceneKind::Pivot).await
+    }
+
     async fn mount_scene(
         canvas: HtmlCanvasElement,
         kind: SceneKind,
@@ -48,6 +54,7 @@ impl BrowserDemo {
             SceneKind::Triangle => TriangleDemo::new(&mut view).map(Scene::Triangle),
             SceneKind::Quad => QuadDemo::new(&mut view, false).map(Scene::Quad),
             SceneKind::TriangleEdges => QuadDemo::new(&mut view, true).map(Scene::Quad),
+            SceneKind::Pivot => PivotDemo::new(&mut view).map(Scene::Pivot),
         }
         .map_err(|error| JsError::new(&error.to_string()))?;
         Ok(Self { view, scene })
@@ -118,5 +125,48 @@ impl BrowserDemo {
         self.view
             .draw(|| {})
             .map_err(|error| JsError::new(&error.to_string()).into())
+    }
+
+    pub fn move_pivot(&mut self, x: i8, y: i8) -> Result<(), JsValue> {
+        self.pivot()?.move_by(x, y);
+        Ok(())
+    }
+
+    pub fn set_pivot_paused(&mut self, paused: bool) -> Result<(), JsValue> {
+        self.pivot()?.paused = paused;
+        Ok(())
+    }
+
+    pub fn set_pivot_translate_first(&mut self, translate_first: bool) -> Result<(), JsValue> {
+        self.pivot()?.translate_first = translate_first;
+        Ok(())
+    }
+
+    pub fn set_pivot_lines(&mut self, lines: bool) -> Result<(), JsValue> {
+        self.pivot()?.display = if lines {
+            TriangleDisplay::Lines
+        } else {
+            TriangleDisplay::Fill
+        };
+        Ok(())
+    }
+
+    pub fn draw_pivot(&mut self, width: u32, height: u32, seconds: f32) -> Result<(), JsValue> {
+        let Scene::Pivot(demo) = &mut self.scene else {
+            return Err(JsError::new("The pivot scene is not active").into());
+        };
+        if width != 0 && height != 0 {
+            demo.advance(seconds);
+        }
+        demo.apply(&mut self.view)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        self.draw(width, height)
+    }
+
+    fn pivot(&mut self) -> Result<&mut PivotDemo, JsValue> {
+        match &mut self.scene {
+            Scene::Pivot(demo) => Ok(demo),
+            _ => Err(JsError::new("The pivot scene is not active").into()),
+        }
     }
 }

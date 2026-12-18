@@ -10,10 +10,10 @@ Use DEGU from native Rust on the desktop, Rust compiled to WebAssembly in the br
 - **Browser:** [prepare the web toolchain and generate both Wasm modules](docs/development/setup.md#build-the-webassembly-modules) before running `npm run dev` from the repository root. Choose [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript) in the gallery.
 
 Browse the [Rust examples](demos/rust/src/scenes/) and [TypeScript examples](demos/typescript/src/scenes/).
-The gallery offers Surface clear, RGB triangle, Indexed quad and Triangle edges.
-On desktop, use the arguments `-- rgb-triangle`, `-- indexed-quad` or
-`-- triangle-edges` to open the corresponding lesson.
-See the [demo controls and verification guide](docs/development/testing.md#triangle-edges).
+The gallery offers Surface clear, RGB triangle, Indexed quad, Triangle edges
+and Pivot. On desktop, use the arguments `-- rgb-triangle`, `-- indexed-quad`,
+`-- triangle-edges` or `-- pivot` to open the corresponding lesson.
+See the [demo controls and verification guide](docs/development/testing.md#pivot).
 
 **Isolated consumers** is a separate example that builds from a Cargo package
 and an npm tarball. [Prepare and run it outside the workspaces](docs/development/setup.md#run-isolated-consumers).

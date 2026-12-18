@@ -1,4 +1,5 @@
 pub(crate) mod indexed_quad;
+pub(crate) mod pivot;
 pub(crate) mod rgb_triangle;
 pub(crate) mod surface_clear;
 
@@ -9,4 +10,5 @@ pub(crate) enum SceneKind {
     Triangle,
     Quad,
     TriangleEdges,
+    Pivot,
 }

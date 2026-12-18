@@ -1,0 +1,15 @@
+{
+  "initialOffset": [0.25, 0],
+  "initialAngle": 0.5235987755982988,
+  "radiansPerSecond": 0.75,
+  "moveStep": 0.05,
+  "moveLimit": 0.45,
+  "quadScale": 0.16,
+  "orbitDistance": 0.2,
+  "origin": { "radius": 0.055, "innerRadius": 0.043, "sides": 32, "gray": 0.32 },
+  "markerPositions": [
+    [-0.045, 0.012], [-0.045, -0.012], [0.045, -0.012], [0.045, 0.012],
+    [-0.012, 0.045], [-0.012, -0.045], [0.012, -0.045], [0.012, 0.045]
+  ],
+  "markerIndices": [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]
+}

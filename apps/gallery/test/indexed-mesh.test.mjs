@@ -1,20 +1,32 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { createView, DeguError } from "@degu-gfx/core";
+import { fileURLToPath } from "node:url";
+import { createCircle, createView, DeguError } from "@degu-gfx/core";
+import { build } from "vite";
 import { mountRustDemo } from "../../../demos/rust/web/rust-demo.mjs";
 
-test("both web clients submit indexed fills and edges and preserve them after rejection", async () => {
+function recordWebGpu() {
   const uploads = [];
   const edgeUploads = [];
   const draws = [];
+  const vertexUploads = [];
+  const transforms = [];
+  const drawTransforms = [];
   let topology;
+  let boundTransform;
   const queue = {
     writeBuffer(buffer, _offset, bytes) {
       if (buffer.label === "Triangle indices" || buffer.label === "Triangle edge indices") {
         const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         const indices = Array.from({ length: bytes.byteLength / 4 }, (_, i) => payload.getUint32(i * 4, true));
         (buffer.label === "Triangle indices" ? uploads : edgeUploads).push(indices);
+      }
+      if (buffer.label === "Vertex colors and positions" || buffer.label === "2D transform") {
+        const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const values = Array.from({ length: bytes.byteLength / 4 }, (_, i) => payload.getFloat32(i * 4, true));
+        (buffer.label === "2D transform" ? transforms : vertexUploads).push(values);
+        if (buffer.label === "2D transform") buffer.transform = values;
       }
     },
     submit() {},
@@ -24,12 +36,18 @@ test("both web clients submit indexed fills and edges and preserve them after re
       topology = pipeline.topology;
     },
     setVertexBuffer() {},
+    setBindGroup(slot, group) {
+      assert.equal(slot, 0);
+      assert.equal(group.entries[0].resource.buffer.label, "2D transform");
+      boundTransform = group.entries[0].resource.buffer;
+    },
     setIndexBuffer(buffer, format) {
       assert.equal(format, "uint32");
       assert.equal(buffer.label, topology === "line-list" ? "Triangle edge indices" : "Triangle indices");
     },
     drawIndexed(count) {
       draws.push([topology, count]);
+      drawTransforms.push(boundTransform.transform);
     },
     end() {},
   };
@@ -38,6 +56,9 @@ test("both web clients submit indexed fills and edges and preserve them after re
     limits: { maxTextureDimension2D: 8192, maxBufferSize: 268435456 },
     lost: new Promise(() => {}),
     createBuffer: ({ label, size }) => ({ label, size }),
+    createBindGroupLayout: (descriptor) => descriptor,
+    createBindGroup: (descriptor) => descriptor,
+    createPipelineLayout: (descriptor) => descriptor,
     createShaderModule: () => ({}),
     createRenderPipeline: ({ primitive }) => ({ topology: primitive.topology }),
     createCommandEncoder: () => ({ label: "", beginRenderPass: () => pass, finish: () => ({}) }),
@@ -61,7 +82,11 @@ test("both web clients submit indexed fills and edges and preserve them after re
   globalThis.fetch = async (url) => new Response(await readFile(url), {
     headers: { "Content-Type": "application/wasm" },
   });
+  return { canvas, uploads, edgeUploads, draws, vertexUploads, transforms, drawTransforms };
+}
 
+test("both web clients submit indexed fills and edges and preserve them after rejection", async () => {
+  const { canvas, uploads, edgeUploads, draws, transforms } = recordWebGpu();
   const view = await createView(canvas, [0, 0, 0, 1]);
   const data = JSON.parse(await readFile(new URL("../../../demos/shared/indexed-quad.json", import.meta.url)));
   const vertices = data.positions.map((position, i) => ({ position, color: data.colors[i] }));
@@ -93,6 +118,7 @@ test("both web clients submit indexed fills and edges and preserve them after re
   const lines = ["line-list", 12];
   assert.deepEqual(draws, Array(6).fill(fill));
   assert.deepEqual(edgeUploads, []);
+  assert.deepEqual(transforms, Array(2).fill([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]));
 
   const edgesView = await createView(canvas, [0, 0, 0, 1]);
   const rustEdges = await mountRustDemo(canvas, "triangle-edges");
@@ -145,4 +171,205 @@ test("both web clients submit indexed fills and edges and preserve them after re
       [0, 1, 1, 3, 3, 0, 1, 2, 2, 3, 3, 1],
     ]);
   }
+});
+
+test("Pivot spins or orbits while the guides stay upright and the entire view switches to lines", async () => {
+  // Compile the real TypeScript entry even on supported Node versions without type stripping.
+  const [{ output }] = await build({
+    configFile: false,
+    logLevel: "silent",
+    build: {
+      write: false,
+      lib: { entry: fileURLToPath(import.meta.resolve("@degu-gfx/demo-typescript/pivot")), formats: ["es"] },
+      rollupOptions: {
+        external: ["@degu-gfx/core"],
+        output: { paths: { "@degu-gfx/core": import.meta.resolve("@degu-gfx/core") } },
+      },
+    },
+  });
+  const { mountPivot } = await import(`data:text/javascript,${encodeURIComponent(output[0].code)}`);
+  const { canvas, uploads, vertexUploads, draws, transforms, drawTransforms } = recordWebGpu();
+  function near(actual, expected) {
+    assert.ok(Math.abs(actual - expected) < 1e-6, `received ${actual}, expected ${expected}`);
+  }
+
+  for (const mount of [mountPivot, (canvas) => mountRustDemo(canvas, "pivot")]) {
+    const firstUpload = uploads.length;
+    const firstVertices = vertexUploads.length;
+    const firstDraw = draws.length;
+    const client = await mount(canvas);
+    client.draw(64, 64);
+    const initial = drawTransforms.at(-2);
+    near(initial[0], Math.sqrt(3) / 2);
+    near(initial[1], 0.5);
+    near(initial[8], 0.25);
+    near(initial[9], 0);
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+    assert.deepEqual(drawTransforms.at(-1), identity);
+    assert.equal(uploads[firstUpload].length, 6);
+    assert.equal(vertexUploads[firstVertices].length, 4 * 5);
+    const guides = vertexUploads[firstVertices + 1];
+    assert.equal(guides.length, (64 + 8) * 5);
+    near(guides[0], 0.055);
+    near(guides[5], 0.043);
+    const cross = 64 * 5;
+    near(guides[cross], 0.25 - 0.045);
+    near(guides[cross + 1], 0.012);
+    const beforePause = transforms.length;
+    client.setPaused(true);
+    client.draw(64, 64, 0.1);
+    assert.equal(transforms.length, beforePause);
+
+    client.setTranslateFirst(true);
+    client.draw(64, 0, 0.1);
+    assert.equal(transforms.length, beforePause);
+    assert.equal(draws.length, firstDraw + 4);
+    client.draw(64, 64);
+    const reversed = drawTransforms.at(-2);
+    assert.deepEqual(reversed.slice(0, 8), initial.slice(0, 8));
+    near(reversed[8], 0.25 + 0.2 * Math.sqrt(3) / 2);
+    near(reversed[9], 0.1);
+    assert.equal(vertexUploads.length, firstVertices + 2);
+    assert.deepEqual(drawTransforms.at(-1), identity);
+
+    client.move(0, 1);
+    client.draw(64, 64);
+    near(drawTransforms.at(-2)[8], reversed[8]);
+    near(drawTransforms.at(-2)[9], reversed[9] + 0.05);
+    const movedGuides = vertexUploads.at(-1);
+    assert.deepEqual(movedGuides.slice(0, cross), guides.slice(0, cross));
+    for (let index = cross; index < guides.length; index += 5) {
+      near(movedGuides[index], guides[index]);
+      near(movedGuides[index + 1], guides[index + 1] + 0.05);
+    }
+    client.setLines(true);
+    client.draw(64, 64);
+    assert.deepEqual(draws.slice(-2), [["line-list", 12], ["line-list", 408]]);
+    client.setLines(false);
+    client.draw(64, 64);
+    assert.deepEqual(draws.slice(-2), [["triangle-list", 6], ["triangle-list", 204]]);
+    client.setPaused(false);
+    client.draw(0, 64, 90);
+    client.draw(64, 64, 0.1);
+    near(drawTransforms.at(-2)[0], Math.cos(Math.PI / 6 + 0.075));
+    assert.deepEqual(drawTransforms.at(-1), identity);
+    assert.equal(uploads.length, firstUpload + 3);
+    assert.equal(vertexUploads.length, firstVertices + 3);
+    client.dispose();
+  }
+});
+
+test("the global display takes priority and clearing it restores individual modes", async () => {
+  const { canvas, draws } = recordWebGpu();
+  const view = await createView(canvas, [0, 0, 0, 1]);
+  const guide = await createCircle({ radius: 0.1, sides: 3, color: [1, 1, 1] });
+  view.resize(64, 64);
+  view.setIndexedMesh({
+    colors: [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]],
+    diagonal: "top-left-to-bottom-right",
+  });
+  view.setGuideMesh(guide);
+  view.setTriangleDisplay("lines");
+  view.draw();
+  assert.deepEqual(draws.slice(-2), [["line-list", 12], ["triangle-list", 9]]);
+
+  view.setGuideDisplay("lines");
+  view.setTriangleDisplay("fill");
+  view.draw();
+  assert.deepEqual(draws.slice(-2), [["triangle-list", 6], ["line-list", 18]]);
+
+  view.setTriangleDisplayOverride("lines");
+  view.resize(0, 64);
+  view.setGuideMesh(null);
+  view.setGuideMesh(guide);
+  view.setGuideDisplay("fill");
+  const beforeRestore = draws.length;
+  view.draw();
+  assert.equal(draws.length, beforeRestore);
+  view.resize(64, 64);
+  view.draw();
+  assert.deepEqual(draws.slice(-2), [["line-list", 12], ["line-list", 18]]);
+
+  for (const apply of [view.setGuideDisplay, view.setTriangleDisplayOverride]) {
+    assert.throws(() => apply("unknown"),
+      (error) => error instanceof DeguError && error.code === "INVALID_TRIANGLE_DISPLAY");
+  }
+  view.draw();
+  assert.deepEqual(draws.slice(-2), [["line-list", 12], ["line-list", 18]]);
+
+  view.setGuideDisplay("overlay");
+  view.setTriangleDisplayOverride(null);
+  view.draw();
+  assert.deepEqual(draws.slice(-3), [["triangle-list", 6], ["triangle-list", 9], ["line-list", 18]]);
+  view.dispose();
+});
+
+test("the public circle primitive honors side count and rejects invalid descriptors", async () => {
+  recordWebGpu();
+  const settings = { radius: 0.5, sides: 3, color: [1, 0, 0] };
+  const filled = await createCircle(settings);
+  assert.equal(filled.vertices.length, 4);
+  assert.deepEqual(filled.indices, [0, 1, 2, 0, 2, 3, 0, 3, 1]);
+  const ring = await createCircle({ ...settings, innerRadius: 0.25, sides: 8 });
+  assert.equal(ring.vertices.length, 16);
+  assert.equal(ring.indices.length, 48);
+  assert.deepEqual(ring.vertices[1], { position: [0.25, 0], color: settings.color });
+  for (const invalid of [null, { ...settings, sides: 2 }, { ...settings, sides: 4.5 },
+    { ...settings, innerRadius: 0.5 }, { ...settings, radius: Infinity }]) {
+    await assert.rejects(createCircle(invalid),
+      (error) => error instanceof DeguError && error.code === "INVALID_CIRCLE");
+  }
+  await assert.rejects(createCircle({ ...settings, sides: 0xffffffff }),
+    (error) => error instanceof DeguError && error.code === "INVALID_INDEXED_MESH");
+});
+
+test("the guide mesh can be removed and a rejected mesh leaves both draws intact", async () => {
+  const { canvas, draws } = recordWebGpu();
+  const view = await createView(canvas, [0, 0, 0, 1]);
+  const guide = await createCircle({ radius: 0.1, sides: 3, color: [1, 1, 1] });
+  view.setIndexedMesh({
+    colors: [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]],
+    diagonal: "top-left-to-bottom-right",
+  });
+  view.setGuideMesh(guide);
+  view.resize(64, 64);
+  view.draw();
+  assert.throws(() => view.setGuideMesh({ ...guide, indices: [0, 1, 4] }),
+    (error) => error instanceof DeguError && error.code === "INVALID_INDEXED_MESH");
+  view.draw();
+  view.setGuideMesh(null);
+  view.draw();
+  assert.deepEqual(draws, [
+    ["triangle-list", 6], ["triangle-list", 9],
+    ["triangle-list", 6], ["triangle-list", 9],
+    ["triangle-list", 6],
+  ]);
+  view.dispose();
+});
+
+test("the public transform setter validates float32 columns and preserves the submitted transform", async () => {
+  const { canvas, transforms } = recordWebGpu();
+  const view = await createView(canvas, [0, 0, 0, 1]);
+  view.resize(64, 64);
+  view.setIndexedMesh({
+    colors: [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]],
+    diagonal: "top-left-to-bottom-right",
+  });
+  view.setTransform2d([[1, 0], [0, 1], [0.25, -0.5]]);
+  view.draw();
+  for (const transform of [
+    [[1, 0], [0, 1]],
+    [[1, 0], [0, 1], [0]],
+    [[1, 0], [0, 1], ["0", 0]],
+    [[1, 0], [0, 1], [, 0]],
+    ...[NaN, Infinity, Number.MAX_VALUE].map((value) => [[1, 0], [0, 1], [value, 0]]),
+  ]) {
+    assert.throws(() => view.setTransform2d(transform),
+      (error) => error instanceof DeguError && error.code === "INVALID_TRANSFORM_2D");
+  }
+  view.draw();
+  assert.deepEqual(transforms, [[1, 0, 0, 0, 0, 1, 0, 0, 0.25, -0.5, 0, 1]]);
+  view.dispose();
+  assert.throws(() => view.setTransform2d([[1, 0], [0, 1], [0, 0]]),
+    (error) => error instanceof DeguError && error.code === "VIEW_DISPOSED");
 });

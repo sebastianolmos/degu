@@ -4,14 +4,14 @@
 
 use degu_gfx::{IndexedMesh, QuadDiagonal, TriangleDisplay, TriangleVertex, View, ViewError};
 
-struct QuadData {
+pub(super) struct QuadData {
     positions: [[f32; 2]; 4],
     colors: [[f32; 3]; 4],
     indices: [[u32; 6]; 2],
 }
 
 impl QuadData {
-    fn load() -> Self {
+    pub(super) fn load() -> Self {
         let mut data: serde_json::Value =
             serde_json::from_str(include_str!("../../../shared/indexed-quad.json"))
                 .expect("valid quad demo JSON");
@@ -30,7 +30,7 @@ impl QuadData {
         })
     }
 
-    fn mesh(&self, explicit: bool, alternate: bool) -> Result<IndexedMesh, ViewError> {
+    pub(super) fn mesh(&self, explicit: bool, alternate: bool) -> Result<IndexedMesh, ViewError> {
         if explicit {
             IndexedMesh::from_parts(self.vertices(), self.indices[usize::from(alternate)])
         } else {

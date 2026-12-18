@@ -174,6 +174,56 @@ For the desktop app and each web client:
    the Wasm request is under `/degu/test/` in the network panel. Select
    **Dispose view** and check that both buttons disable. Reload to mount again.
 
+## Pivot
+
+Open **Pivot** with the [launch commands](setup.md). Run the following
+checks in desktop Rust, Rust/Wasm and TypeScript.
+
+1. Check for the gray ring at the center of the drawing area. In
+   **Rotate → Shift**, the colored quad spins around its own center at
+   the white cross. The cross stays upright.
+2. Press **Space** on desktop or **Pause rotation** in the browser.
+   Press **O** or select **Shift → Rotate**. The quad moves away from the
+   cross and keeps its angle. Resume and check that the quad orbits the
+   cross while both the cross and the gray ring stay in place.
+3. Press the arrows in each mode, while paused and while rotating. In
+   the browser, focus the canvas to use the arrows or use the four move
+   buttons. The cross and quad move together in the indicated direction.
+   The ring stays in the center, and the canvas arrows keep the page in place.
+4. Press **M** or select **Lines** under **Display**. The quad, ring and
+   cross all show their triangle edges. Look for the quad diagonal and
+   the tessellation of the ring. Return to **Fill** and check that the
+   vertex colors return on all three elements.
+5. Resize the window or canvas and check that the animation continues from
+   its previous angle. Minimize and restore the native window. In the
+   browser, switch tabs and change lessons, then return to Pivot and check
+   that the controls work and rotation runs at its original speed.
+
+From the repository root, run the windowless 64 × 64 GPU readback and the
+web regressions after generating both Wasm modules and running
+`npm run typecheck`.
+
+```sh
+cargo test --locked -p degu-gfx renders_both_pivot_orders_and_preserves_the_frame_on_invalid_transform -- --ignored
+cargo test --locked -p degu-gfx draws_filled_guides_independently_of_the_geometry_transform_and_display -- --ignored
+node --test apps/gallery/test/indexed-mesh.test.mjs apps/gallery/test/missing-adapter.test.mjs apps/gallery/test/pivot-controls.test.mjs
+```
+
+The readbacks check composition, frame preservation after rejected input,
+and the circle guide in both fill and line modes.
+The web tests use both Wasm modules with a simulated device. They check
+the circle side count, clip-space guides, draw order, stable quad buffers
+during animation, and restoration of individual modes after a global
+override. A simulated page checks the
+focused arrow controls, pause, zero-size recovery through actual size
+changes, and cancellation and restart of the frame clock.
+
+The [Rust scene](../../demos/rust/src/scenes/pivot.rs) serves desktop and
+Rust/Wasm. The [TypeScript scene](../../demos/typescript/src/scenes/pivot.ts)
+uses the public facade. Both use the [shared Pivot data](../../demos/shared/pivot.json),
+the [indexed quad](../../demos/shared/indexed-quad.json) and the core
+[vertex-color shader](../../crates/degu-gfx/src/shaders/vertex-color.wgsl).
+
 ## 4. Test levels
 
 ```mermaid
@@ -213,6 +263,7 @@ Pin physical size, scale, camera, seed, assets, color profile and simulation ste
 |---|---|
 | 001–002 | Check interior clear color after recovery and dominant channels near triangle corners away from edges. |
 | 003–004 | Verify six indices in addition to coverage. Check interpolation across the quad in 003 and inspect actual lines in 004. |
+| 006 | Compare the two pivot orders at fixed poses using independently predicted pixels and verify that an invalid transform preserves the frame. |
 | 007 | Freeze one object while three move. Detect uniform overwrites. |
 | 012–027 | Check UI capture, reversed loads, shader failure recovery and thirty lifecycle repetitions with stable listeners. |
 | 042 | Inject bad attributes, check unchanged mesh and compare partial upload sizes. |

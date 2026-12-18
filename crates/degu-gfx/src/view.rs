@@ -6,7 +6,7 @@ use std::sync::{
 #[cfg(not(target_arch = "wasm32"))]
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use crate::{IndexedMesh, Triangle, TriangleDisplay, vertex_color::VertexColorDraw};
+use crate::{IndexedMesh, Transform2d, Triangle, TriangleDisplay, vertex_color::VertexColorDraw};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -17,6 +17,12 @@ pub enum ViewError {
     Surface(String),
     #[error("Clear color components must be finite and between 0 and 1")]
     InvalidClearColor,
+    #[error("2D transform coefficients must be finite")]
+    InvalidTransform2d,
+    #[error(
+        "A circle requires at least three sides, finite radii with 0 <= inner radius < radius, and RGB in [0, 1]"
+    )]
+    InvalidCircle,
     #[error(
         "Invalid triangle vertex {index} {attribute}: positions must be finite and colors must be between 0 and 1"
     )]
@@ -104,6 +110,10 @@ pub struct View {
     size: PresentationSize,
     clear_color: wgpu::Color,
     geometry: VertexColorDraw,
+    guides: VertexColorDraw,
+    geometry_display: TriangleDisplay,
+    guide_display: TriangleDisplay,
+    triangle_display_override: Option<TriangleDisplay>,
     device_lost: Arc<AtomicBool>,
 }
 
@@ -192,6 +202,10 @@ impl View {
             size: PresentationSize::default(),
             clear_color: wgpu::Color::BLACK,
             geometry: VertexColorDraw::default(),
+            guides: VertexColorDraw::default(),
+            geometry_display: TriangleDisplay::Fill,
+            guide_display: TriangleDisplay::Fill,
+            triangle_display_override: None,
             device_lost,
         })
     }
@@ -224,9 +238,38 @@ impl View {
         self.geometry.set_indexed_mesh(mesh);
     }
 
-    /// Select the triangle display for the next frame. The default is filled.
+    /// Replace the optional guide mesh drawn over the main geometry in clip space.
+    /// Guide positions are independent of the main geometry transform.
+    pub fn set_guide_mesh(&mut self, mesh: Option<IndexedMesh>) {
+        if let Some(mesh) = mesh {
+            self.guides.set_indexed_mesh(mesh);
+        } else {
+            self.guides = VertexColorDraw::default();
+        }
+    }
+
+    /// Map geometry XY coordinates into clip space. The default is identity.
+    ///
+    /// The transform applies to the next drawn frame and persists across
+    /// geometry changes and resizes. Non-finite input leaves it unchanged.
+    pub fn set_transform_2d(&mut self, transform: Transform2d) -> Result<(), ViewError> {
+        self.geometry.set_transform_2d(transform)
+    }
+
+    /// Select the main geometry display. The default is filled.
     pub fn set_triangle_display(&mut self, display: TriangleDisplay) {
-        self.geometry.display = display;
+        self.geometry_display = display;
+    }
+
+    /// Select the guide mesh display. The default is filled.
+    pub fn set_guide_display(&mut self, display: TriangleDisplay) {
+        self.guide_display = display;
+    }
+
+    /// Select a display mode for all geometry, including guides.
+    /// Pass `None` to use the individual modes again.
+    pub fn set_triangle_display_override(&mut self, display: Option<TriangleDisplay>) {
+        self.triangle_display_override = display;
     }
 
     /// Render and present a frame when ready. The host callback runs just before presentation.
@@ -290,7 +333,13 @@ impl View {
     }
 
     fn present(&mut self, frame: wgpu::SurfaceTexture, before_present: impl FnOnce()) {
+        self.geometry.display = self
+            .triangle_display_override
+            .unwrap_or(self.geometry_display);
+        self.guides.display = self.triangle_display_override.unwrap_or(self.guide_display);
         self.geometry
+            .prepare(&self.device, &self.queue, frame.texture.format());
+        self.guides
             .prepare(&self.device, &self.queue, frame.texture.format());
         let color = self.clear_color;
         let view = frame.texture.create_view(&Default::default());
@@ -313,6 +362,7 @@ impl View {
             ..Default::default()
         });
         self.geometry.draw(&mut pass);
+        self.guides.draw(&mut pass);
         drop(pass);
 
         self.queue.submit([encoder.finish()]);

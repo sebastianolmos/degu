@@ -4,7 +4,7 @@
 //! suspended and press 0 to check that the new color appears at the window's size.
 //! The last frame may remain visible while suspended. Use the close button to exit.
 
-use std::{error::Error, sync::Arc};
+use std::{error::Error, sync::Arc, time::Instant};
 
 use degu_gfx::{TriangleDisplay, View, ViewError};
 use winit::{
@@ -17,7 +17,8 @@ use winit::{
 };
 
 use crate::scenes::{
-    SceneKind, indexed_quad::QuadDemo, rgb_triangle::TriangleDemo, surface_clear::ClearDemo,
+    SceneKind, indexed_quad::QuadDemo, pivot::PivotDemo, rgb_triangle::TriangleDemo,
+    surface_clear::ClearDemo,
 };
 
 #[derive(Default)]
@@ -40,12 +41,16 @@ struct NativeDemo {
     scene: Scene,
     window: Arc<Window>,
     extent_override: ExtentOverride,
+    has_area: bool,
+    occluded: bool,
+    previous_frame: Option<Instant>,
 }
 
 enum Scene {
     Clear(ClearDemo),
     Triangle(TriangleDemo),
     Quad(QuadDemo),
+    Pivot(PivotDemo),
 }
 
 impl NativeDemo {
@@ -61,6 +66,7 @@ impl NativeDemo {
                 "DEGU 004 - Triangle Edges".into(),
                 LogicalSize::new(640, 640),
             ),
+            SceneKind::Pivot => ("DEGU 006 - Pivot".into(), LogicalSize::new(640, 640)),
         };
         let window = Arc::new(
             event_loop.create_window(
@@ -82,12 +88,20 @@ impl NativeDemo {
                 window.set_title(&demo.title());
                 Scene::Quad(demo)
             }
+            SceneKind::Pivot => {
+                let demo = PivotDemo::new(&mut view)?;
+                window.set_title(&demo.title());
+                Scene::Pivot(demo)
+            }
         };
         let mut demo = Self {
             view,
             scene,
             window,
             extent_override: ExtentOverride::default(),
+            has_area: false,
+            occluded: false,
+            previous_frame: None,
         };
         demo.resize(demo.window.inner_size());
         Ok(demo)
@@ -100,14 +114,25 @@ impl NativeDemo {
             ExtentOverride::ZeroHeight => (size.width, 0),
         };
         self.view.resize(width, height);
+        self.has_area = width != 0 && height != 0;
+        if !self.has_area {
+            self.previous_frame = None;
+        }
         self.window.request_redraw();
     }
 
     fn key_pressed(&mut self, key: Key) -> Result<(), ViewError> {
+        let has_size_controls = !matches!(self.scene, Scene::Pivot(_));
         match key.as_ref() {
-            Key::Character("1") => self.extent_override = ExtentOverride::ZeroWidth,
-            Key::Character("2") => self.extent_override = ExtentOverride::ZeroHeight,
-            Key::Character("0") => self.extent_override = ExtentOverride::WindowSize,
+            Key::Character("1") if has_size_controls => {
+                self.extent_override = ExtentOverride::ZeroWidth
+            }
+            Key::Character("2") if has_size_controls => {
+                self.extent_override = ExtentOverride::ZeroHeight
+            }
+            Key::Character("0") if has_size_controls => {
+                self.extent_override = ExtentOverride::WindowSize
+            }
             _ => {
                 match (&mut self.scene, key.as_ref()) {
                     (Scene::Clear(demo), Key::Named(NamedKey::Space)) => {
@@ -150,6 +175,30 @@ impl NativeDemo {
                             .set_title(&format!("{message} | {}", demo.title()));
                         println!("{message}");
                     }
+                    (Scene::Pivot(demo), key) => {
+                        match key {
+                            Key::Named(NamedKey::ArrowLeft) => demo.move_by(-1, 0),
+                            Key::Named(NamedKey::ArrowRight) => demo.move_by(1, 0),
+                            Key::Named(NamedKey::ArrowUp) => demo.move_by(0, 1),
+                            Key::Named(NamedKey::ArrowDown) => demo.move_by(0, -1),
+                            Key::Named(NamedKey::Space) => {
+                                demo.paused = !demo.paused;
+                                self.previous_frame = None;
+                            }
+                            Key::Character("o" | "O") => {
+                                demo.translate_first = !demo.translate_first
+                            }
+                            Key::Character("m" | "M") => {
+                                demo.display = if demo.display == TriangleDisplay::Fill {
+                                    TriangleDisplay::Lines
+                                } else {
+                                    TriangleDisplay::Fill
+                                };
+                            }
+                            _ => return Ok(()),
+                        }
+                        self.window.set_title(&demo.title());
+                    }
                     _ => return Ok(()),
                 }
                 self.window.request_redraw();
@@ -161,7 +210,25 @@ impl NativeDemo {
     }
 
     fn draw(&mut self) -> Result<(), ViewError> {
-        self.view.draw(|| self.window.pre_present_notify())
+        let mut animate = false;
+        if let Scene::Pivot(demo) = &mut self.scene {
+            if self.occluded {
+                return Ok(());
+            }
+            animate = !demo.paused && self.has_area;
+            if animate {
+                let now = Instant::now();
+                if let Some(previous) = self.previous_frame.replace(now) {
+                    demo.advance(now.duration_since(previous).as_secs_f32());
+                }
+            }
+            demo.apply(&mut self.view)?;
+        }
+        self.view.draw(|| self.window.pre_present_notify())?;
+        if animate {
+            self.window.request_redraw();
+        }
+        Ok(())
     }
 }
 
@@ -183,13 +250,20 @@ impl App {
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.demo.is_some() {
+        if let Some(demo) = &mut self.demo {
+            demo.resize(demo.window.inner_size());
             return;
         }
 
         match NativeDemo::open(event_loop, self.scene) {
             Ok(demo) => self.demo = Some(demo),
             Err(error) => self.fail(event_loop, error),
+        }
+    }
+
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        if let Some(demo) = &mut self.demo {
+            demo.previous_frame = None;
         }
     }
 
@@ -204,7 +278,13 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => demo.resize(size),
-            WindowEvent::Occluded(false) => demo.resize(demo.window.inner_size()),
+            WindowEvent::Occluded(occluded) => {
+                demo.occluded = occluded;
+                demo.previous_frame = None;
+                if !occluded {
+                    demo.resize(demo.window.inner_size());
+                }
+            }
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed && !event.repeat =>
             {
@@ -236,6 +316,10 @@ pub fn run_indexed_quad() -> Result<(), Box<dyn Error>> {
 
 pub fn run_triangle_edges() -> Result<(), Box<dyn Error>> {
     run_scene(SceneKind::TriangleEdges)
+}
+
+pub fn run_pivot() -> Result<(), Box<dyn Error>> {
+    run_scene(SceneKind::Pivot)
 }
 
 fn run_scene(scene: SceneKind) -> Result<(), Box<dyn Error>> {
