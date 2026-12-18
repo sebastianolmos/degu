@@ -11,6 +11,7 @@ export async function mountRustDemo(canvas, scene = "surface-clear") {
       move: (x, y) => demo.move_pivot(x, y),
       setPaused: (paused) => demo.set_pivot_paused(paused),
       setTranslateFirst: (translateFirst) => demo.set_pivot_translate_first(translateFirst),
+      setLines: (lines) => demo.set_pivot_lines(lines),
       draw: (width, height, seconds = 0) => demo.draw_pivot(width, height, seconds),
       dispose: () => demo.free(),
     };

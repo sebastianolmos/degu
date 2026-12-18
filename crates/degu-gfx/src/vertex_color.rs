@@ -369,6 +369,15 @@ mod tests {
         queue: &wgpu::Queue,
         draw: &mut VertexColorDraw,
     ) -> Vec<u8> {
+        render_pixels_with_guides(device, queue, draw, None)
+    }
+
+    fn render_pixels_with_guides(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        draw: &mut VertexColorDraw,
+        mut guides: Option<&mut VertexColorDraw>,
+    ) -> Vec<u8> {
         let size = wgpu::Extent3d {
             width: 64,
             height: 64,
@@ -392,6 +401,9 @@ mod tests {
             mapped_at_creation: false,
         });
         draw.prepare(device, queue, format);
+        if let Some(guides) = &mut guides {
+            guides.prepare(device, queue, format);
+        }
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -407,6 +419,9 @@ mod tests {
                 ..Default::default()
             });
             draw.draw(&mut pass);
+            if let Some(guides) = guides {
+                guides.draw(&mut pass);
+            }
         }
         encoder.copy_texture_to_buffer(
             target.as_image_copy(),
@@ -435,6 +450,37 @@ mod tests {
     fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 4] {
         let start = y * 256 + x * 4;
         pixels[start..start + 4].try_into().unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn draws_filled_guides_independently_of_the_geometry_transform_and_display() {
+        let (device, queue) = test_device();
+        let mut draw = VertexColorDraw::default();
+        let vertices = [
+            [-0.125, 0.125],
+            [-0.125, -0.125],
+            [0.125, -0.125],
+            [0.125, 0.125],
+        ]
+        .map(|position| TriangleVertex {
+            position,
+            color: [1.0, 0.0, 0.0],
+        });
+        draw.set_indexed_mesh(IndexedMesh::from_parts(vertices, [0, 1, 2, 0, 2, 3]).unwrap());
+        draw.set_transform_2d(Transform2d::from_translation([0.45, 0.0]))
+            .unwrap();
+        let mut guides = VertexColorDraw::default();
+        guides.set_indexed_mesh(IndexedMesh::circle(0.25, 0.125, 24, [0.5; 3]).unwrap());
+        let filled = render_pixels_with_guides(&device, &queue, &mut draw, Some(&mut guides));
+        draw.display = TriangleDisplay::Lines;
+        let lines = render_pixels_with_guides(&device, &queue, &mut draw, Some(&mut guides));
+        for frame in [&filled, &lines] {
+            assert_eq!(pixel(frame, 32, 32), [0, 0, 0, 255]);
+            assert_eq!(pixel(frame, 38, 32), [128, 128, 128, 255]);
+        }
+        assert_eq!(pixel(&filled, 48, 32), [255, 0, 0, 255]);
+        assert_eq!(pixel(&lines, 48, 32), [0, 0, 0, 255]);
     }
 
     #[test]

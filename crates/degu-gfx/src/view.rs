@@ -20,6 +20,10 @@ pub enum ViewError {
     #[error("2D transform coefficients must be finite")]
     InvalidTransform2d,
     #[error(
+        "A circle requires at least three sides, finite radii with 0 <= inner radius < radius, and RGB in [0, 1]"
+    )]
+    InvalidCircle,
+    #[error(
         "Invalid triangle vertex {index} {attribute}: positions must be finite and colors must be between 0 and 1"
     )]
     InvalidTriangleVertex {
@@ -106,6 +110,7 @@ pub struct View {
     size: PresentationSize,
     clear_color: wgpu::Color,
     geometry: VertexColorDraw,
+    guides: VertexColorDraw,
     device_lost: Arc<AtomicBool>,
 }
 
@@ -194,6 +199,7 @@ impl View {
             size: PresentationSize::default(),
             clear_color: wgpu::Color::BLACK,
             geometry: VertexColorDraw::default(),
+            guides: VertexColorDraw::default(),
             device_lost,
         })
     }
@@ -224,6 +230,16 @@ impl View {
     /// Replace the geometry used by the next draw with a validated indexed mesh.
     pub fn set_indexed_mesh(&mut self, mesh: IndexedMesh) {
         self.geometry.set_indexed_mesh(mesh);
+    }
+
+    /// Replace the optional filled guide mesh drawn over the geometry in clip space.
+    /// Guides use vertex colors and are independent of the geometry transform and display mode.
+    pub fn set_guide_mesh(&mut self, mesh: Option<IndexedMesh>) {
+        if let Some(mesh) = mesh {
+            self.guides.set_indexed_mesh(mesh);
+        } else {
+            self.guides = VertexColorDraw::default();
+        }
     }
 
     /// Map geometry XY coordinates into clip space. The default is identity.
@@ -302,6 +318,8 @@ impl View {
     fn present(&mut self, frame: wgpu::SurfaceTexture, before_present: impl FnOnce()) {
         self.geometry
             .prepare(&self.device, &self.queue, frame.texture.format());
+        self.guides
+            .prepare(&self.device, &self.queue, frame.texture.format());
         let color = self.clear_color;
         let view = frame.texture.create_view(&Default::default());
         let mut encoder = self
@@ -323,6 +341,7 @@ impl View {
             ..Default::default()
         });
         self.geometry.draw(&mut pass);
+        self.guides.draw(&mut pass);
         drop(pass);
 
         self.queue.submit([encoder.finish()]);

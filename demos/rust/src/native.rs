@@ -122,10 +122,17 @@ impl NativeDemo {
     }
 
     fn key_pressed(&mut self, key: Key) -> Result<(), ViewError> {
+        let has_size_controls = !matches!(self.scene, Scene::Pivot(_));
         match key.as_ref() {
-            Key::Character("1") => self.extent_override = ExtentOverride::ZeroWidth,
-            Key::Character("2") => self.extent_override = ExtentOverride::ZeroHeight,
-            Key::Character("0") => self.extent_override = ExtentOverride::WindowSize,
+            Key::Character("1") if has_size_controls => {
+                self.extent_override = ExtentOverride::ZeroWidth
+            }
+            Key::Character("2") if has_size_controls => {
+                self.extent_override = ExtentOverride::ZeroHeight
+            }
+            Key::Character("0") if has_size_controls => {
+                self.extent_override = ExtentOverride::WindowSize
+            }
             _ => {
                 match (&mut self.scene, key.as_ref()) {
                     (Scene::Clear(demo), Key::Named(NamedKey::Space)) => {
@@ -181,6 +188,13 @@ impl NativeDemo {
                             Key::Character("o" | "O") => {
                                 demo.translate_first = !demo.translate_first
                             }
+                            Key::Character("m" | "M") => {
+                                demo.display = if demo.display == TriangleDisplay::Fill {
+                                    TriangleDisplay::Lines
+                                } else {
+                                    TriangleDisplay::Fill
+                                };
+                            }
                             _ => return Ok(()),
                         }
                         self.window.set_title(&demo.title());
@@ -208,7 +222,7 @@ impl NativeDemo {
                     demo.advance(now.duration_since(previous).as_secs_f32());
                 }
             }
-            self.view.set_transform_2d(demo.transform())?;
+            demo.apply(&mut self.view)?;
         }
         self.view.draw(|| self.window.pre_present_notify())?;
         if animate {

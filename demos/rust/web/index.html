@@ -9,7 +9,7 @@
   <p>Drag the bottom-right corner to resize the canvas.</p>
   <p id="quad-lesson" hidden>Six indices form two triangles from four shared corners. Change the diagonal to see how the center color changes.</p>
   <p id="edges-lesson" hidden>Each triangle contributes three line segments. Switch to Lines or Overlay, then change the diagonal to see which corners the indices connect.</p>
-  <p id="pivot-lesson" hidden>The cross marks the local origin. Focus the canvas to use the arrow keys. Pause rotation and change the order to see the origin move.</p>
+  <p id="pivot-lesson" hidden>The ring marks the fixed origin and the cross marks the movable pivot. Focus the canvas to use the arrow keys. Pause and change the order to compare spinning in place and orbiting.</p>
   <div class="controls">
     <button id="toggle" disabled>Toggle color</button>
     <span id="triangle-controls" hidden>
@@ -57,8 +57,14 @@
           <option value="translate-first">Shift → Rotate</option>
         </select>
       </label>
+      <label>Display
+        <select id="pivot-display" disabled>
+          <option value="fill">Fill</option>
+          <option value="lines">Lines</option>
+        </select>
+      </label>
     </span>
-    <label for="extent">Render size
+    <label id="extent-control" for="extent">Render size
       <select id="extent" disabled>
         <option value="canvas">Canvas size</option>
         <option value="width">Zero width</option>

@@ -142,14 +142,23 @@ impl BrowserDemo {
         Ok(())
     }
 
+    pub fn set_pivot_lines(&mut self, lines: bool) -> Result<(), JsValue> {
+        self.pivot()?.display = if lines {
+            TriangleDisplay::Lines
+        } else {
+            TriangleDisplay::Fill
+        };
+        Ok(())
+    }
+
     pub fn draw_pivot(&mut self, width: u32, height: u32, seconds: f32) -> Result<(), JsValue> {
-        let demo = self.pivot()?;
+        let Scene::Pivot(demo) = &mut self.scene else {
+            return Err(JsError::new("The pivot scene is not active").into());
+        };
         if width != 0 && height != 0 {
             demo.advance(seconds);
         }
-        let transform = demo.transform();
-        self.view
-            .set_transform_2d(transform)
+        demo.apply(&mut self.view)
             .map_err(|error| JsError::new(&error.to_string()))?;
         self.draw(width, height)
     }

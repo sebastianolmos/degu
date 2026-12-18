@@ -16,6 +16,7 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
     move: [...document.querySelectorAll("[data-pivot-move]")],
     pause: document.querySelector("#pivot-pause"),
     order: document.querySelector("#pivot-order"),
+    display: document.querySelector("#pivot-display"),
   } : null;
   const geometry = triangle ? document.querySelector("#geometry") : null;
   const vertices = triangle ? [...document.querySelectorAll("[data-vertex]")] : [];
@@ -40,6 +41,7 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
     toggle.hidden = true;
   }
   if (pivot) {
+    document.querySelector("#extent-control").hidden = true;
     document.querySelector("#pivot-lesson").hidden = false;
     canvas.setAttribute("tabindex", "0");
     canvas.setAttribute("aria-describedby", "pivot-lesson");
@@ -59,7 +61,7 @@ function run(demo, geometry, vertices, quad, pivot) {
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   const observer = new ResizeObserver(scheduleDraw);
-  const controls = [extent];
+  const controls = pivot ? [] : [extent];
   let frame = null;
   let previousTime = null;
   let paused = false;
@@ -76,8 +78,8 @@ function run(demo, geometry, vertices, quad, pivot) {
     const { width, height } = canvas.getBoundingClientRect();
     // Pass physical pixel dimensions to the demo while keeping the canvas layout.
     const scale = window.devicePixelRatio;
-    const pixelWidth = extent.value === "width" ? 0 : Math.round(width * scale);
-    const pixelHeight = extent.value === "height" ? 0 : Math.round(height * scale);
+    const pixelWidth = !pivot && extent.value === "width" ? 0 : Math.round(width * scale);
+    const pixelHeight = !pivot && extent.value === "height" ? 0 : Math.round(height * scale);
     const hasArea = pixelWidth > 0 && pixelHeight > 0;
     const animate = pivot && hasArea && !paused;
     try {
@@ -124,8 +126,9 @@ function run(demo, geometry, vertices, quad, pivot) {
     const directions = new Map([
       ["left", [-1, 0]], ["up", [0, 1]], ["down", [0, -1]], ["right", [1, 0]],
     ]);
-    controls.push(...pivot.move, pivot.pause, pivot.order);
+    controls.push(...pivot.move, pivot.pause, pivot.order, pivot.display);
     pivot.order.value = "rotate-first";
+    pivot.display.value = "fill";
     pivot.pause.textContent = "Pause rotation";
     for (const button of pivot.move) {
       button.addEventListener("click", () => update(() => demo.move(...directions.get(button.value))), options);
@@ -145,6 +148,9 @@ function run(demo, geometry, vertices, quad, pivot) {
     }), options);
     pivot.order.addEventListener("change", () => update(() => {
       demo.setTranslateFirst(pivot.order.value === "translate-first");
+    }), options);
+    pivot.display.addEventListener("change", () => update(() => {
+      demo.setLines(pivot.display.value === "lines");
     }), options);
     document.addEventListener("visibilitychange", () => {
       resetClock();
@@ -183,10 +189,7 @@ function run(demo, geometry, vertices, quad, pivot) {
     controls.push(toggle);
     toggle.addEventListener("click", () => update(() => demo.toggleColor()), options);
   }
-  extent.addEventListener("change", () => {
-    if (pivot) resetClock();
-    scheduleDraw();
-  }, options);
+  if (!pivot) extent.addEventListener("change", scheduleDraw, options);
   window.addEventListener("resize", scheduleDraw, options);
   window.addEventListener("pageshow", () => {
     pageHidden = false;

@@ -62,6 +62,18 @@ values in [0, 1]. Rust reports the vertex index and attribute in
 Invalid input leaves the previous triangle intact. A valid replacement is
 drawn on the next acquired frame, including after a zero-size pause.
 
+In Rust, `IndexedMesh::circle(radius, inner_radius, sides, color)` creates a
+regular polygon centered at XY zero. In TypeScript,
+`await createCircle({ radius, innerRadius, sides, color })` returns the
+same indexed mesh data without mounting a view. An inner radius of zero
+fills the polygon. A positive inner radius makes a concentric ring. The
+TypeScript default for `innerRadius` is zero.
+
+Supply at least three sides, finite radii with `0 <= innerRadius < radius`
+and linear RGB in [0, 1]. Invalid descriptors report
+`ViewError::InvalidCircle` or `INVALID_CIRCLE`. The usual indexed mesh size
+limits also apply.
+
 ## 5. Vertex data
 
 Start with positions and optional indices, colors, normals and UV. Accept named custom attributes with declared format. Match component counts, finite values, vertex lengths, index range, topology and material inputs. Report attribute, expected and received values. Reserve explicit stride, locations, interleaving and instance layouts for advanced uses.
@@ -80,9 +92,16 @@ nonempty multiple of three zero-based u32 indices, each smaller than the
 vertex count. Each buffer must fit within the default device buffer limit.
 Rust reports the attribute or index location when applicable. TypeScript
 validates numeric indices before converting to u32 and reports
-`INVALID_INDEXED_MESH` on rejection. The view keeps one geometry at a time.
+`INVALID_INDEXED_MESH` on rejection. The view keeps one main geometry at a time.
 A valid triangle or indexed mesh replaces the previous geometry on the next
 acquired frame. Rejected input preserves the previous geometry.
+
+An optional filled guide mesh draws in clip space after the main geometry.
+It has independent vertex colors and an identity transform. Both the main
+geometry's transform and its triangle display apply only to the main geometry.
+Use `View::set_guide_mesh(Some(mesh))` in Rust or
+`setGuideMesh({ vertices, indices })` in TypeScript. Passing `None` or
+`null` removes the guide. An invalid TypeScript mesh preserves the last guide.
 
 ## 6. Resource sharing
 

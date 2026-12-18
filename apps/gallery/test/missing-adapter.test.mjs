@@ -17,6 +17,7 @@ test("both web clients report a missing adapter without starting rendering", asy
     "#surface": canvas,
     "#toggle": { disabled: true },
     "#extent": { disabled: true },
+    "#extent-control": { hidden: false },
     "#status": { textContent: "" },
     "#geometry": { disabled: true },
     "#triangle-controls": { hidden: true },
@@ -32,6 +33,7 @@ test("both web clients report a missing adapter without starting rendering", asy
     "#pivot-lesson": { hidden: true },
     "#pivot-pause": { disabled: true },
     "#pivot-order": { disabled: true },
+    "#pivot-display": { disabled: true },
     h1: { textContent: "" },
   };
   const vertices = Array.from({ length: 3 }, () => ({ disabled: true }));
@@ -99,6 +101,8 @@ test("both web clients report a missing adapter without starting rendering", asy
         assert.equal(elements["#pivot-controls"].hidden, false);
         assert.equal(elements["#pivot-pause"].disabled, true);
         assert.equal(elements["#pivot-order"].disabled, true);
+        assert.equal(elements["#pivot-display"].disabled, true);
+        assert.equal(elements["#extent-control"].hidden, true);
         assert.ok(directions.every((button) => button.disabled));
       }
       assert.equal(canvas.parentElement.classList.has("square-surface"), scene !== "surface-clear");

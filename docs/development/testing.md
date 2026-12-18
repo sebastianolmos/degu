@@ -179,27 +179,24 @@ For the desktop app and each web client:
 Open **Pivot** with the [launch commands](setup.md). Run the following
 checks in desktop Rust, Rust/Wasm and TypeScript.
 
-1. Check the dark background and colored quad. The white cross marks the
-   local origin, starts right of center and stays in place while the quad
-   rotates around it in **Rotate → Shift**.
-2. Press **Space** on desktop or **Pause rotation** in the browser. Press
-   each arrow to move the quad and cross by one step. In the browser, focus
-   the canvas to use the arrows, or use the four move buttons. Canvas
-   arrows should keep the page in place.
-3. At a visibly tilted pose with the cross away from center, press **O**
-   or select **Shift → Rotate**. The cross and quad should jump together
-   and the quad should keep its angle. Press an arrow and check that the
-   displacement direction is rotated by the paused angle. Restore the
-   previous order and check that the shifted cross is stationary again.
-4. Select **Shift → Rotate** and resume. Both the cross and the quad
-   should orbit the center of the drawing area. Pause and resume again
-   and check that rotation continues from the paused angle.
-5. Resize, suspend at zero width and at zero height, and restore the size.
-   Use **1**, **2** and **0** on desktop or **Render size** in the browser.
-   Move or change order while the view is suspended. On restore the latest
-   pose should appear and animation should resume only if enabled. Minimize
-   and restore the native window. In the browser, switch tabs, navigate to
-   another lesson and back, and check for a single animation loop.
+1. Check for the gray ring at the center of the drawing area. In
+   **Rotate → Shift**, the colored quad spins around its own center at
+   the white cross. The cross stays upright.
+2. Press **Space** on desktop or **Pause rotation** in the browser.
+   Press **O** or select **Shift → Rotate**. The quad moves away from the
+   cross and keeps its angle. Resume and check that the quad orbits the
+   cross while both the cross and the gray ring stay in place.
+3. Press the arrows in each mode, while paused and while rotating. In
+   the browser, focus the canvas to use the arrows or use the four move
+   buttons. The cross and quad move together in the indicated direction.
+   The ring stays in the center, and the canvas arrows keep the page in place.
+4. Press **M** or select **Lines** under **Display**. The quad shows its
+   triangle edges, including the diagonal. The gray ring and the white cross
+   keep their appearance. Return to **Fill** and check that the color returns.
+5. Resize the window or canvas and check that the animation continues from
+   its previous angle. Minimize and restore the native window. In the
+   browser, switch tabs and change lessons, then return to Pivot and check
+   that the controls work and rotation runs at its original speed.
 
 From the repository root, run the windowless 64 × 64 GPU readback and the
 web regressions after generating both Wasm modules and running
@@ -207,15 +204,17 @@ web regressions after generating both Wasm modules and running
 
 ```sh
 cargo test --locked -p degu-gfx renders_both_pivot_orders_and_preserves_the_frame_on_invalid_transform -- --ignored
+cargo test --locked -p degu-gfx draws_filled_guides_independently_of_the_geometry_transform_and_display -- --ignored
 node --test apps/gallery/test/indexed-mesh.test.mjs apps/gallery/test/missing-adapter.test.mjs apps/gallery/test/pivot-controls.test.mjs
 ```
 
-The readback samples the two predicted positions, checks the filled quad and
-its edges, and compares the frame after a rejected update. The web tests run
-both Wasm modules using a simulated device. They check matrix data, a single
-mesh upload per mount, validation, disposal, and earlier fill and edge draws.
-A simulated page checks the focused arrow controls, pause, both zero-size
-paths and cancellation and restart of the frame clock.
+The readbacks check composition, frame preservation after rejected input,
+and the filled circle guide in the main geometry's fill and line modes.
+The web tests use both Wasm modules with a simulated device. They check
+the circle side count, clip-space guides, draw order, stable quad buffers
+during animation, validation and disposal. A simulated page checks the
+focused arrow controls, pause, zero-size recovery through actual size
+changes, and cancellation and restart of the frame clock.
 
 The [Rust scene](../../demos/rust/src/scenes/pivot.rs) serves desktop and
 Rust/Wasm. The [TypeScript scene](../../demos/typescript/src/scenes/pivot.ts)

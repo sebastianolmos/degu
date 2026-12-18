@@ -8,7 +8,8 @@ test("Pivot controls schedule one clock, pause at zero size and clean up on navi
   }
   const canvas = new Element();
   canvas.parentElement = { classList: new Set() };
-  canvas.getBoundingClientRect = () => ({ width: 64, height: 64 });
+  let size = { width: 64, height: 64 };
+  canvas.getBoundingClientRect = () => size;
   const elements = new Map([["#surface", canvas]]);
   const move = ["left", "up", "down", "right"].map((value) => Object.assign(new Element(), { value }));
   globalThis.document = Object.assign(new EventTarget(), {
@@ -54,10 +55,12 @@ test("Pivot controls schedule one clock, pause at zero size and clean up on navi
     move: (...direction) => calls.push(direction),
     setPaused: (paused) => calls.push(paused),
     setTranslateFirst: (first) => calls.push(first),
+    setLines: (lines) => calls.push(lines),
     draw: (...args) => calls.push(args),
     dispose: () => calls.push("disposed"),
   }), "pivot");
 
+  assert.equal(elements.get("#extent-control").hidden, true);
   assert.deepEqual(frame(100), [128, 128, 0]);
   assert.deepEqual(frame(150), [128, 128, 0.05]);
   assert.equal(fire(canvas, "keydown", { key: "ArrowUp" }).defaultPrevented, true);
@@ -80,18 +83,26 @@ test("Pivot controls schedule one clock, pause at zero size and clean up on navi
   fire(order, "change");
   assert.equal(calls.at(-1), true);
   assert.deepEqual(frame(250), [128, 128, 0]);
+  const display = elements.get("#pivot-display");
+  assert.equal(display.disabled, false);
+  display.value = "lines";
+  fire(display, "change");
+  assert.equal(calls.at(-1), true);
+  assert.deepEqual(frame(300), [128, 128, 0]);
   fire(pause, "click");
   assert.equal(calls.at(-1), false);
   assert.deepEqual(frame(800), [128, 128, 0]);
 
-  const extent = elements.get("#extent");
-  for (const [value, pixels] of [["width", [0, 128]], ["height", [128, 0]]]) {
-    extent.value = value;
-    fire(extent, "change");
+  for (const [collapsed, pixels] of [
+    [{ width: 0, height: 64 }, [0, 128]],
+    [{ width: 64, height: 0 }, [128, 0]],
+  ]) {
+    size = collapsed;
+    fire(window, "resize");
     assert.deepEqual(frame(850), [...pixels, 0]);
     assert.equal(frames.size, 0);
-    extent.value = "canvas";
-    fire(extent, "change");
+    size = { width: 64, height: 64 };
+    fire(window, "resize");
     assert.deepEqual(frame(900), [128, 128, 0]);
   }
   document.hidden = true;
@@ -110,6 +121,7 @@ test("Pivot controls schedule one clock, pause at zero size and clean up on navi
   assert.equal(observerDisconnected, true);
   assert.equal(pause.disabled, true);
   assert.equal(order.disabled, true);
+  assert.equal(display.disabled, true);
   assert.ok(move.every((button) => button.disabled));
   fire(canvas, "keydown", { key: "ArrowUp" });
   fire(window, "pageshow");

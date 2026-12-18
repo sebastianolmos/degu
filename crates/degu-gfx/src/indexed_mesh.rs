@@ -29,6 +29,77 @@ impl IndexedMesh {
         Self::from_parts(vertices, indices)
     }
 
+    /// Construct a regular polygon centered at XY zero. An inner radius of zero
+    /// fills the polygon. A positive inner radius leaves a concentric hole.
+    pub fn circle(
+        radius: f32,
+        inner_radius: f32,
+        sides: u32,
+        color: [f32; 3],
+    ) -> Result<Self, ViewError> {
+        if !radius.is_finite()
+            || !inner_radius.is_finite()
+            || inner_radius < 0.0
+            || radius <= inner_radius
+            || sides < 3
+            || !color
+                .into_iter()
+                .all(|channel| (0.0..=1.0).contains(&channel))
+        {
+            return Err(ViewError::InvalidCircle);
+        }
+        let ring = inner_radius > 0.0;
+        let sides64 = u64::from(sides);
+        let (vertex_count, index_count) = if ring {
+            (2 * sides64, 6 * sides64)
+        } else {
+            (1 + sides64, 3 * sides64)
+        };
+        let max_bytes = wgpu::Limits::default().max_buffer_size;
+        if vertex_count > max_bytes / VERTEX_STRIDE as u64
+            || index_count > max_bytes / size_of::<u32>() as u64
+        {
+            return Err(ViewError::IndexedMeshTooLarge);
+        }
+        let mut vertices = Vec::with_capacity(vertex_count as usize);
+        let mut indices = Vec::with_capacity(index_count as usize);
+        if !ring {
+            vertices.push(TriangleVertex {
+                position: [0.0, 0.0],
+                color,
+            });
+        }
+        for side in 0..sides {
+            let angle = std::f64::consts::TAU * f64::from(side) / f64::from(sides);
+            let (sin, cos) = angle.sin_cos();
+            let [x, y] = [cos as f32, sin as f32];
+            vertices.push(TriangleVertex {
+                position: [radius * x, radius * y],
+                color,
+            });
+            let next = (side + 1) % sides;
+            if ring {
+                vertices.push(TriangleVertex {
+                    position: [inner_radius * x, inner_radius * y],
+                    color,
+                });
+                let outer = 2 * side;
+                let next_outer = 2 * next;
+                indices.extend([
+                    outer,
+                    next_outer,
+                    outer + 1,
+                    next_outer,
+                    next_outer + 1,
+                    outer + 1,
+                ]);
+            } else {
+                indices.extend([0, side + 1, next + 1]);
+            }
+        }
+        Self::from_parts(vertices, indices)
+    }
+
     /// Validate the vertex attributes and a nonempty list of complete indexed triangles.
     pub fn from_parts(
         vertices: impl Into<Box<[TriangleVertex]>>,
@@ -80,6 +151,41 @@ impl IndexedMesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn circle_tessellation_closes_and_preserves_a_hole_when_requested() {
+        let color = [0.3; 3];
+        let fan = IndexedMesh::circle(1.0, 0.0, 5, color).unwrap();
+        assert_eq!(fan.vertices().len(), 6);
+        assert_eq!(fan.vertices()[0].position, [0.0; 2]);
+        assert_eq!(&fan.indices()[12..], &[0, 5, 1]);
+
+        let ring = IndexedMesh::circle(1.0, 0.5, 12, color).unwrap();
+        assert_eq!(ring.vertices().len(), 24);
+        assert_eq!(ring.indices().len(), 72);
+        assert_eq!(ring.vertices()[1].position, [0.5, 0.0]);
+        assert_eq!(&ring.indices()[66..], &[22, 0, 23, 0, 1, 23]);
+        for &triangle in ring.indices().as_chunks::<3>().0 {
+            let [a, b, c] = triangle.map(|index| ring.vertices()[index as usize].position);
+            assert!((b[0] - a[0]) * (c[1] - a[1]) > (b[1] - a[1]) * (c[0] - a[0]));
+        }
+        for (radius, inner, sides) in [
+            (0.0, 0.0, 4),
+            (1.0, 1.0, 4),
+            (1.0, -0.5, 4),
+            (1.0, 0.0, 2),
+            (f32::NAN, 0.0, 4),
+        ] {
+            assert!(matches!(
+                IndexedMesh::circle(radius, inner, sides, color),
+                Err(ViewError::InvalidCircle)
+            ));
+        }
+        assert!(matches!(
+            IndexedMesh::circle(1.0, 0.5, u32::MAX, color),
+            Err(ViewError::IndexedMeshTooLarge)
+        ));
+    }
 
     #[test]
     fn validates_triangle_lists_and_vertex_attributes() {
