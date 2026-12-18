@@ -20,6 +20,11 @@ test("both web clients report a missing adapter without starting rendering", asy
     "#status": { textContent: "" },
     "#geometry": { disabled: true },
     "#triangle-controls": { hidden: true },
+    "#quad-controls": { hidden: true },
+    "#quad-lesson": { hidden: true },
+    "#quad-geometry": { disabled: true },
+    "#diagonal": { disabled: true },
+    "#invalid-index": { disabled: true },
     h1: { textContent: "" },
   };
   const vertices = Array.from({ length: 3 }, () => ({ disabled: true }));
@@ -57,24 +62,27 @@ test("both web clients report a missing adapter without starting rendering", asy
     return true;
   });
 
-  for (const [mount, triangle] of [
-    [mountRustDemo, false],
-    [mountTypeScript, false],
-    [(element) => mountRustDemo(element, true), true],
-    [mountTypeScript, true],
-  ]) {
-    elements["#status"].textContent = "";
-    await mountSurfaceControls(mount, triangle);
-    assert.match(elements["#status"].textContent, /^Could not start the demo\..*compatible graphics adapter/);
-    assert.match(elements["#status"].textContent, /Enable hardware acceleration.*reload/);
-    assert.equal(elements["#toggle"].disabled, true);
-    assert.equal(elements["#extent"].disabled, true);
-    if (triangle) {
-      assert.equal(elements["#triangle-controls"].hidden, false);
-      assert.equal(elements["#geometry"].disabled, true);
-      assert.ok(vertices.every((vertex) => vertex.disabled));
+  for (const scene of ["surface-clear", "rgb-triangle", "indexed-quad"]) {
+    for (const mount of [(element) => mountRustDemo(element, scene), mountTypeScript]) {
+      elements["#status"].textContent = "";
+      await mountSurfaceControls(mount, scene);
+      assert.match(elements["#status"].textContent, /^Could not start the demo\..*compatible graphics adapter/);
+      assert.match(elements["#status"].textContent, /Enable hardware acceleration.*reload/);
+      assert.equal(elements["#toggle"].disabled, true);
+      assert.equal(elements["#extent"].disabled, true);
+      if (scene === "rgb-triangle") {
+        assert.equal(elements["#triangle-controls"].hidden, false);
+        assert.equal(elements["#geometry"].disabled, true);
+        assert.ok(vertices.every((vertex) => vertex.disabled));
+      }
+      if (scene === "indexed-quad") {
+        assert.equal(elements["#quad-controls"].hidden, false);
+        for (const control of ["#quad-geometry", "#diagonal", "#invalid-index"]) {
+          assert.equal(elements[control].disabled, true);
+        }
+      }
+      assert.equal(canvas.parentElement.classList.has("square-surface"), scene !== "surface-clear");
     }
-    assert.equal(canvas.parentElement.classList.has("square-surface"), triangle);
   }
-  assert.equal(adapterRequests, 5);
+  assert.equal(adapterRequests, 7);
 });

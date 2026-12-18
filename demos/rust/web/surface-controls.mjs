@@ -8,15 +8,25 @@ const toggle = document.querySelector("#toggle");
 const extent = document.querySelector("#extent");
 const status = document.querySelector("#status");
 
-export async function mountSurfaceControls(mountDemo, triangle = false) {
+export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
+  const triangle = scene === "rgb-triangle";
+  const quad = scene === "indexed-quad";
   const geometry = triangle ? document.querySelector("#geometry") : null;
   const vertices = triangle ? [...document.querySelectorAll("[data-vertex]")] : [];
-  if (triangle) {
-    document.title = "DEGU | RGB triangle";
-    document.querySelector("h1").textContent = "RGB triangle";
-    document.querySelector("#triangle-controls").hidden = false;
+  const quadControls = quad ? {
+    geometry: document.querySelector("#quad-geometry"),
+    diagonal: document.querySelector("#diagonal"),
+    invalid: document.querySelector("#invalid-index"),
+    feedback: document.querySelector("#index-feedback"),
+  } : null;
+  if (quad) document.querySelector("#quad-lesson").hidden = false;
+  if (triangle || quad) {
+    const title = triangle ? "RGB triangle" : "Indexed quad";
+    document.title = `DEGU | ${title}`;
+    document.querySelector("h1").textContent = title;
+    document.querySelector(triangle ? "#triangle-controls" : "#quad-controls").hidden = false;
     canvas.parentElement.classList.add("square-surface");
-    canvas.setAttribute("aria-label", "WebGPU triangle with interpolated vertex colors");
+    canvas.setAttribute("aria-label", `WebGPU ${title.toLowerCase()} with interpolated vertex colors`);
     toggle.hidden = true;
   }
   try {
@@ -24,17 +34,17 @@ export async function mountSurfaceControls(mountDemo, triangle = false) {
       throw new Error("Use a WebGPU-capable browser on localhost or HTTPS.");
     }
     const demo = await mountDemo(canvas);
-    run(demo, geometry, vertices);
+    run(demo, geometry, vertices, quadControls);
   } catch (error) {
     status.textContent = `Could not start the demo. ${error?.message ?? error}`;
   }
 }
 
-function run(demo, geometry, vertices) {
+function run(demo, geometry, vertices, quad) {
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   const observer = new ResizeObserver(scheduleDraw);
-  const controls = [extent, ...(geometry ? [geometry, ...vertices] : [toggle])];
+  const controls = [extent];
   let frame = null;
 
   function scheduleDraw() {
@@ -78,7 +88,21 @@ function run(demo, geometry, vertices) {
     }
   }
 
-  if (geometry) {
+  if (quad) {
+    controls.push(quad.geometry, quad.diagonal, quad.invalid);
+    quad.geometry.value = "primitive";
+    quad.diagonal.value = "tl-br";
+    const setGeometry = () => update(() => {
+      demo.setQuadGeometry(quad.geometry.value === "vertices", quad.diagonal.value === "bl-tr");
+      quad.feedback.textContent = "";
+    });
+    quad.geometry.addEventListener("change", setGeometry, options);
+    quad.diagonal.addEventListener("change", setGeometry, options);
+    quad.invalid.addEventListener("click", () => update(() => {
+      quad.feedback.textContent = demo.tryInvalidIndex();
+    }), options);
+  } else if (geometry) {
+    controls.push(geometry, ...vertices);
     geometry.value = "primitive";
     geometry.addEventListener("change", () => update(() => {
       demo.setExplicit(geometry.value === "vertices");
@@ -87,6 +111,7 @@ function run(demo, geometry, vertices) {
       button.addEventListener("click", () => update(() => demo.toggleVertex(index)), options);
     });
   } else {
+    controls.push(toggle);
     toggle.addEventListener("click", () => update(() => demo.toggleColor()), options);
   }
   extent.addEventListener("change", scheduleDraw, options);

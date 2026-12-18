@@ -7,6 +7,7 @@
 <main>
   <h1>Surface clear</h1>
   <p>Drag the bottom-right corner to resize the canvas.</p>
+  <p id="quad-lesson" hidden>Six indices form two triangles from four shared corners. Change the diagonal to see how the center color changes.</p>
   <div class="controls">
     <button id="toggle" disabled>Toggle color</button>
     <span id="triangle-controls" hidden>
@@ -20,6 +21,21 @@
         </select>
       </label>
     </span>
+    <span id="quad-controls" hidden>
+      <label>Geometry
+        <select id="quad-geometry" disabled>
+          <option value="primitive">Primitive</option>
+          <option value="vertices">Explicit mesh</option>
+        </select>
+      </label>
+      <label>Diagonal
+        <select id="diagonal" disabled>
+          <option value="tl-br">Top-left to bottom-right</option>
+          <option value="bl-tr">Bottom-left to top-right</option>
+        </select>
+      </label>
+      <button id="invalid-index" disabled>Try invalid index</button>
+    </span>
     <label for="extent">Render size
       <select id="extent" disabled>
         <option value="canvas">Canvas size</option>
@@ -29,6 +45,7 @@
     </label>
   </div>
   <div class="surface"><canvas id="surface" aria-label="WebGPU clear color"></canvas></div>
+  <output id="index-feedback"></output>
   <p id="status" role="status">Starting WebGPU…</p>
 </main>
 <script type="module" src="./main.mjs"></script>

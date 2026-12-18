@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/scenes/surface-clear.ts",
-    "./rgb-triangle": "./src/scenes/rgb-triangle.ts"
+    "./rgb-triangle": "./src/scenes/rgb-triangle.ts",
+    "./indexed-quad": "./src/scenes/indexed-quad.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

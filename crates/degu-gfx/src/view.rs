@@ -6,7 +6,7 @@ use std::sync::{
 #[cfg(not(target_arch = "wasm32"))]
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use crate::triangle::{Triangle, TriangleDraw};
+use crate::{IndexedMesh, Triangle, vertex_color::VertexColorDraw};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -24,6 +24,23 @@ pub enum ViewError {
         index: usize,
         attribute: &'static str,
     },
+    #[error(
+        "Invalid mesh vertex {index} {attribute}: positions must be finite and colors must be between 0 and 1"
+    )]
+    InvalidMeshVertex {
+        index: usize,
+        attribute: &'static str,
+    },
+    #[error("Expected a nonzero multiple of three indices, received {count}")]
+    InvalidIndexCount { count: usize },
+    #[error("Index {index} at offset {offset} is outside the range 0..{vertex_count}")]
+    IndexOutOfBounds {
+        offset: usize,
+        index: u32,
+        vertex_count: usize,
+    },
+    #[error("Indexed mesh exceeds the supported GPU buffer size")]
+    IndexedMeshTooLarge,
     #[error("The graphics device was lost")]
     DeviceLost,
 }
@@ -76,7 +93,7 @@ impl PresentationSize {
     }
 }
 
-/// An independently configured window or canvas with a clear color and optional triangle.
+/// An independently configured window or canvas with a clear color and optional geometry.
 pub struct View {
     surface: Option<wgpu::Surface<'static>>,
     adapter: wgpu::Adapter,
@@ -86,7 +103,7 @@ pub struct View {
     create_surface: SurfaceFactory,
     size: PresentationSize,
     clear_color: wgpu::Color,
-    triangle: TriangleDraw,
+    geometry: VertexColorDraw,
     device_lost: Arc<AtomicBool>,
 }
 
@@ -174,7 +191,7 @@ impl View {
             create_surface,
             size: PresentationSize::default(),
             clear_color: wgpu::Color::BLACK,
-            triangle: TriangleDraw::default(),
+            geometry: VertexColorDraw::default(),
             device_lost,
         })
     }
@@ -197,9 +214,14 @@ impl View {
         Ok(())
     }
 
-    /// Replace the triangle used by the next draw.
+    /// Replace the geometry used by the next draw with a triangle.
     pub fn set_triangle(&mut self, triangle: Triangle) {
-        self.triangle.set(triangle);
+        self.geometry.set_triangle(triangle);
+    }
+
+    /// Replace the geometry used by the next draw with a validated indexed mesh.
+    pub fn set_indexed_mesh(&mut self, mesh: IndexedMesh) {
+        self.geometry.set_indexed_mesh(mesh);
     }
 
     /// Render and present a frame when ready. The host callback runs just before presentation.
@@ -263,7 +285,7 @@ impl View {
     }
 
     fn present(&mut self, frame: wgpu::SurfaceTexture, before_present: impl FnOnce()) {
-        self.triangle
+        self.geometry
             .prepare(&self.device, &self.queue, frame.texture.format());
         let color = self.clear_color;
         let view = frame.texture.create_view(&Default::default());
@@ -285,7 +307,7 @@ impl View {
             })],
             ..Default::default()
         });
-        self.triangle.draw(&mut pass);
+        self.geometry.draw(&mut pass);
         drop(pass);
 
         self.queue.submit([encoder.finish()]);

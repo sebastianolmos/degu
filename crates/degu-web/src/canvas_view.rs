@@ -1,4 +1,4 @@
-use degu_gfx::{Triangle, TriangleVertex, View, ViewError};
+use degu_gfx::{IndexedMesh, QuadDiagonal, Triangle, TriangleVertex, View, ViewError};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
@@ -7,6 +7,10 @@ fn js_error(error: ViewError) -> JsValue {
         ViewError::GpuUnavailable(_) => "GPU_UNAVAILABLE",
         ViewError::InvalidClearColor => "INVALID_CLEAR_COLOR",
         ViewError::InvalidTriangleVertex { .. } => "INVALID_TRIANGLE",
+        ViewError::InvalidMeshVertex { .. }
+        | ViewError::InvalidIndexCount { .. }
+        | ViewError::IndexOutOfBounds { .. }
+        | ViewError::IndexedMeshTooLarge => "INVALID_INDEXED_MESH",
         ViewError::DeviceLost => "DEVICE_LOST",
         _ => "SURFACE_ERROR",
     };
@@ -66,6 +70,49 @@ impl CanvasView {
         }
         .map_err(js_error)?;
         self.view.set_triangle(triangle);
+        Ok(())
+    }
+
+    pub fn set_quad(&mut self, colors: &[f32], alternate_diagonal: bool) -> Result<(), JsValue> {
+        let (colors, remainder) = colors.as_chunks::<3>();
+        let colors = colors
+            .try_into()
+            .ok()
+            .filter(|_| remainder.is_empty())
+            .ok_or_else(|| JsError::new("Expected four RGB colors"))?;
+        let diagonal = if alternate_diagonal {
+            QuadDiagonal::BottomLeftToTopRight
+        } else {
+            QuadDiagonal::TopLeftToBottomRight
+        };
+        let mesh = IndexedMesh::quad(colors, diagonal).map_err(js_error)?;
+        self.view.set_indexed_mesh(mesh);
+        Ok(())
+    }
+
+    pub fn set_indexed_mesh(
+        &mut self,
+        positions: &[f32],
+        colors: &[f32],
+        indices: &[u32],
+    ) -> Result<(), JsValue> {
+        let (positions, position_remainder) = positions.as_chunks::<2>();
+        let (colors, color_remainder) = colors.as_chunks::<3>();
+        if !position_remainder.is_empty()
+            || !color_remainder.is_empty()
+            || positions.len() != colors.len()
+        {
+            return Err(
+                JsError::new("Expected one XY position and one RGB color per vertex").into(),
+            );
+        }
+        let vertices: Vec<_> = positions
+            .iter()
+            .zip(colors)
+            .map(|(&position, &color)| TriangleVertex { position, color })
+            .collect();
+        let mesh = IndexedMesh::from_parts(vertices, indices).map_err(js_error)?;
+        self.view.set_indexed_mesh(mesh);
         Ok(())
     }
 

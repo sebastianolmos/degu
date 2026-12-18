@@ -65,6 +65,50 @@ Rust/Wasm. The [TypeScript scene](../../demos/typescript/src/scenes/rgb-triangle
 uses the public facade. Both share the [palette](../../demos/shared/triangle-colors.json)
 and the core [WGSL shader](../../crates/degu-gfx/src/shaders/vertex-color.wgsl).
 
+## Indexed quad
+
+Use the [native or browser launch commands](setup.md). In native Rust, Rust/Wasm
+and TypeScript:
+
+1. Open **Indexed quad**. Check for red, green, blue and white corners going
+   counterclockwise from the top-left. The center starts purple.
+2. Press **D** on desktop or change **Diagonal** in the browser. The coverage
+   and corners stay the same while the center becomes light green. Switch back
+   to restore purple.
+3. Use **Space** on desktop or **Geometry** in the browser to compare
+   **Primitive** and **Explicit mesh**. Check for matching output on each
+   diagonal. Both use the same four vertices and six indices.
+4. Press **I** on desktop or **Try invalid index** in the browser. Confirm that
+   the diagnostic identifies index 4 at offset 5, the rendered quad stays the
+   same and the other controls continue to respond.
+5. Resize and try both zero-size pauses using **1**, **2** and **0** on
+   desktop or **Render size** in the browser. Change the geometry or diagonal
+   while paused and confirm the new state appears after restoring the size.
+   Run the earlier lessons' controls to check the gallery and runner entry points.
+
+Run the windowless pixel readback on a native graphics adapter. It checks quad
+coverage, a center color for each diagonal, byte-for-byte preservation after
+an invalid replacement and a switch back to non-indexed drawing. Rust unit
+tests independently check the exact six indices for each diagonal.
+
+```sh
+cargo test --locked -p degu-gfx renders_both_quad_diagonals_and_preserves_the_frame_on_invalid_input -- --ignored
+```
+
+After generating both Wasm modules and type-checking the facade, run the web
+regression tests. The simulated WebGPU device records uploads and indexed draw
+calls from both real Wasm modules. The facade test also checks numeric indices
+that would otherwise change during conversion to u32.
+
+```sh
+node --test apps/gallery/test/indexed-mesh.test.mjs apps/gallery/test/missing-adapter.test.mjs
+```
+
+The [Rust scene](../../demos/rust/src/scenes/indexed_quad.rs) serves desktop
+and Rust/Wasm. The [TypeScript scene](../../demos/typescript/src/scenes/indexed-quad.ts)
+uses the public facade. Both use the same [quad data](../../demos/shared/indexed-quad.json)
+and [vertex-color shader](../../crates/degu-gfx/src/shaders/vertex-color.wgsl).
+
 ## 4. Test levels
 
 ```mermaid
@@ -103,7 +147,7 @@ Pin physical size, scale, camera, seed, assets, color profile and simulation ste
 | Step | Independent oracle |
 |---|---|
 | 001–002 | Check interior clear color after recovery and dominant channels near triangle corners away from edges. |
-| 003–004 | Verify six indices in addition to coverage. A uniform fill can hide a diagonal regression. Inspect actual lines. |
+| 003–004 | Verify six indices in addition to coverage. Check interpolation across the quad in 003 and inspect actual lines in 004. |
 | 007 | Freeze one object while three move. Detect uniform overwrites. |
 | 012–027 | Check UI capture, reversed loads, shader failure recovery and thirty lifecycle repetitions with stable listeners. |
 | 042 | Inject bad attributes, check unchanged mesh and compare partial upload sizes. |
