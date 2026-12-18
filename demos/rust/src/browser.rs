@@ -6,6 +6,7 @@ use crate::scenes::{
     SceneKind,
     four_clocks::FourClocksDemo,
     indexed_quad::QuadDemo,
+    local_world_axes::{AxesDemo, DATA as AXES_DATA},
     pivot::PivotDemo,
     planar_primitives::{DATA as PLANAR_DATA, PlanarDemo, Settings, Shape},
     rgb_triangle::TriangleDemo,
@@ -19,6 +20,7 @@ enum Scene {
     Pivot(PivotDemo),
     FourClocks(FourClocksDemo),
     PlanarPrimitives(PlanarDemo),
+    LocalWorldAxes(AxesDemo),
 }
 
 #[wasm_bindgen]
@@ -63,6 +65,14 @@ impl BrowserDemo {
         PLANAR_DATA.to_owned()
     }
 
+    pub async fn mount_local_world_axes(canvas: HtmlCanvasElement) -> Result<BrowserDemo, JsValue> {
+        Self::mount_scene(canvas, SceneKind::LocalWorldAxes).await
+    }
+
+    pub fn local_world_axes_data() -> String {
+        AXES_DATA.to_owned()
+    }
+
     async fn mount_scene(
         canvas: HtmlCanvasElement,
         kind: SceneKind,
@@ -78,6 +88,7 @@ impl BrowserDemo {
             SceneKind::Pivot => PivotDemo::new(&mut view).map(Scene::Pivot),
             SceneKind::FourClocks => FourClocksDemo::new(&mut view).map(Scene::FourClocks),
             SceneKind::PlanarPrimitives => PlanarDemo::new(&mut view).map(Scene::PlanarPrimitives),
+            SceneKind::LocalWorldAxes => AxesDemo::new(&mut view).map(Scene::LocalWorldAxes),
         }
         .map_err(|error| JsError::new(&error.to_string()))?;
         Ok(Self { view, scene })
@@ -145,13 +156,39 @@ impl BrowserDemo {
 
     pub fn draw(&mut self, width: u32, height: u32) -> Result<(), JsValue> {
         self.view.resize(width, height);
-        if let Scene::PlanarPrimitives(demo) = &self.scene {
-            demo.fit(&mut self.view, width, height)
-                .map_err(|error| JsError::new(&error.to_string()))?;
+        match &self.scene {
+            Scene::PlanarPrimitives(demo) => demo.fit(&mut self.view, width, height),
+            Scene::LocalWorldAxes(demo) => demo.apply(&mut self.view, width, height),
+            _ => Ok(()),
         }
+        .map_err(|error| JsError::new(&error.to_string()))?;
         self.view
             .draw(|| {})
             .map_err(|error| JsError::new(&error.to_string()).into())
+    }
+
+    pub fn move_axes_figure(&mut self, x: i8, y: i8) -> Result<(), JsValue> {
+        self.axes()?.move_by(x, y);
+        Ok(())
+    }
+
+    pub fn turn_axes_figure(&mut self, direction: i8) -> Result<(), JsValue> {
+        self.axes()?.turn(direction);
+        Ok(())
+    }
+
+    pub fn set_axes_settings(
+        &mut self,
+        local: bool,
+        world: bool,
+        length: f64,
+        spacing: f64,
+    ) -> Result<(), JsValue> {
+        if self.axes()?.set_settings(local, world, length, spacing) {
+            Ok(())
+        } else {
+            Err(JsError::new("Axis length or grid spacing out of range").into())
+        }
     }
 
     pub fn set_planar(
@@ -266,6 +303,13 @@ impl BrowserDemo {
         match &mut self.scene {
             Scene::Pivot(demo) => Ok(demo),
             _ => Err(JsError::new("The pivot scene is not active").into()),
+        }
+    }
+
+    fn axes(&mut self) -> Result<&mut AxesDemo, JsValue> {
+        match &mut self.scene {
+            Scene::LocalWorldAxes(demo) => Ok(demo),
+            _ => Err(JsError::new("The Local and world axes scene is not active").into()),
         }
     }
 

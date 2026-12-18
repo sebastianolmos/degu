@@ -81,5 +81,7 @@ view.draw();
 ```
 
 Changing only the figure's transform moves its local axes while the world
-axes and grid stay fixed. See the [inspection contract](contract.md#11-inspection)
+axes and grid stay fixed. Run the
+[Local and world axes lesson](../../demos/README.md#local-and-world-axes) for
+both executable implementations. See the [inspection contract](contract.md#11-inspection)
 for validation and ordering.

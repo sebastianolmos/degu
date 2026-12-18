@@ -7,6 +7,13 @@ const canvas = document.querySelector("#surface");
 const toggle = document.querySelector("#toggle");
 const extent = document.querySelector("#extent");
 const status = document.querySelector("#status");
+const directions = new Map([
+  ["left", [-1, 0]], ["up", [0, 1]], ["down", [0, -1]], ["right", [1, 0]],
+]);
+
+function setupRange(input, [min, value, max, step = 1]) {
+  Object.assign(input, { min: String(min), max: String(max), step: String(step), value: String(value) });
+}
 
 export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
   const triangle = scene === "rgb-triangle";
@@ -34,6 +41,16 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
     color: document.querySelector("#planar-color"),
     display: document.querySelector("#planar-display"),
     winding: document.querySelector("#planar-winding"),
+  } : null;
+  const axes = scene === "local-world-axes" ? {
+    move: [...document.querySelectorAll("[data-axes-move]")],
+    turn: [...document.querySelectorAll("[data-axes-turn]")],
+    local: document.querySelector("#axes-local"),
+    world: document.querySelector("#axes-world"),
+    length: document.querySelector("#axes-length"),
+    spacing: document.querySelector("#axes-spacing"),
+    lengthValue: document.querySelector("#axes-length-value"),
+    spacingValue: document.querySelector("#axes-spacing-value"),
   } : null;
   const vertices = triangle ? [...document.querySelectorAll("[data-vertex]")] : [];
   const quadControls = quad ? {
@@ -81,18 +98,28 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
     canvas.setAttribute("aria-label", "Planar primitive mesh");
     canvas.setAttribute("aria-describedby", "planar-lesson");
   }
+  if (axes) {
+    document.title = "DEGU | Local and world axes";
+    document.querySelector("h1").textContent = "Local and world axes";
+    document.querySelector("#axes-controls").hidden = false;
+    document.querySelector("#axes-lesson").hidden = false;
+    toggle.hidden = true;
+    canvas.setAttribute("tabindex", "0");
+    canvas.setAttribute("aria-label", "Movable rectangle with local and world axes on an XY grid");
+    canvas.setAttribute("aria-describedby", "axes-lesson");
+  }
   try {
     if (!navigator.gpu) {
       throw new Error("Use a WebGPU-capable browser on localhost or HTTPS.");
     }
     const demo = await mountDemo(canvas);
-    run(demo, { geometry, vertices, quad: quadControls, pivot, clocks, planar, hasExtentOverride });
+    run(demo, { geometry, vertices, quad: quadControls, pivot, clocks, planar, axes, hasExtentOverride });
   } catch (error) {
     status.textContent = `Could not start the demo. ${error?.message ?? error}`;
   }
 }
 
-function run(demo, { geometry, vertices, quad, pivot, clocks, planar, hasExtentOverride }) {
+function run(demo, { geometry, vertices, quad, pivot, clocks, planar, axes, hasExtentOverride }) {
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   const observer = new ResizeObserver(scheduleDraw);
@@ -159,18 +186,52 @@ function run(demo, { geometry, vertices, quad, pivot, clocks, planar, hasExtentO
     }
   }
 
+  function bindMovement(buttons) {
+    for (const button of buttons) {
+      button.addEventListener("click", () => update(() => demo.move(...directions.get(button.value))), options);
+    }
+    canvas.addEventListener("keydown", (event) => {
+      if (!event.key.startsWith("Arrow") || event.altKey || event.ctrlKey || event.metaKey) return;
+      const direction = directions.get(event.key.slice(5).toLowerCase());
+      if (!direction) return;
+      event.preventDefault();
+      if (!event.repeat) update(() => demo.move(...direction));
+    }, options);
+  }
+
   if (animatedScene) {
     document.addEventListener("visibilitychange", () => {
       resetClock();
       scheduleDraw();
     }, options);
   }
-  if (planar) {
+  if (axes) {
+    const { local, world, length, spacing, lengthValue, spacingValue } = axes;
+    controls.push(...axes.move, ...axes.turn, local, world, length, spacing);
+    bindMovement(axes.move);
+    for (const button of axes.turn) {
+      button.addEventListener("click", () => update(() => demo.turn(Number(button.value))), options);
+    }
+    local.checked = demo.axesControls.local;
+    world.checked = demo.axesControls.world;
+    setupRange(length, demo.axesControls.length);
+    setupRange(spacing, demo.axesControls.spacing);
+    const showValues = () => {
+      lengthValue.value = (Number(length.value) / 100).toFixed(2);
+      spacingValue.value = (Number(spacing.value) / 100).toFixed(2);
+      length.setAttribute("aria-valuetext", lengthValue.value);
+      spacing.setAttribute("aria-valuetext", spacingValue.value);
+    };
+    showValues();
+    const changeAxes = () => update(() => {
+      demo.setAxesSettings(local.checked, world.checked, Number(length.value), Number(spacing.value));
+      showValues();
+    });
+    for (const input of [local, world]) input.addEventListener("change", changeAxes, options);
+    for (const input of [length, spacing]) input.addEventListener("input", changeAxes, options);
+  } else if (planar) {
     const { shape, size, sizeValue, segments, segmentsValue, color, display, winding } = planar;
     controls.push(shape, size, segments, color, display);
-    const setupRange = (input, [min, value, max, step = 1]) => {
-      Object.assign(input, { min: String(min), max: String(max), step: String(step), value: String(value) });
-    };
     setupRange(size, demo.planarControls.size);
     setupRange(segments, demo.planarControls.segments);
     shape.value = "circle";
@@ -216,23 +277,11 @@ function run(demo, { geometry, vertices, quad, pivot, clocks, planar, hasExtentO
       }), options);
     });
   } else if (pivot) {
-    const directions = new Map([
-      ["left", [-1, 0]], ["up", [0, 1]], ["down", [0, -1]], ["right", [1, 0]],
-    ]);
     controls.push(...pivot.move, pivot.pause, pivot.order, pivot.display);
     pivot.order.value = "rotate-first";
     pivot.display.value = "fill";
     pivot.pause.textContent = "Pause rotation";
-    for (const button of pivot.move) {
-      button.addEventListener("click", () => update(() => demo.move(...directions.get(button.value))), options);
-    }
-    canvas.addEventListener("keydown", (event) => {
-      if (!event.key.startsWith("Arrow") || event.altKey || event.ctrlKey || event.metaKey) return;
-      const direction = directions.get(event.key.slice(5).toLowerCase());
-      if (!direction) return;
-      event.preventDefault();
-      if (!event.repeat) update(() => demo.move(...direction));
-    }, options);
+    bindMovement(pivot.move);
     pivot.pause.addEventListener("click", () => update(() => {
       paused = !paused;
       demo.setPaused(paused);

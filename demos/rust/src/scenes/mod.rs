@@ -1,5 +1,6 @@
 pub(crate) mod four_clocks;
 pub(crate) mod indexed_quad;
+pub(crate) mod local_world_axes;
 pub(crate) mod pivot;
 pub(crate) mod planar_primitives;
 pub(crate) mod rgb_triangle;
@@ -15,4 +16,5 @@ pub(crate) enum SceneKind {
     Pivot,
     FourClocks,
     PlanarPrimitives,
+    LocalWorldAxes,
 }

@@ -40,3 +40,5 @@ canvas { display: block; width: 100%; height: 100%; }
 
 #planar-controls { margin-top: 1rem; }
 #planar-controls[hidden] { display: none; }
+
+#axes-controls[hidden] { display: none; }

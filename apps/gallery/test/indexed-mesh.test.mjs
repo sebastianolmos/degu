@@ -471,6 +471,69 @@ test("Planar primitives submits matching figures, colors and closed edges in bot
   assert.deepEqual(captures[0], captures[1]);
 });
 
+test("Local and world axes matches in both scenes through movement, rotation and resize", async () => {
+  const { mountLocalWorldAxes } = await loadTypeScriptScene("local-world-axes");
+  const wideWorld = [0.75, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+  const tallWorld = [1, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0, 1];
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6,
+    `received ${actual}, expected ${expected}`);
+
+  for (const mount of [mountLocalWorldAxes, (canvas) => mountRustDemo(canvas, "local-world-axes")]) {
+    const { canvas, draws, vertexUploads, inspectionUploads, drawTransforms } = recordWebGpu();
+    const demo = await mount(canvas);
+    try {
+      demo.draw(640, 480);
+      assert.deepEqual(draws, [["line-list", 36], ["triangle-list", 6], ["line-list", 4], ["line-list", 4]]);
+      assert.deepEqual(drawTransforms[0], wideWorld);
+      assert.deepEqual(drawTransforms[2], wideWorld);
+      assert.deepEqual(drawTransforms[1], drawTransforms[3]);
+      near(drawTransforms[1][0], 0.75 * Math.sqrt(3) / 2);
+      near(drawTransforms[1][1], 0.5);
+      assert.deepEqual(drawTransforms[1].slice(8, 10), [0.234375, -0.25]);
+      near(inspectionUploads[1][5], 0.45);
+
+      demo.move(-1, 1);
+      demo.turn(1);
+      demo.draw(640, 480);
+      const moved = drawTransforms.at(-3);
+      assert.deepEqual(drawTransforms.slice(-4), [wideWorld, moved, wideWorld, moved]);
+      near(moved[0], 0.75 * Math.SQRT1_2);
+      near(moved[1], Math.SQRT1_2);
+      assert.deepEqual(moved.slice(8, 10), [0.1875, -0.1875]);
+      assert.equal(inspectionUploads.length, 2);
+
+      demo.setAxesSettings(false, true, 65, 50);
+      demo.draw(640, 480);
+      assert.deepEqual(draws.slice(-3), [["line-list", 20], ["triangle-list", 6], ["line-list", 4]]);
+      assert.deepEqual(drawTransforms.slice(-3), [wideWorld, moved, wideWorld]);
+      near(inspectionUploads.at(-1)[5], 0.65);
+
+      demo.draw(640, 0);
+      const pausedAt = draws.length;
+      demo.setAxesSettings(true, false, 65, 50);
+      demo.turn(-1);
+      assert.throws(() => demo.setAxesSettings(false, true, 42, 5), /out of range/);
+      demo.draw(640, 0);
+      assert.equal(draws.length, pausedAt);
+      demo.draw(320, 640);
+      assert.deepEqual(draws.slice(pausedAt), [["line-list", 20], ["triangle-list", 6], ["line-list", 4]]);
+      const restored = drawTransforms.at(-2);
+      assert.deepEqual(drawTransforms.slice(-3), [tallWorld, restored, restored]);
+      near(restored[0], Math.sqrt(3) / 2);
+      near(restored[1], 0.25);
+      assert.deepEqual(restored.slice(8, 10), [0.25, -0.09375]);
+
+      demo.setAxesSettings(false, false, 65, 50);
+      demo.draw(320, 640);
+      assert.deepEqual(draws.slice(-2), [["line-list", 20], ["triangle-list", 6]]);
+      assert.equal(vertexUploads.length, 1);
+      assert.equal(inspectionUploads.length, 4);
+    } finally {
+      demo.dispose();
+    }
+  }
+});
+
 test("Pivot spins or orbits while the guides stay upright and the entire view switches to lines", async () => {
   const { mountPivot } = await loadTypeScriptScene("pivot");
   const { canvas, uploads, vertexUploads, draws, transforms, drawTransforms } = recordWebGpu();

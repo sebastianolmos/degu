@@ -8,6 +8,7 @@ fn main() -> std::process::ExitCode {
         Some("pivot") => degu_demo::run_pivot(),
         Some("four-clocks") => degu_demo::run_four_clocks(),
         Some("planar-primitives") => degu_demo::run_planar_primitives(),
+        Some("local-world-axes") => degu_demo::run_local_world_axes(),
         _ => degu_demo::run_native(),
     };
     if let Err(error) = result {

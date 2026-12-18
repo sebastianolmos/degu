@@ -9,7 +9,8 @@
     "./indexed-quad": "./src/scenes/indexed-quad.ts",
     "./pivot": "./src/scenes/pivot.ts",
     "./four-clocks": "./src/scenes/four-clocks.ts",
-    "./planar-primitives": "./src/scenes/planar-primitives.ts"
+    "./planar-primitives": "./src/scenes/planar-primitives.ts",
+    "./local-world-axes": "./src/scenes/local-world-axes.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
