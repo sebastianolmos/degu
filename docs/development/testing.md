@@ -316,6 +316,63 @@ and submits the resulting mesh through the public view on simulated WebGPU.
 node --test --test-name-pattern="public rectangle primitive" apps/gallery/test/indexed-mesh.test.mjs
 ```
 
+## Planar primitives lesson
+
+Open **Planar primitives** with the [launch guide](setup.md). Verify the
+following in native Rust, Rust/Wasm and TypeScript.
+
+1. A solid turquoise 12-segment disk opens centered in a square view. Press
+   **1–4** on desktop or use **Shape** in the browser to select Triangle,
+   Rectangle, Circle and Ring. Check the upright triangle, the horizontal
+   rectangle and the visible background through the ring.
+2. Press **Left/Right** or change **Size**. The figure scales around its center
+   from 50% to 125%. Press **Down/Up** or change **Segments** from 3 to 64.
+   Check the faceted low-count disk and ring and the rounder appearance at
+   higher counts. The segment value returns when switching back from Triangle
+   or Rectangle.
+3. Press **C** or change **Color** to switch between Solid and Vertex colors.
+   Check the same silhouette with different coloring. Look for interpolation
+   between corners, between the disk center and outer edge, and across the
+   ring's band.
+4. Press **M** or change **Display** through Fill, Lines and Overlay. With three
+   segments, look for the disk's three triangles and the ring's six triangles.
+   Follow the ring's contours across the closing sector. On desktop the
+   terminal reports the orientation and closing indices when entering the
+   edge view or changing topology. In the browser, read them below the canvas.
+   The three-segment ring reports six of six counterclockwise triangles and
+   closing triplets `4 → 0 → 5, 0 → 1 → 5`.
+5. Resize the desktop window to a wide rectangle or drag the web canvas
+   handle. Check that the figure stays centered and retains its proportions.
+   Minimize and restore the desktop window. In the browser, change selections
+   after resizing, then switch lessons and web clients to check that the
+   lesson can mount again.
+
+The Rust lesson tests check the indices, winding, color changes and aspect fit.
+Run the GPU readback from the repository root with a native adapter. It checks
+the visible closing sector, a clear center, white lines and the coverage
+change from three to twelve segments.
+
+```sh
+cargo test --locked -p degu-demos planar_
+cargo test --locked -p degu-gfx renders_the_planar_ring_closing_sector_and_preserves_its_hole -- --ignored
+```
+
+After generating both Wasm modules and running `npm run typecheck`, run the
+web checks below. The scene regression compares the uploads and draw calls
+from both real clients on simulated WebGPU. The host regression checks slider
+routing, recovery after a zero-size measurement, stale feedback and cleanup
+on navigation.
+
+```sh
+node --test --test-name-pattern="Planar primitives" apps/gallery/test/indexed-mesh.test.mjs apps/gallery/test/planar-primitives-controls.test.mjs
+```
+
+Both lesson implementations share the [parameters and colors](../../demos/shared/planar-primitives.json)
+and the core [vertex color shader](../../crates/degu-gfx/src/shaders/vertex-color.wgsl).
+The [Rust scene](../../demos/rust/src/scenes/planar_primitives.rs) serves native
+and Wasm. The [TypeScript scene](../../demos/typescript/src/scenes/planar-primitives.ts)
+uses the public facade.
+
 ## 4. Test levels
 
 ```mermaid

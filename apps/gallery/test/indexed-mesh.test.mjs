@@ -56,6 +56,10 @@ function recordWebGpu() {
       drawTransforms.push(boundTransform.transform);
       drawBindings.push({ vertex: boundVertex, index: boundIndex, uniform: boundTransform });
     },
+    draw(count) {
+      draws.push([topology, count]);
+      drawTransforms.push(boundTransform.transform);
+    },
     end() {},
   };
   const device = {
@@ -280,6 +284,65 @@ async function loadTypeScriptScene(key) {
   });
   return import(`data:text/javascript,${encodeURIComponent(output[0].code)}`);
 }
+
+test("Planar primitives submits matching figures, colors and closed edges in both clients", async () => {
+  const { mountPlanarPrimitives } = await loadTypeScriptScene("planar-primitives");
+  const captures = [];
+  for (const mount of [mountPlanarPrimitives, (canvas) => mountRustDemo(canvas, "planar-primitives")]) {
+    const { canvas, draws, uploads, edgeUploads, vertexUploads, drawTransforms } = recordWebGpu();
+    const demo = await mount(canvas);
+    try {
+      demo.draw(64, 64);
+      assert.deepEqual(draws.at(-1), ["triangle-list", 36]);
+      assert.deepEqual(uploads.at(-1).slice(-3), [0, 12, 1]);
+      const initialVertices = vertexUploads.at(-1);
+      assert.deepEqual(initialVertices.slice(2, 5), [0.08, 0.72, 0.66].map(Math.fround));
+      assert.deepEqual(initialVertices.slice(-3), initialVertices.slice(2, 5));
+      await demo.setPlanar("circle", 12, 75, false, "fill");
+      demo.draw(128, 64);
+      assert.equal(vertexUploads.length, 1);
+      assert.deepEqual([drawTransforms.at(-1)[0], drawTransforms.at(-1)[5]], [0.375, 0.75]);
+
+      demo.draw(0, 64);
+      const previousDraws = draws.length;
+      const reading = await demo.setPlanar("ring", 3, 75, true, "lines");
+      assert.equal(reading, "6/6 triangles counterclockwise · Closing sector: 4 → 0 → 5, 0 → 1 → 5");
+      demo.draw(0, 64);
+      assert.equal(draws.length, previousDraws);
+      demo.draw(128, 64);
+      assert.deepEqual(draws.at(-1), ["line-list", 36]);
+      assert.deepEqual(edgeUploads.at(-1).slice(-12), [4, 0, 0, 5, 5, 4, 0, 1, 1, 5, 5, 0]);
+      const ring = vertexUploads.at(-1);
+      assert.equal(ring.length, 6 * 5);
+      assert.notDeepEqual(ring.slice(2, 5), ring.slice(7, 10));
+      await assert.rejects(async () => demo.setPlanar("ring", 2, 75, true, "lines"), /out of range/);
+      demo.draw(128, 64);
+      assert.deepEqual(draws.at(-1), ["line-list", 36]);
+
+      await demo.setPlanar("triangle", 3, 75, true, "fill");
+      demo.draw(128, 64);
+      assert.deepEqual(draws.at(-1), ["triangle-list", 3]);
+      assert.equal(vertexUploads.at(-1).length, 3 * 5);
+      await demo.setPlanar("rectangle", 3, 75, true, "overlay");
+      demo.draw(128, 64);
+      assert.deepEqual(draws.slice(-2), [["triangle-list", 6], ["line-list", 12]]);
+      assert.deepEqual(uploads.at(-1), [0, 1, 2, 0, 2, 3]);
+      assert.deepEqual(vertexUploads.at(-1).slice(0, 2), [-0.7, 0.4].map(Math.fround));
+      captures.push({ vertexUploads, draws, uploads, edgeUploads, drawTransforms });
+
+      const slow = demo.setPlanar("ring", 64, 125, true, "overlay");
+      const latest = demo.setPlanar("circle", 5, 50, false, "fill");
+      await Promise.all([latest, slow]);
+      demo.draw(64, 64);
+      assert.deepEqual(draws.at(-1), ["triangle-list", 15]);
+      assert.deepEqual(uploads.at(-1).slice(-3), [0, 5, 1]);
+      assert.deepEqual([drawTransforms.at(-1)[0], drawTransforms.at(-1)[5]], [0.5, 0.5]);
+    } finally {
+      demo.dispose();
+    }
+  }
+  assert.deepEqual(captures[0], captures[1]);
+});
 
 test("Pivot spins or orbits while the guides stay upright and the entire view switches to lines", async () => {
   const { mountPivot } = await loadTypeScriptScene("pivot");

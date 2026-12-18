@@ -28,3 +28,11 @@ For Y-up glTF, apply +90° around X once at a common conversion root, mapping (x
 Classify color images and linear data at first upload. Normal maps and scalar fields are data. Decode and encode color exactly once at the intended boundaries. Separate alpha clipping, blending, depth comparison and depth writes. Declare the alpha convention for each material family.
 
 A host chooses an automatic clock or manual frame submission for a view. Simulation pause may leave UI and inspection live. Compare results at fixed simulation times, with a known seed and physical resolution.
+
+## Example controls
+
+Surface clear (001) is the lesson for manually forcing a zero-sized surface.
+Keep **Render size**, **Zero width**, **Zero height**, and equivalent keyboard
+shortcuts out of new examples in native Rust, Rust/Wasm, and TypeScript.
+Exercise zero-size recovery with automated tests and use normal resizing or
+minimize and restore for manual checks.

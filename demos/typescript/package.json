@@ -8,7 +8,8 @@
     "./rgb-triangle": "./src/scenes/rgb-triangle.ts",
     "./indexed-quad": "./src/scenes/indexed-quad.ts",
     "./pivot": "./src/scenes/pivot.ts",
-    "./four-clocks": "./src/scenes/four-clocks.ts"
+    "./four-clocks": "./src/scenes/four-clocks.ts",
+    "./planar-primitives": "./src/scenes/planar-primitives.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

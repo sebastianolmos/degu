@@ -12,6 +12,8 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
   const triangle = scene === "rgb-triangle";
   const edges = scene === "triangle-edges";
   const quad = scene === "indexed-quad" || edges;
+  const hasExtentOverride = scene === "surface-clear" || triangle || quad;
+  document.querySelector("#extent-control").hidden = !hasExtentOverride;
   const pivot = scene === "pivot" ? {
     move: [...document.querySelectorAll("[data-pivot-move]")],
     pause: document.querySelector("#pivot-pause"),
@@ -23,6 +25,16 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
     display: document.querySelector("#clock-display"),
   } : null;
   const geometry = triangle ? document.querySelector("#geometry") : null;
+  const planar = scene === "planar-primitives" ? {
+    shape: document.querySelector("#planar-shape"),
+    size: document.querySelector("#planar-size"),
+    sizeValue: document.querySelector("#planar-size-value"),
+    segments: document.querySelector("#planar-segments"),
+    segmentsValue: document.querySelector("#planar-segments-value"),
+    color: document.querySelector("#planar-color"),
+    display: document.querySelector("#planar-display"),
+    winding: document.querySelector("#planar-winding"),
+  } : null;
   const vertices = triangle ? [...document.querySelectorAll("[data-vertex]")] : [];
   const quadControls = quad ? {
     geometry: document.querySelector("#quad-geometry"),
@@ -45,7 +57,6 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
     toggle.hidden = true;
   }
   if (pivot) {
-    document.querySelector("#extent-control").hidden = true;
     document.querySelector("#pivot-lesson").hidden = false;
     canvas.setAttribute("tabindex", "0");
     canvas.setAttribute("aria-describedby", "pivot-lesson");
@@ -53,7 +64,6 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
   if (clocks) {
     document.title = "DEGU | Four clocks";
     document.querySelector("h1").textContent = "Four clocks";
-    document.querySelector("#extent-control").hidden = true;
     document.querySelector("#four-clocks-lesson").hidden = false;
     document.querySelector("#four-clocks-controls").hidden = false;
     toggle.hidden = true;
@@ -61,23 +71,33 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
     canvas.setAttribute("aria-label", "Four animated analog clocks in two rows");
     canvas.setAttribute("aria-describedby", "four-clocks-lesson");
   }
+  if (planar) {
+    document.title = "DEGU | Planar primitives";
+    document.querySelector("h1").textContent = "Planar primitives";
+    document.querySelector("#planar-controls").hidden = false;
+    document.querySelector("#planar-lesson").hidden = false;
+    toggle.hidden = true;
+    canvas.parentElement.classList.add("square-surface");
+    canvas.setAttribute("aria-label", "Planar primitive mesh");
+    canvas.setAttribute("aria-describedby", "planar-lesson");
+  }
   try {
     if (!navigator.gpu) {
       throw new Error("Use a WebGPU-capable browser on localhost or HTTPS.");
     }
     const demo = await mountDemo(canvas);
-    run(demo, { geometry, vertices, quad: quadControls, pivot, clocks });
+    run(demo, { geometry, vertices, quad: quadControls, pivot, clocks, planar, hasExtentOverride });
   } catch (error) {
     status.textContent = `Could not start the demo. ${error?.message ?? error}`;
   }
 }
 
-function run(demo, { geometry, vertices, quad, pivot, clocks }) {
+function run(demo, { geometry, vertices, quad, pivot, clocks, planar, hasExtentOverride }) {
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   const observer = new ResizeObserver(scheduleDraw);
   const animatedScene = Boolean(pivot || clocks);
-  const controls = animatedScene ? [] : [extent];
+  const controls = hasExtentOverride ? [extent] : [];
   const pausedClocks = new Set();
   let frame = null;
   let previousTime = null;
@@ -95,8 +115,8 @@ function run(demo, { geometry, vertices, quad, pivot, clocks }) {
     const { width, height } = canvas.getBoundingClientRect();
     // Pass physical pixel dimensions to the demo while keeping the canvas layout.
     const scale = window.devicePixelRatio;
-    const pixelWidth = !animatedScene && extent.value === "width" ? 0 : Math.round(width * scale);
-    const pixelHeight = !animatedScene && extent.value === "height" ? 0 : Math.round(height * scale);
+    const pixelWidth = hasExtentOverride && extent.value === "width" ? 0 : Math.round(width * scale);
+    const pixelHeight = hasExtentOverride && extent.value === "height" ? 0 : Math.round(height * scale);
     const hasArea = pixelWidth > 0 && pixelHeight > 0;
     const animate = hasArea && (pivot ? !paused : clocks && pausedClocks.size < clocks.pause.length);
     try {
@@ -145,7 +165,40 @@ function run(demo, { geometry, vertices, quad, pivot, clocks }) {
       scheduleDraw();
     }, options);
   }
-  if (clocks) {
+  if (planar) {
+    const { shape, size, sizeValue, segments, segmentsValue, color, display, winding } = planar;
+    controls.push(shape, size, segments, color, display);
+    const setupRange = (input, [min, value, max, step = 1]) => {
+      Object.assign(input, { min: String(min), max: String(max), step: String(step), value: String(value) });
+    };
+    setupRange(size, demo.planarControls.size);
+    setupRange(segments, demo.planarControls.segments);
+    shape.value = "circle";
+    color.value = "solid";
+    display.value = "fill";
+    sizeValue.value = `${size.value}%`;
+    segmentsValue.value = segments.value;
+    winding.value = "";
+    let revision = 0;
+    const changePlanar = async () => {
+      const request = ++revision;
+      const selection = shape.value;
+      segments.disabled = selection !== "circle" && selection !== "ring";
+      sizeValue.value = `${size.value}%`;
+      segmentsValue.value = segments.value;
+      try {
+        const readout = await demo.setPlanar(selection, Number(segments.value), Number(size.value),
+          color.value === "vertex", display.value);
+        if (request !== revision || listeners.signal.aborted) return;
+        winding.value = readout;
+        scheduleDraw();
+      } catch (error) {
+        if (request === revision && !listeners.signal.aborted) fail(error);
+      }
+    };
+    for (const input of [shape, color, display]) input.addEventListener("change", changePlanar, options);
+    for (const input of [size, segments]) input.addEventListener("input", changePlanar, options);
+  } else if (clocks) {
     controls.push(...clocks.pause, clocks.display);
     clocks.display.value = "fill";
     clocks.display.addEventListener("change", () => update(() => {
@@ -225,7 +278,7 @@ function run(demo, { geometry, vertices, quad, pivot, clocks }) {
     controls.push(toggle);
     toggle.addEventListener("click", () => update(() => demo.toggleColor()), options);
   }
-  if (!animatedScene) extent.addEventListener("change", scheduleDraw, options);
+  if (hasExtentOverride) extent.addEventListener("change", scheduleDraw, options);
   window.addEventListener("resize", scheduleDraw, options);
   window.addEventListener("pageshow", () => {
     pageHidden = false;

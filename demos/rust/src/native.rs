@@ -17,8 +17,13 @@ use winit::{
 };
 
 use crate::scenes::{
-    SceneKind, four_clocks::FourClocksDemo, indexed_quad::QuadDemo, pivot::PivotDemo,
-    rgb_triangle::TriangleDemo, surface_clear::ClearDemo,
+    SceneKind,
+    four_clocks::FourClocksDemo,
+    indexed_quad::QuadDemo,
+    pivot::PivotDemo,
+    planar_primitives::{PlanarDemo, Shape},
+    rgb_triangle::TriangleDemo,
+    surface_clear::ClearDemo,
 };
 
 #[derive(Default)]
@@ -52,6 +57,7 @@ enum Scene {
     Quad(QuadDemo),
     Pivot(PivotDemo),
     FourClocks(FourClocksDemo),
+    PlanarPrimitives(PlanarDemo),
 }
 
 impl NativeDemo {
@@ -69,6 +75,10 @@ impl NativeDemo {
             ),
             SceneKind::Pivot => ("DEGU 006 - Pivot".into(), LogicalSize::new(640, 640)),
             SceneKind::FourClocks => ("DEGU 007 - Four clocks".into(), LogicalSize::new(720, 720)),
+            SceneKind::PlanarPrimitives => (
+                "DEGU 008 - Planar primitives".into(),
+                LogicalSize::new(640, 640),
+            ),
         };
         let window = Arc::new(
             event_loop.create_window(
@@ -100,6 +110,14 @@ impl NativeDemo {
                 window.set_title(&demo.title());
                 Scene::FourClocks(demo)
             }
+            SceneKind::PlanarPrimitives => {
+                let demo = PlanarDemo::new(&mut view)?;
+                window.set_title(&demo.title());
+                println!(
+                    "1–4: Triangle, Rectangle, Circle, Ring | Left/Right: size | Down/Up: segments | C: color | M: display"
+                );
+                Scene::PlanarPrimitives(demo)
+            }
         };
         let mut demo = Self {
             view,
@@ -129,7 +147,10 @@ impl NativeDemo {
     }
 
     fn key_pressed(&mut self, key: Key) -> Result<(), ViewError> {
-        let has_size_controls = !matches!(self.scene, Scene::Pivot(_) | Scene::FourClocks(_));
+        let has_size_controls = matches!(
+            self.scene,
+            Scene::Clear(_) | Scene::Triangle(_) | Scene::Quad(_)
+        );
         match key.as_ref() {
             Key::Character("1") if has_size_controls => {
                 self.extent_override = ExtentOverride::ZeroWidth
@@ -220,6 +241,52 @@ impl NativeDemo {
                         }
                         self.window.set_title(&demo.title());
                     }
+                    (Scene::PlanarPrimitives(demo), key) => {
+                        let before = demo.settings;
+                        let mut settings = before;
+                        match key {
+                            Key::Character("1") => settings.shape = Shape::Triangle,
+                            Key::Character("2") => settings.shape = Shape::Rectangle,
+                            Key::Character("3") => settings.shape = Shape::Circle,
+                            Key::Character("4") => settings.shape = Shape::Ring,
+                            Key::Named(NamedKey::ArrowLeft) => {
+                                settings.size =
+                                    (settings.size - demo.size_step()).max(demo.size_bounds()[0]);
+                            }
+                            Key::Named(NamedKey::ArrowRight) => {
+                                settings.size =
+                                    (settings.size + demo.size_step()).min(demo.size_bounds()[1]);
+                            }
+                            Key::Named(NamedKey::ArrowDown) if settings.shape.is_round() => {
+                                settings.segments =
+                                    (settings.segments - 1).max(demo.segment_bounds()[0]);
+                            }
+                            Key::Named(NamedKey::ArrowUp) if settings.shape.is_round() => {
+                                settings.segments =
+                                    (settings.segments + 1).min(demo.segment_bounds()[1]);
+                            }
+                            Key::Character("c" | "C") => {
+                                settings.vertex_colors = !settings.vertex_colors
+                            }
+                            Key::Character("m" | "M") => {
+                                settings.display = match settings.display {
+                                    TriangleDisplay::Fill => TriangleDisplay::Lines,
+                                    TriangleDisplay::Lines => TriangleDisplay::Overlay,
+                                    TriangleDisplay::Overlay => TriangleDisplay::Fill,
+                                };
+                            }
+                            _ => return Ok(()),
+                        }
+                        demo.update(&mut self.view, settings)?;
+                        if !demo.readout().is_empty()
+                            && (before.display == TriangleDisplay::Fill
+                                || before.shape != settings.shape
+                                || before.segments != settings.segments)
+                        {
+                            println!("{}", demo.readout());
+                        }
+                        self.window.set_title(&demo.title());
+                    }
                     _ => return Ok(()),
                 }
                 self.window.request_redraw();
@@ -256,6 +323,7 @@ impl NativeDemo {
                 demo.apply(&mut self.view)?;
             }
             Scene::FourClocks(demo) => demo.apply(&mut self.view, width, height, seconds)?,
+            Scene::PlanarPrimitives(demo) => demo.fit(&mut self.view, width, height)?,
             _ => {}
         }
         self.view.draw(|| self.window.pre_present_notify())?;
@@ -358,6 +426,10 @@ pub fn run_pivot() -> Result<(), Box<dyn Error>> {
 
 pub fn run_four_clocks() -> Result<(), Box<dyn Error>> {
     run_scene(SceneKind::FourClocks)
+}
+
+pub fn run_planar_primitives() -> Result<(), Box<dyn Error>> {
+    run_scene(SceneKind::PlanarPrimitives)
 }
 
 fn run_scene(scene: SceneKind) -> Result<(), Box<dyn Error>> {

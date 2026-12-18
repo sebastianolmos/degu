@@ -690,6 +690,31 @@ mod tests {
 
     #[test]
     #[ignore = "requires a native graphics adapter"]
+    fn renders_the_planar_ring_closing_sector_and_preserves_its_hole() {
+        let (device, queue) = test_device();
+        let mut draw = VertexColorDraw::default();
+        let red = [255, 0, 0, 255];
+        let black = [0, 0, 0, 255];
+        draw.set_indexed_mesh(IndexedMesh::circle(0.75, 0.375, 3, [1.0, 0.0, 0.0]).unwrap());
+        let filled = render_pixels(&device, &queue, &mut draw);
+        // This interior sample is below +X, inside the final sector of the triangular ring.
+        assert_eq!(pixel(&filled, 41, 36), red);
+        assert_eq!(pixel(&filled, 32, 32), black);
+        draw.display = TriangleDisplay::Lines;
+        let lines = render_pixels(&device, &queue, &mut draw);
+        assert_eq!(pixel(&lines, 32, 32), black);
+        assert!(!lines.as_chunks::<4>().0.contains(&red));
+        assert!((45..54).any(|x| (31..=32).any(|y| pixel(&lines, x, y) == [255; 4])));
+
+        draw.display = TriangleDisplay::Fill;
+        draw.set_indexed_mesh(IndexedMesh::circle(0.75, 0.375, 12, [1.0, 0.0, 0.0]).unwrap());
+        let finer = render_pixels(&device, &queue, &mut draw);
+        assert_eq!(pixel(&finer, 41, 36), black);
+        assert_eq!(pixel(&finer, 50, 36), red);
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
     fn renders_interpolated_triangle() {
         let (device, queue) = test_device();
         let mut draw = VertexColorDraw::default();
