@@ -1,4 +1,4 @@
-import type { CanvasView } from "#degu-web";
+import type { CanvasView, MeshHandle, PlacementHandle } from "#degu-web";
 
 /** Linear RGBA components in the range [0, 1]. */
 export type ClearColor = readonly [number, number, number, number];
@@ -39,6 +39,13 @@ export type IndexedMesh =
     }
   | IndexedMeshData;
 
+declare const meshIdBrand: unique symbol;
+declare const placementIdBrand: unique symbol;
+/** Identifies an indexed mesh registered in one view. */
+export type MeshId = { readonly [meshIdBrand]: true };
+/** Identifies one placement in one view. */
+export type PlacementId = { readonly [placementIdBrand]: true };
+
 export type DeguErrorCode =
   | "GPU_UNAVAILABLE"
   | "SURFACE_ERROR"
@@ -48,6 +55,10 @@ export type DeguErrorCode =
   | "INVALID_INDEXED_MESH"
   | "INVALID_TRIANGLE_DISPLAY"
   | "INVALID_TRANSFORM_2D"
+  | "INVALID_MESH_ID"
+  | "INVALID_PLACEMENT_ID"
+  | "MESH_IN_USE"
+  | "SCENE_ID_EXHAUSTED"
   | "INVALID_CIRCLE"
   | "INVALID_SIZE"
   | "VIEW_DISPOSED";
@@ -99,6 +110,19 @@ export interface DebugDisplayView extends GuideMeshView {
   setTriangleDisplayOverride(display: TriangleDisplay | null): void;
 }
 
+export interface SharedMeshView extends DebugDisplayView {
+  /** Register a mesh for reuse by placements in this view. */
+  registerMesh(mesh: IndexedMeshData): MeshId;
+  /** Release a mesh whose placements have all been removed. */
+  releaseMesh(mesh: MeshId): void;
+  /** Draw a placement after the main geometry and before the guide, in insertion order. */
+  addPlacement(mesh: MeshId, transform: Transform2d): PlacementId;
+  /** Update one placement. A rejected transform leaves the previous value intact. */
+  setPlacementTransform2d(placement: PlacementId, transform: Transform2d): void;
+  /** Remove a placement and retain its registered mesh. */
+  removePlacement(placement: PlacementId): void;
+}
+
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
 
 function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
@@ -113,6 +137,10 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
     case "INVALID_TRIANGLE":
     case "INVALID_INDEXED_MESH":
     case "INVALID_TRANSFORM_2D":
+    case "INVALID_MESH_ID":
+    case "INVALID_PLACEMENT_ID":
+    case "MESH_IN_USE":
+    case "SCENE_ID_EXHAUSTED":
     case "INVALID_CIRCLE":
       return new DeguError(code, message, { cause });
     default:
@@ -193,6 +221,28 @@ function encodeIndexedMesh(mesh: IndexedMeshData): [Float32Array, Float32Array, 
     "Provide finite XY/RGB vertices and a nonempty list of index triples.");
 }
 
+function encodeTransform2d(transform: Transform2d): Float32Array {
+  if (!Array.isArray(transform) || transform.length !== 3 ||
+      ![...transform].every((column) =>
+        isTuple(column, 2, (value) => Number.isFinite(Math.fround(value))))) {
+    throw new DeguError("INVALID_TRANSFORM_2D", "Provide three XY columns with finite float32 coefficients.");
+  }
+  return Float32Array.from(transform.flat());
+}
+
+function resolveHandle<Id, Handle>(
+  handles: Map<Id, Handle>,
+  id: Id,
+  code: "INVALID_MESH_ID" | "INVALID_PLACEMENT_ID",
+): Handle {
+  const handle = handles.get(id);
+  if (handle === undefined) {
+    const kind = code === "INVALID_MESH_ID" ? "mesh" : "placement";
+    throw new DeguError(code, `This view has no ${kind} with that identifier.`);
+  }
+  return handle;
+}
+
 /** Return a regular polygon mesh centered at XY zero. A positive inner radius leaves a hole. */
 export async function createCircle(options: CircleOptions): Promise<IndexedMeshData> {
   if (!options || typeof options !== "object") {
@@ -220,7 +270,7 @@ export async function createCircle(options: CircleOptions): Promise<IndexedMeshD
 }
 
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<DebugDisplayView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<SharedMeshView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -237,10 +287,13 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
     throw normalizeError(cause, "SURFACE_ERROR");
   }
 
-  function withView(operation: (mounted: CanvasView) => void): void {
+  const meshes = new Map<MeshId, MeshHandle>();
+  const placements = new Map<PlacementId, PlacementHandle>();
+
+  function withView<Result>(operation: (mounted: CanvasView) => Result): Result {
     if (!view) throw new DeguError("VIEW_DISPOSED", "The canvas view was disposed.");
     try {
-      operation(view);
+      return operation(view);
     } catch (cause) {
       throw normalizeError(cause, "SURFACE_ERROR");
     }
@@ -248,13 +301,49 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
 
   return {
     setTransform2d(transform) {
+      withView((mounted) => mounted.set_transform_2d(encodeTransform2d(transform)));
+    },
+    registerMesh(mesh) {
+      return withView((mounted) => {
+        const handle = mounted.register_mesh(...encodeIndexedMesh(mesh));
+        const id = Object.freeze({}) as MeshId;
+        meshes.set(id, handle);
+        return id;
+      });
+    },
+    releaseMesh(mesh) {
       withView((mounted) => {
-        if (!Array.isArray(transform) || transform.length !== 3 ||
-          ![...transform].every((column) =>
-            isTuple(column, 2, (value) => Number.isFinite(Math.fround(value))))) {
-          throw new DeguError("INVALID_TRANSFORM_2D", "Provide three XY columns with finite float32 coefficients.");
-        }
-        mounted.set_transform_2d(Float32Array.from(transform.flat()));
+        const handle = resolveHandle(meshes, mesh, "INVALID_MESH_ID");
+        mounted.release_mesh(handle);
+        meshes.delete(mesh);
+        handle.free();
+      });
+    },
+    addPlacement(mesh, transform) {
+      return withView((mounted) => {
+        const handle = mounted.add_placement(
+          resolveHandle(meshes, mesh, "INVALID_MESH_ID"),
+          encodeTransform2d(transform),
+        );
+        const id = Object.freeze({}) as PlacementId;
+        placements.set(id, handle);
+        return id;
+      });
+    },
+    setPlacementTransform2d(placement, transform) {
+      withView((mounted) => {
+        mounted.set_placement_transform_2d(
+          resolveHandle(placements, placement, "INVALID_PLACEMENT_ID"),
+          encodeTransform2d(transform),
+        );
+      });
+    },
+    removePlacement(placement) {
+      withView((mounted) => {
+        const handle = resolveHandle(placements, placement, "INVALID_PLACEMENT_ID");
+        mounted.remove_placement(handle);
+        placements.delete(placement);
+        handle.free();
       });
     },
     setTriangleDisplay(display) {
@@ -331,6 +420,10 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
     dispose() {
       const mounted = view;
       view = undefined;
+      for (const handle of placements.values()) handle.free();
+      for (const handle of meshes.values()) handle.free();
+      placements.clear();
+      meshes.clear();
       mounted?.free();
     },
   };

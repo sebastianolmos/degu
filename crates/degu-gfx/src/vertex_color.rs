@@ -36,30 +36,24 @@ impl Geometry {
 }
 
 #[derive(Default)]
-pub(crate) struct VertexColorDraw {
-    pending: Option<Geometry>,
-    pub(crate) display: TriangleDisplay,
+pub(crate) struct VertexColorGeometry {
     vertex_buffer: Option<wgpu::Buffer>,
     index_buffer: Option<wgpu::Buffer>,
     triangle_indices: Option<Box<[u32]>>,
     edge_buffers: Option<Vec<wgpu::Buffer>>,
-    transform: Transform2d,
-    transform_dirty: bool,
-    transform_binding: Option<TransformBinding>,
-    fill_pipeline: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
-    line_pipeline: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
 }
 
-struct TransformBinding {
-    buffer: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
-    pipeline_layout: wgpu::PipelineLayout,
+pub(crate) struct VertexColorPipelines {
+    bindings: wgpu::BindGroupLayout,
+    layout: wgpu::PipelineLayout,
+    fill: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    lines: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
 }
 
-impl TransformBinding {
-    fn new(device: &wgpu::Device) -> Self {
+impl VertexColorPipelines {
+    pub(crate) fn new(device: &wgpu::Device) -> Self {
         let size = size_of::<[[f32; 4]; 3]>() as u64;
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let bindings = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("2D transform"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -72,6 +66,54 @@ impl TransformBinding {
                 count: None,
             }],
         });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Vertex colors and 2D transform"),
+            bind_group_layouts: &[Some(&bindings)],
+            immediate_size: 0,
+        });
+        Self {
+            bindings,
+            layout: pipeline_layout,
+            fill: None,
+            lines: None,
+        }
+    }
+
+    pub(crate) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        display: TriangleDisplay,
+    ) {
+        if display != TriangleDisplay::Lines {
+            prepare_pipeline(
+                &mut self.fill,
+                device,
+                &self.layout,
+                format,
+                wgpu::PrimitiveTopology::TriangleList,
+            );
+        }
+        if display != TriangleDisplay::Fill {
+            prepare_pipeline(
+                &mut self.lines,
+                device,
+                &self.layout,
+                format,
+                wgpu::PrimitiveTopology::LineList,
+            );
+        }
+    }
+}
+
+struct TransformBinding {
+    buffer: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+}
+
+impl TransformBinding {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+        let size = size_of::<[[f32; 4]; 3]>() as u64;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("2D transform"),
             size,
@@ -80,22 +122,13 @@ impl TransformBinding {
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("2D transform"),
-            layout: &layout,
+            layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: buffer.as_entire_binding(),
             }],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Vertex colors and 2D transform"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        Self {
-            buffer,
-            bind_group,
-            pipeline_layout,
-        }
+        Self { buffer, bind_group }
     }
 
     fn write(&self, queue: &wgpu::Queue, transform: Transform2d) {
@@ -106,26 +139,20 @@ impl TransformBinding {
     }
 }
 
-impl VertexColorDraw {
-    pub(crate) fn set_triangle(&mut self, triangle: Triangle) {
-        self.pending = Some(Geometry::Triangle(triangle));
-    }
+#[derive(Default)]
+pub(crate) struct DrawTransform {
+    value: Transform2d,
+    dirty: bool,
+    binding: Option<TransformBinding>,
+}
 
-    pub(crate) fn set_indexed_mesh(&mut self, mesh: IndexedMesh) {
-        self.pending = Some(Geometry::Indexed(mesh));
-    }
-
-    pub(crate) fn set_transform_2d(&mut self, transform: Transform2d) -> Result<(), ViewError> {
-        if !transform
-            .to_columns()
-            .into_iter()
-            .flatten()
-            .all(f32::is_finite)
-        {
+impl DrawTransform {
+    pub(crate) fn set(&mut self, value: Transform2d) -> Result<(), ViewError> {
+        if !value.to_columns().into_iter().flatten().all(f32::is_finite) {
             return Err(ViewError::InvalidTransform2d);
         }
-        self.transform_dirty |= self.transform != transform;
-        self.transform = transform;
+        self.dirty |= self.value != value;
+        self.value = value;
         Ok(())
     }
 
@@ -133,63 +160,75 @@ impl VertexColorDraw {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        format: wgpu::TextureFormat,
+        pipelines: &VertexColorPipelines,
     ) {
-        if let Some(geometry) = self.pending.take() {
-            let vertices = geometry.vertices();
-            let mut bytes = Vec::with_capacity(vertices.len() * VERTEX_STRIDE);
-            for vertex in vertices {
-                for component in vertex.position.into_iter().chain(vertex.color) {
-                    bytes.extend_from_slice(&component.to_le_bytes());
-                }
+        let binding = self.binding.get_or_insert_with(|| {
+            self.dirty = true;
+            TransformBinding::new(device, &pipelines.bindings)
+        });
+        if std::mem::take(&mut self.dirty) {
+            binding.write(queue, self.value);
+        }
+    }
+
+    pub(crate) fn bind(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let binding = self.binding.as_ref().expect("prepared transform");
+        pass.set_bind_group(0, &binding.bind_group, &[]);
+    }
+}
+
+impl VertexColorGeometry {
+    pub(crate) fn set_indexed_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mesh: IndexedMesh,
+    ) {
+        self.upload(device, queue, Geometry::Indexed(mesh));
+    }
+
+    fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, geometry: Geometry) {
+        let vertices = geometry.vertices();
+        let mut bytes = Vec::with_capacity(vertices.len() * VERTEX_STRIDE);
+        for vertex in vertices {
+            for component in vertex.position.into_iter().chain(vertex.color) {
+                bytes.extend_from_slice(&component.to_le_bytes());
             }
+        }
+        upload(
+            device,
+            queue,
+            &mut self.vertex_buffer,
+            &bytes,
+            wgpu::BufferUsages::VERTEX,
+            "Vertex colors and positions",
+        );
+
+        self.triangle_indices = geometry.into_indices();
+        if let Some(indices) = &self.triangle_indices {
+            let bytes: Vec<_> = indices
+                .iter()
+                .flat_map(|index| index.to_le_bytes())
+                .collect();
             upload(
                 device,
                 queue,
-                &mut self.vertex_buffer,
+                &mut self.index_buffer,
                 &bytes,
-                wgpu::BufferUsages::VERTEX,
-                "Vertex colors and positions",
+                wgpu::BufferUsages::INDEX,
+                "Triangle indices",
             );
+        }
+        self.edge_buffers = None;
+    }
 
-            self.triangle_indices = geometry.into_indices();
-            if let Some(indices) = &self.triangle_indices {
-                let bytes: Vec<_> = indices
-                    .iter()
-                    .flat_map(|index| index.to_le_bytes())
-                    .collect();
-                upload(
-                    device,
-                    queue,
-                    &mut self.index_buffer,
-                    &bytes,
-                    wgpu::BufferUsages::INDEX,
-                    "Triangle indices",
-                );
-            }
-            self.edge_buffers = None;
-        }
-        if self.vertex_buffer.is_none() {
-            return;
-        }
-        if self.transform_binding.is_none() {
-            self.transform_binding = Some(TransformBinding::new(device));
-            self.transform_dirty = true;
-        }
-        let transform = self.transform_binding.as_ref().expect("prepared transform");
-        if std::mem::take(&mut self.transform_dirty) {
-            transform.write(queue, self.transform);
-        }
-        if self.display != TriangleDisplay::Lines {
-            prepare_pipeline(
-                &mut self.fill_pipeline,
-                device,
-                &transform.pipeline_layout,
-                format,
-                wgpu::PrimitiveTopology::TriangleList,
-            );
-        }
-        if self.display != TriangleDisplay::Fill {
+    pub(crate) fn prepare_edges(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        display: TriangleDisplay,
+    ) {
+        if display != TriangleDisplay::Fill {
             self.edge_buffers.get_or_insert_with(|| {
                 let indices = self.triangle_indices.as_deref().unwrap_or(&[0, 1, 2]);
                 // A triangle expands from three indices to six. Split at complete
@@ -219,25 +258,21 @@ impl VertexColorDraw {
                     })
                     .collect()
             });
-            prepare_pipeline(
-                &mut self.line_pipeline,
-                device,
-                &transform.pipeline_layout,
-                format,
-                wgpu::PrimitiveTopology::LineList,
-            );
         }
     }
 
-    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub(crate) fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &VertexColorPipelines,
+        display: TriangleDisplay,
+    ) {
         let Some(buffer) = &self.vertex_buffer else {
             return;
         };
         pass.set_vertex_buffer(0, buffer.slice(..));
-        let transform = self.transform_binding.as_ref().expect("prepared transform");
-        pass.set_bind_group(0, &transform.bind_group, &[]);
-        if self.display != TriangleDisplay::Lines {
-            let (_, pipeline) = self.fill_pipeline.as_ref().expect("prepared fill pipeline");
+        if display != TriangleDisplay::Lines {
+            let (_, pipeline) = pipelines.fill.as_ref().expect("prepared fill pipeline");
             pass.set_pipeline(pipeline);
             if let Some(triangles) = &self.triangle_indices {
                 let indices = self.index_buffer.as_ref().expect("uploaded indices");
@@ -247,8 +282,8 @@ impl VertexColorDraw {
                 pass.draw(0..3, 0..1);
             }
         }
-        if self.display != TriangleDisplay::Fill {
-            let (_, pipeline) = self.line_pipeline.as_ref().expect("prepared line pipeline");
+        if display != TriangleDisplay::Fill {
+            let (_, pipeline) = pipelines.lines.as_ref().expect("prepared line pipeline");
             pass.set_pipeline(pipeline);
             for indices in self.edge_buffers.as_ref().expect("prepared edge indices") {
                 pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -258,6 +293,56 @@ impl VertexColorDraw {
                     0..1,
                 );
             }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct VertexColorDraw {
+    pending: Option<Geometry>,
+    geometry: VertexColorGeometry,
+    transform: DrawTransform,
+    pub(crate) display: TriangleDisplay,
+}
+
+impl VertexColorDraw {
+    pub(crate) fn has_geometry(&self) -> bool {
+        self.pending.is_some() || self.geometry.vertex_buffer.is_some()
+    }
+
+    pub(crate) fn set_triangle(&mut self, triangle: Triangle) {
+        self.pending = Some(Geometry::Triangle(triangle));
+    }
+
+    pub(crate) fn set_indexed_mesh(&mut self, mesh: IndexedMesh) {
+        self.pending = Some(Geometry::Indexed(mesh));
+    }
+
+    pub(crate) fn set_transform_2d(&mut self, transform: Transform2d) -> Result<(), ViewError> {
+        self.transform.set(transform)
+    }
+
+    pub(crate) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &mut VertexColorPipelines,
+        format: wgpu::TextureFormat,
+    ) {
+        if let Some(geometry) = self.pending.take() {
+            self.geometry.upload(device, queue, geometry);
+        }
+        if self.geometry.vertex_buffer.is_some() {
+            pipelines.prepare(device, format, self.display);
+            self.geometry.prepare_edges(device, queue, self.display);
+            self.transform.prepare(device, queue, pipelines);
+        }
+    }
+
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &VertexColorPipelines) {
+        if self.geometry.vertex_buffer.is_some() {
+            self.transform.bind(pass);
+            self.geometry.draw(pass, pipelines, self.display);
         }
     }
 }
@@ -349,6 +434,7 @@ fn vertex_color_pipeline(
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+    use crate::{QuadDiagonal, shared_draws::SharedDraws};
 
     fn test_device() -> (wgpu::Device, wgpu::Queue) {
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -376,7 +462,17 @@ mod tests {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         draw: &mut VertexColorDraw,
+        guides: Option<&mut VertexColorDraw>,
+    ) -> Vec<u8> {
+        render_pixels_with_scene(device, queue, draw, guides, None)
+    }
+
+    fn render_pixels_with_scene(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        draw: &mut VertexColorDraw,
         mut guides: Option<&mut VertexColorDraw>,
+        mut shared: Option<&mut SharedDraws>,
     ) -> Vec<u8> {
         let size = wgpu::Extent3d {
             width: 64,
@@ -400,9 +496,13 @@ mod tests {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        draw.prepare(device, queue, format);
+        let mut pipelines = VertexColorPipelines::new(device);
+        draw.prepare(device, queue, &mut pipelines, format);
+        if let Some(shared) = &mut shared {
+            shared.prepare(device, queue, &mut pipelines, format, TriangleDisplay::Fill);
+        }
         if let Some(guides) = &mut guides {
-            guides.prepare(device, queue, format);
+            guides.prepare(device, queue, &mut pipelines, format);
         }
         let mut encoder = device.create_command_encoder(&Default::default());
         {
@@ -418,9 +518,12 @@ mod tests {
                 })],
                 ..Default::default()
             });
-            draw.draw(&mut pass);
+            draw.draw(&mut pass, &pipelines);
+            if let Some(shared) = shared {
+                shared.draw(&mut pass, &pipelines, TriangleDisplay::Fill);
+            }
             if let Some(guides) = guides {
-                guides.draw(&mut pass);
+                guides.draw(&mut pass, &pipelines);
             }
         }
         encoder.copy_texture_to_buffer(
@@ -450,6 +553,103 @@ mod tests {
     fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 4] {
         let start = y * 256 + x * 4;
         pixels[start..start + 4].try_into().unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn renders_four_placements_with_independent_transforms() {
+        let (device, queue) = test_device();
+        let mut shared = SharedDraws::default();
+        let mut legacy = VertexColorDraw::default();
+        let square =
+            IndexedMesh::quad([[1.0, 0.0, 0.0]; 4], QuadDiagonal::TopLeftToBottomRight).unwrap();
+        let rectangle = IndexedMesh::from_parts(
+            square
+                .vertices()
+                .iter()
+                .map(|vertex| TriangleVertex {
+                    position: [vertex.position[0] / 3.0, vertex.position[1]],
+                    color: [0.0, 1.0, 0.0],
+                })
+                .collect::<Vec<_>>(),
+            square.indices(),
+        )
+        .unwrap();
+        let red = shared.register_mesh(square).unwrap();
+        let green = shared.register_mesh(rectangle).unwrap();
+        let scale = Transform2d::from_columns([[0.28, 0.0], [0.0, 0.28], [0.0, 0.0]]);
+        let top_left = shared
+            .add_placement(red, scale.then(Transform2d::from_translation([-0.5, 0.5])))
+            .unwrap();
+        let top_right = shared
+            .add_placement(red, scale.then(Transform2d::from_translation([0.5, 0.5])))
+            .unwrap();
+        let bottom_left = shared
+            .add_placement(
+                green,
+                scale.then(Transform2d::from_translation([-0.5, -0.5])),
+            )
+            .unwrap();
+        let bottom_right = shared
+            .add_placement(
+                green,
+                scale.then(Transform2d::from_translation([0.5, -0.5])),
+            )
+            .unwrap();
+        let first = render_pixels_with_scene(&device, &queue, &mut legacy, None, Some(&mut shared));
+
+        let invalid = Transform2d::from_translation([f32::NAN, 0.0]);
+        assert!(matches!(
+            shared.set_placement_transform_2d(top_left, invalid),
+            Err(ViewError::InvalidTransform2d)
+        ));
+        shared
+            .set_placement_transform_2d(
+                top_right,
+                Transform2d::from_columns([[0.1, 0.0], [0.0, 0.1], [0.5, 0.5]]),
+            )
+            .unwrap();
+        shared
+            .set_placement_transform_2d(
+                bottom_left,
+                scale
+                    .then(Transform2d::from_rotation(std::f32::consts::FRAC_PI_2))
+                    .then(Transform2d::from_translation([-0.5, -0.5])),
+            )
+            .unwrap();
+        shared
+            .set_placement_transform_2d(
+                bottom_right,
+                Transform2d::from_columns([[0.28, 0.0], [0.32, 0.28], [0.5, -0.5]]),
+            )
+            .unwrap();
+        let second =
+            render_pixels_with_scene(&device, &queue, &mut legacy, None, Some(&mut shared));
+
+        let red = [255, 0, 0, 255];
+        let green = [0, 255, 0, 255];
+        let black = [0, 0, 0, 255];
+        for (x, y, color) in [
+            (16, 16, red),
+            (48, 16, red),
+            (16, 48, green),
+            (48, 48, green),
+        ] {
+            assert_eq!(pixel(&first, x, y), color);
+            assert_eq!(pixel(&second, x, y), color);
+        }
+        for y in 0..32 {
+            let row = y * 256..y * 256 + 128;
+            assert_eq!(first[row.clone()], second[row]);
+        }
+        for (x, y, before, after) in [
+            (53, 16, red, black),
+            (21, 48, black, green),
+            (53, 43, black, green),
+        ] {
+            assert_eq!(pixel(&first, x, y), before);
+            assert_eq!(pixel(&second, x, y), after);
+        }
     }
 
     #[test]

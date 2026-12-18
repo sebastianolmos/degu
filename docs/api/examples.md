@@ -1,6 +1,6 @@
 # Consumer sketches
 
-These are uncompiled design probes. Validate the [contracts](contract.md) before freezing signatures. The examples assume imported types and existing host objects where omitted.
+These are consumer usage sketches. Validate the [contracts](contract.md) before freezing signatures. The examples assume imported types and existing host objects where omitted.
 
 ## Triangle · 002
 
@@ -39,32 +39,37 @@ view.start();
 
 ## Shared geometry · 003–007
 
-A second placement can change pose and material while sharing one upload.
+Register geometry once on a mounted view and give each placement its own pose.
 
 ```rust
-let data = MeshData::triangles()
-    .positions_2d(&[[-0.5,-0.5], [0.5,-0.5], [0.5,0.5], [-0.5,0.5]])
-    .indices(&[0u32, 1, 2, 0, 2, 3])
-    .build()?;
+use degu_gfx::{IndexedMesh, Transform2d};
 
-let quad = view.resources_mut().create_mesh(data)?;
-let blue = Material::solid(Color::BLUE);
-let scene = view.scene_mut();
-let left = scene.add(quad, blue)?;
-let right = scene.add(quad, Material::solid(Color::WHITE))?;
-scene.set_position(left, [-0.6, 0.0, 0.0])?;
-scene.set_position(right, [0.6, 0.0, 0.0])?;
+let mesh = view.register_mesh(IndexedMesh::circle(0.2, 0.0, 24, [0.2, 0.6, 1.0])?)?;
+let left = view.add_placement(mesh, Transform2d::from_translation([-0.5, 0.0]))?;
+let right = view.add_placement(mesh, Transform2d::from_translation([0.5, 0.0]))?;
+view.set_placement_transform_2d(
+    right,
+    Transform2d::from_columns([[1.0, 0.0], [0.45, 1.0], [0.5, 0.0]]),
+)?;
+view.draw(|| {})?;
+
+view.remove_placement(left)?;
+view.remove_placement(right)?;
+view.release_mesh(mesh)?;
 ```
 
 ```ts
-const quad = view.resources.createMesh({
-  positions2D: new Float32Array([-0.5,-0.5, 0.5,-0.5, 0.5,0.5, -0.5,0.5]),
-  indices: new Uint32Array([0,1,2, 0,2,3]),
-});
-const left = view.scene.add(quad, Material.solid("blue"));
-const right = view.scene.add(quad, Material.solid("white"));
-view.scene.setPosition(left, [-0.6, 0, 0]);
-view.scene.setPosition(right, [0.6, 0, 0]);
+import { createCircle } from "@degu-gfx/core";
+
+const mesh = view.registerMesh(await createCircle({ radius: 0.2, sides: 24, color: [0.2, 0.6, 1] }));
+const left = view.addPlacement(mesh, [[1, 0], [0, 1], [-0.5, 0]]);
+const right = view.addPlacement(mesh, [[1, 0], [0, 1], [0.5, 0]]);
+view.setPlacementTransform2d(right, [[1, 0], [0.45, 1], [0.5, 0]]);
+view.draw();
+
+view.removePlacement(left);
+view.removePlacement(right);
+view.releaseMesh(mesh);
 ```
 
 ## Named attributes and interactive controls

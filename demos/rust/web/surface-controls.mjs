@@ -18,6 +18,10 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
     order: document.querySelector("#pivot-order"),
     display: document.querySelector("#pivot-display"),
   } : null;
+  const clocks = scene === "four-clocks" ? {
+    pause: [...document.querySelectorAll("[data-clock-pause]")],
+    display: document.querySelector("#clock-display"),
+  } : null;
   const geometry = triangle ? document.querySelector("#geometry") : null;
   const vertices = triangle ? [...document.querySelectorAll("[data-vertex]")] : [];
   const quadControls = quad ? {
@@ -46,29 +50,42 @@ export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
     canvas.setAttribute("tabindex", "0");
     canvas.setAttribute("aria-describedby", "pivot-lesson");
   }
+  if (clocks) {
+    document.title = "DEGU | Four clocks";
+    document.querySelector("h1").textContent = "Four clocks";
+    document.querySelector("#extent-control").hidden = true;
+    document.querySelector("#four-clocks-lesson").hidden = false;
+    document.querySelector("#four-clocks-controls").hidden = false;
+    toggle.hidden = true;
+    canvas.parentElement.classList.add("square-surface", "four-clocks-surface");
+    canvas.setAttribute("aria-label", "Four animated analog clocks in two rows");
+    canvas.setAttribute("aria-describedby", "four-clocks-lesson");
+  }
   try {
     if (!navigator.gpu) {
       throw new Error("Use a WebGPU-capable browser on localhost or HTTPS.");
     }
     const demo = await mountDemo(canvas);
-    run(demo, geometry, vertices, quadControls, pivot);
+    run(demo, { geometry, vertices, quad: quadControls, pivot, clocks });
   } catch (error) {
     status.textContent = `Could not start the demo. ${error?.message ?? error}`;
   }
 }
 
-function run(demo, geometry, vertices, quad, pivot) {
+function run(demo, { geometry, vertices, quad, pivot, clocks }) {
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   const observer = new ResizeObserver(scheduleDraw);
-  const controls = pivot ? [] : [extent];
+  const animatedScene = Boolean(pivot || clocks);
+  const controls = animatedScene ? [] : [extent];
+  const pausedClocks = new Set();
   let frame = null;
   let previousTime = null;
   let paused = false;
   let pageHidden = false;
 
   function scheduleDraw() {
-    if (frame === null && !listeners.signal.aborted && !(pivot && (pageHidden || document.hidden))) {
+    if (frame === null && !listeners.signal.aborted && !(animatedScene && (pageHidden || document.hidden))) {
       frame = requestAnimationFrame(draw);
     }
   }
@@ -78,15 +95,15 @@ function run(demo, geometry, vertices, quad, pivot) {
     const { width, height } = canvas.getBoundingClientRect();
     // Pass physical pixel dimensions to the demo while keeping the canvas layout.
     const scale = window.devicePixelRatio;
-    const pixelWidth = !pivot && extent.value === "width" ? 0 : Math.round(width * scale);
-    const pixelHeight = !pivot && extent.value === "height" ? 0 : Math.round(height * scale);
+    const pixelWidth = !animatedScene && extent.value === "width" ? 0 : Math.round(width * scale);
+    const pixelHeight = !animatedScene && extent.value === "height" ? 0 : Math.round(height * scale);
     const hasArea = pixelWidth > 0 && pixelHeight > 0;
-    const animate = pivot && hasArea && !paused;
+    const animate = hasArea && (pivot ? !paused : clocks && pausedClocks.size < clocks.pause.length);
     try {
       const seconds = animate && previousTime !== null ? (timestamp - previousTime) / 1000 : 0;
       demo.draw(pixelWidth, pixelHeight, seconds);
       previousTime = animate ? timestamp : null;
-      const message = hasArea ? "" : "Rendering paused at zero size.";
+      const message = hasArea || clocks ? "" : "Rendering paused at zero size.";
       if (status.textContent !== message) status.textContent = message;
       if (animate) scheduleDraw();
     } catch (error) {
@@ -122,7 +139,30 @@ function run(demo, geometry, vertices, quad, pivot) {
     }
   }
 
-  if (pivot) {
+  if (animatedScene) {
+    document.addEventListener("visibilitychange", () => {
+      resetClock();
+      scheduleDraw();
+    }, options);
+  }
+  if (clocks) {
+    controls.push(...clocks.pause, clocks.display);
+    clocks.display.value = "fill";
+    clocks.display.addEventListener("change", () => update(() => {
+      demo.setLines(clocks.display.value === "lines");
+    }), options);
+    clocks.pause.forEach((button, index) => {
+      button.textContent = `Freeze clock ${index + 1}`;
+      button.addEventListener("click", () => update(() => {
+        const frozen = !pausedClocks.has(index);
+        demo.setPaused(index, frozen);
+        if (frozen) pausedClocks.add(index);
+        else pausedClocks.delete(index);
+        button.textContent = `${frozen ? "Resume" : "Freeze"} clock ${index + 1}`;
+        if (pausedClocks.size === clocks.pause.length) resetClock();
+      }), options);
+    });
+  } else if (pivot) {
     const directions = new Map([
       ["left", [-1, 0]], ["up", [0, 1]], ["down", [0, -1]], ["right", [1, 0]],
     ]);
@@ -152,10 +192,6 @@ function run(demo, geometry, vertices, quad, pivot) {
     pivot.display.addEventListener("change", () => update(() => {
       demo.setLines(pivot.display.value === "lines");
     }), options);
-    document.addEventListener("visibilitychange", () => {
-      resetClock();
-      scheduleDraw();
-    }, options);
   } else if (quad) {
     controls.push(quad.geometry, quad.diagonal, quad.invalid);
     quad.geometry.value = "primitive";
@@ -189,7 +225,7 @@ function run(demo, geometry, vertices, quad, pivot) {
     controls.push(toggle);
     toggle.addEventListener("click", () => update(() => demo.toggleColor()), options);
   }
-  if (!pivot) extent.addEventListener("change", scheduleDraw, options);
+  if (!animatedScene) extent.addEventListener("change", scheduleDraw, options);
   window.addEventListener("resize", scheduleDraw, options);
   window.addEventListener("pageshow", () => {
     pageHidden = false;
@@ -197,7 +233,7 @@ function run(demo, geometry, vertices, quad, pivot) {
   }, options);
   window.addEventListener("pagehide", (event) => {
     if (!event.persisted) stop();
-    else if (pivot) {
+    else if (animatedScene) {
       pageHidden = true;
       resetClock();
     }

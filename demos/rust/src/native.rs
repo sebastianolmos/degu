@@ -17,8 +17,8 @@ use winit::{
 };
 
 use crate::scenes::{
-    SceneKind, indexed_quad::QuadDemo, pivot::PivotDemo, rgb_triangle::TriangleDemo,
-    surface_clear::ClearDemo,
+    SceneKind, four_clocks::FourClocksDemo, indexed_quad::QuadDemo, pivot::PivotDemo,
+    rgb_triangle::TriangleDemo, surface_clear::ClearDemo,
 };
 
 #[derive(Default)]
@@ -41,7 +41,7 @@ struct NativeDemo {
     scene: Scene,
     window: Arc<Window>,
     extent_override: ExtentOverride,
-    has_area: bool,
+    drawable_size: PhysicalSize<u32>,
     occluded: bool,
     previous_frame: Option<Instant>,
 }
@@ -51,6 +51,7 @@ enum Scene {
     Triangle(TriangleDemo),
     Quad(QuadDemo),
     Pivot(PivotDemo),
+    FourClocks(FourClocksDemo),
 }
 
 impl NativeDemo {
@@ -67,6 +68,7 @@ impl NativeDemo {
                 LogicalSize::new(640, 640),
             ),
             SceneKind::Pivot => ("DEGU 006 - Pivot".into(), LogicalSize::new(640, 640)),
+            SceneKind::FourClocks => ("DEGU 007 - Four clocks".into(), LogicalSize::new(720, 720)),
         };
         let window = Arc::new(
             event_loop.create_window(
@@ -93,13 +95,18 @@ impl NativeDemo {
                 window.set_title(&demo.title());
                 Scene::Pivot(demo)
             }
+            SceneKind::FourClocks => {
+                let demo = FourClocksDemo::new(&mut view)?;
+                window.set_title(&demo.title());
+                Scene::FourClocks(demo)
+            }
         };
         let mut demo = Self {
             view,
             scene,
             window,
             extent_override: ExtentOverride::default(),
-            has_area: false,
+            drawable_size: PhysicalSize::new(0, 0),
             occluded: false,
             previous_frame: None,
         };
@@ -114,15 +121,15 @@ impl NativeDemo {
             ExtentOverride::ZeroHeight => (size.width, 0),
         };
         self.view.resize(width, height);
-        self.has_area = width != 0 && height != 0;
-        if !self.has_area {
+        self.drawable_size = PhysicalSize::new(width, height);
+        if width == 0 || height == 0 {
             self.previous_frame = None;
         }
         self.window.request_redraw();
     }
 
     fn key_pressed(&mut self, key: Key) -> Result<(), ViewError> {
-        let has_size_controls = !matches!(self.scene, Scene::Pivot(_));
+        let has_size_controls = !matches!(self.scene, Scene::Pivot(_) | Scene::FourClocks(_));
         match key.as_ref() {
             Key::Character("1") if has_size_controls => {
                 self.extent_override = ExtentOverride::ZeroWidth
@@ -199,6 +206,20 @@ impl NativeDemo {
                         }
                         self.window.set_title(&demo.title());
                     }
+                    (Scene::FourClocks(demo), key) => {
+                        match key {
+                            Key::Character("1") => demo.toggle_pause(0),
+                            Key::Character("2") => demo.toggle_pause(1),
+                            Key::Character("3") => demo.toggle_pause(2),
+                            Key::Character("4") => demo.toggle_pause(3),
+                            Key::Character("m" | "M") => demo.lines = !demo.lines,
+                            _ => return Ok(()),
+                        }
+                        if !demo.is_animating() {
+                            self.previous_frame = None;
+                        }
+                        self.window.set_title(&demo.title());
+                    }
                     _ => return Ok(()),
                 }
                 self.window.request_redraw();
@@ -210,19 +231,32 @@ impl NativeDemo {
     }
 
     fn draw(&mut self) -> Result<(), ViewError> {
-        let mut animate = false;
-        if let Scene::Pivot(demo) = &mut self.scene {
-            if self.occluded {
-                return Ok(());
+        if self.occluded && matches!(self.scene, Scene::Pivot(_) | Scene::FourClocks(_)) {
+            return Ok(());
+        }
+        let running = match &self.scene {
+            Scene::Pivot(demo) => !demo.paused,
+            Scene::FourClocks(demo) => demo.is_animating(),
+            _ => false,
+        };
+        let PhysicalSize { width, height } = self.drawable_size;
+        let animate = running && width != 0 && height != 0;
+        let seconds = if animate {
+            let now = Instant::now();
+            self.previous_frame
+                .replace(now)
+                .map_or(0.0, |previous| now.duration_since(previous).as_secs_f32())
+        } else {
+            self.previous_frame = None;
+            0.0
+        };
+        match &mut self.scene {
+            Scene::Pivot(demo) => {
+                demo.advance(seconds);
+                demo.apply(&mut self.view)?;
             }
-            animate = !demo.paused && self.has_area;
-            if animate {
-                let now = Instant::now();
-                if let Some(previous) = self.previous_frame.replace(now) {
-                    demo.advance(now.duration_since(previous).as_secs_f32());
-                }
-            }
-            demo.apply(&mut self.view)?;
+            Scene::FourClocks(demo) => demo.apply(&mut self.view, width, height, seconds)?,
+            _ => {}
         }
         self.view.draw(|| self.window.pre_present_notify())?;
         if animate {
@@ -320,6 +354,10 @@ pub fn run_triangle_edges() -> Result<(), Box<dyn Error>> {
 
 pub fn run_pivot() -> Result<(), Box<dyn Error>> {
     run_scene(SceneKind::Pivot)
+}
+
+pub fn run_four_clocks() -> Result<(), Box<dyn Error>> {
+    run_scene(SceneKind::FourClocks)
 }
 
 fn run_scene(scene: SceneKind) -> Result<(), Box<dyn Error>> {

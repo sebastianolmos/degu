@@ -106,6 +106,32 @@ Use `View::set_guide_mesh(Some(mesh))` in Rust or
 
 Explicit resources can outlive individual nodes within one context. Implicit resources follow their scene users. Updating a shared mesh affects every placement. Create a distinct resource for independent deformation. Expose range updates for stable topology and validated replacement for topology changes. On failure preserve previous geometry and consumer parameters. Releasing an in-use mesh fails.
 
+007 exposes flat placements of registered indexed 2D meshes. In Rust, call
+`View::register_mesh(IndexedMesh)` and pass the returned `MeshId` with a
+`Transform2d` to `View::add_placement`. In TypeScript, call
+`registerMesh(IndexedMeshData)` and pass its result and a `Transform2d` to
+`addPlacement`. Each call creates a `PlacementId`. Use
+`set_placement_transform_2d` or `setPlacementTransform2d` to change that
+placement's pose for the next acquired frame, including after a zero-size
+pause. The first draw of a mesh uploads its geometry once. Its placements
+share that geometry and use independent transforms.
+
+Placements draw in insertion order after the main geometry and before the
+guide. The main geometry setters keep their existing scope. The view owns
+both kinds of identifiers. Removing a placement with `remove_placement` or
+`removePlacement` invalidates its identifier and keeps the mesh registered
+for later use. Releasing a mesh with `release_mesh` or `releaseMesh` invalidates
+its identifier after its last placement has been removed. Closing the view
+releases its resources.
+
+Foreign or expired identifiers report `ViewError::InvalidMeshId` or
+`ViewError::InvalidPlacementId` in Rust and `INVALID_MESH_ID` or
+`INVALID_PLACEMENT_ID` in TypeScript. Releasing a mesh that still has
+placements reports `ViewError::MeshInUse` or `MESH_IN_USE`. Identifier
+exhaustion reports `ViewError::SceneIdExhausted` or `SCENE_ID_EXHAUSTED`.
+A rejected operation preserves the accepted geometry, placements and
+transforms. See the [paired usage examples](examples.md#shared-geometry--003007).
+
 ## 7. Materials and WGSL
 
 Separate per-view camera and time, shared material values and per-object tint. Progress from solid, vertex color, unlit texture and lit presets to an editable fragment stage, a custom vertex/fragment pair and specialized passes. Declare required attributes, resources and parameter types. Parameter changes update data. Source changes stage a new candidate. Keep the previous working material on failure. Document a versioned template at 020.
@@ -140,7 +166,8 @@ individual mode. To apply a mode to the whole view, use
 `setTriangleDisplayOverride(mode)`. The override takes priority over both
 individual settings, including when either mesh is replaced. Passing `None`
 or `null` restores the latest individual settings. Both individual modes
-default to Fill, and the override starts disabled.
+default to Fill, and the override starts disabled. The override also applies
+to all shared mesh placements. Clearing it restores those placements to Fill.
 
 For a triangle with indices `a, b, c`, the renderer issues line-list pairs
 `a, b, b, c, c, a` using the same vertices. A standalone triangle uses implicit
