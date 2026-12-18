@@ -1,4 +1,6 @@
-use degu_gfx::{IndexedMesh, QuadDiagonal, Triangle, TriangleVertex, View, ViewError};
+use degu_gfx::{
+    IndexedMesh, QuadDiagonal, Triangle, TriangleDisplay, TriangleVertex, View, ViewError,
+};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
@@ -118,5 +120,16 @@ impl CanvasView {
 
     pub fn draw(&mut self) -> Result<(), JsValue> {
         self.view.draw(|| {}).map_err(js_error)
+    }
+
+    pub fn set_triangle_display(&mut self, display: &str) -> Result<(), JsValue> {
+        let display = match display {
+            "fill" => TriangleDisplay::Fill,
+            "lines" => TriangleDisplay::Lines,
+            "overlay" => TriangleDisplay::Overlay,
+            _ => return Err(JsError::new("Expected fill, lines or overlay").into()),
+        };
+        self.view.set_triangle_display(display);
+        Ok(())
     }
 }

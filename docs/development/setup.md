@@ -23,6 +23,7 @@ cargo build --locked -p degu-demos
 cargo run --locked -p degu-demos
 cargo run --locked -p degu-demos -- rgb-triangle
 cargo run --locked -p degu-demos -- indexed-quad
+cargo run --locked -p degu-demos -- triangle-edges
 ```
 
 `cargo run` also builds the runner when needed. See the [native example controls](../../demos/rust/src/native.rs).
@@ -51,9 +52,9 @@ Generate [both Wasm modules](#build-the-webassembly-modules) before starting Vit
 npm run dev
 ```
 
-Open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript), then choose **Surface clear**, **RGB triangle** or **Indexed quad** in the gallery. Add `&scene=rgb-triangle` or `&scene=indexed-quad` to either URL to open that lesson directly. Press **Ctrl+C** in the terminal to stop the server.
+Open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript), then choose **Surface clear**, **RGB triangle**, **Indexed quad** or **Triangle edges** in the gallery. Add `&scene=rgb-triangle`, `&scene=indexed-quad` or `&scene=triangle-edges` to either URL to open that lesson directly. Press **Ctrl+C** in the terminal to stop the server.
 
-To serve the standalone Rust/Wasm page after generating its module, run `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web` and open [Surface clear](http://127.0.0.1:8000/), [RGB triangle](http://127.0.0.1:8000/?scene=rgb-triangle) or [Indexed quad](http://127.0.0.1:8000/?scene=indexed-quad).
+To serve the standalone Rust/Wasm page after generating its module, run `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web` and open [Surface clear](http://127.0.0.1:8000/), [RGB triangle](http://127.0.0.1:8000/?scene=rgb-triangle), [Indexed quad](http://127.0.0.1:8000/?scene=indexed-quad) or [Triangle edges](http://127.0.0.1:8000/?scene=triangle-edges).
 
 ## Rebuild after Rust changes
 

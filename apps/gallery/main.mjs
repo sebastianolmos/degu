@@ -3,7 +3,7 @@ import { mountSurfaceControls } from "../../demos/rust/web/surface-controls.mjs"
 
 const params = new URLSearchParams(window.location.search);
 const mode = params.get("mode") ?? "rust";
-const scenes = ["surface-clear", "rgb-triangle", "indexed-quad"];
+const scenes = ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"];
 const requestedScene = params.get("scene");
 const scene = scenes.includes(requestedScene) ? requestedScene : "surface-clear";
 const sceneQuery = (key) => key === "surface-clear" ? "" : `&scene=${key}`;
@@ -31,7 +31,7 @@ if (mode === "rust") {
       const { mountRgbTriangle } = await import("@degu-gfx/demo-typescript/rgb-triangle");
       return mountRgbTriangle(canvas);
     }
-    if (scene === "indexed-quad") {
+    if (scene === "indexed-quad" || scene === "triangle-edges") {
       const { mountIndexedQuad } = await import("@degu-gfx/demo-typescript/indexed-quad");
       return mountIndexedQuad(canvas);
     }

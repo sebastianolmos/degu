@@ -6,7 +6,7 @@ use std::sync::{
 #[cfg(not(target_arch = "wasm32"))]
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use crate::{IndexedMesh, Triangle, vertex_color::VertexColorDraw};
+use crate::{IndexedMesh, Triangle, TriangleDisplay, vertex_color::VertexColorDraw};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -222,6 +222,11 @@ impl View {
     /// Replace the geometry used by the next draw with a validated indexed mesh.
     pub fn set_indexed_mesh(&mut self, mesh: IndexedMesh) {
         self.geometry.set_indexed_mesh(mesh);
+    }
+
+    /// Select the triangle display for the next frame. The default is filled.
+    pub fn set_triangle_display(&mut self, display: TriangleDisplay) {
+        self.geometry.display = display;
     }
 
     /// Render and present a frame when ready. The host callback runs just before presentation.

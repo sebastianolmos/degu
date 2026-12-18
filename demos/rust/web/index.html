@@ -8,6 +8,7 @@
   <h1>Surface clear</h1>
   <p>Drag the bottom-right corner to resize the canvas.</p>
   <p id="quad-lesson" hidden>Six indices form two triangles from four shared corners. Change the diagonal to see how the center color changes.</p>
+  <p id="edges-lesson" hidden>Each triangle contributes three line segments. Switch to Lines or Overlay, then change the diagonal to see which corners the indices connect.</p>
   <div class="controls">
     <button id="toggle" disabled>Toggle color</button>
     <span id="triangle-controls" hidden>
@@ -22,6 +23,13 @@
       </label>
     </span>
     <span id="quad-controls" hidden>
+      <label id="display-control" hidden>Display
+        <select id="triangle-display" disabled>
+          <option value="fill">Fill</option>
+          <option value="lines">Lines</option>
+          <option value="overlay">Overlay</option>
+        </select>
+      </label>
       <label>Geometry
         <select id="quad-geometry" disabled>
           <option value="primitive">Primitive</option>

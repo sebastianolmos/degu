@@ -8,4 +8,5 @@ pub(crate) enum SceneKind {
     Clear,
     Triangle,
     Quad,
+    TriangleEdges,
 }

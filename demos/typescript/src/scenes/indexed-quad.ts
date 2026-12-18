@@ -1,6 +1,6 @@
 // Each triple of indices references one triangle. Swapping the diagonal changes
 // the colors interpolated at the center while the same four corners stay in place.
-import { createView, DeguError, type VertexColor, type TriangleVertex } from "@degu-gfx/core";
+import { createView, DeguError, type TriangleDisplay, type VertexColor, type TriangleVertex } from "@degu-gfx/core";
 import data from "../../../shared/indexed-quad.json";
 
 const colors = [0, 1, 2, 3].map((index): VertexColor => {
@@ -37,6 +37,10 @@ export async function mountIndexedQuad(canvas: HTMLCanvasElement) {
 
   return {
     setQuadGeometry,
+    setTriangleDisplay(display: TriangleDisplay) {
+      // The selected diagonal comes from the same indices in every display mode.
+      view.setTriangleDisplay(display);
+    },
     tryInvalidIndex() {
       const indices = [...data.indices[Number(alternate)]];
       indices[5] = vertices.length;

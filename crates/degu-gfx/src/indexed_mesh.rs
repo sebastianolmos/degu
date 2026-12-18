@@ -71,6 +71,10 @@ impl IndexedMesh {
     pub fn indices(&self) -> &[u32] {
         &self.indices
     }
+
+    pub(crate) fn into_indices(self) -> Box<[u32]> {
+        self.indices
+    }
 }
 
 #[cfg(test)]

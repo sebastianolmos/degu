@@ -85,6 +85,20 @@ Expose a bounded egui-backed panel with stable keys, sliders, choices, toggles, 
 
 Allow always-on and input-controlled overlays without requiring UI. Include fill, edges and overlay, configurable world/local axes, white grid with plane and spacing, supplied collision volumes, frusta and intermediate image previews. For depth, expose raw and linearized display. Honor depth and pass order. Disabled aids should avoid extra copies.
 
+004 exposes `View::set_triangle_display(TriangleDisplay)` in Rust and
+`setTriangleDisplay("fill" | "lines" | "overlay")` on the TypeScript view.
+Fill is the default. Lines draws opaque white segments against the clear color.
+Overlay draws the same segments after the filled triangles. The selection takes
+effect on the next acquired frame and persists when geometry changes or drawing
+is suspended. An empty view still clears normally. TypeScript reports
+`INVALID_TRIANGLE_DISPLAY` for unknown modes and preserves the previous selection.
+
+For a triangle with indices `a, b, c`, the renderer issues line-list pairs
+`a, b, b, c, c, a` using the same vertices. A standalone triangle uses implicit
+indices `0, 1, 2`. Each triangle contributes its own edges, including shared
+edges, so the quad's diagonal follows its current triangle indices. The renderer
+builds edge buffers only when needed and uses WebGPU line-list primitives.
+
 ## 12. Evolution
 
 Keep the short path working as options arrive. Prefer defaults and builders over public exhaustive configuration literals. Keep wgpu, generated bindings and GUI internals private. Use array conversions and minimal public types before taking on a public math dependency. Preserve previous consumers, shader contracts and typed error codes under the [compatibility policy](../development/release.md).

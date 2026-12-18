@@ -13,3 +13,8 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
     // The rasterizer interpolates the vertex colors across the triangle.
     return vec4f(input.color, 1.0);
 }
+
+@fragment
+fn fragment_edge() -> @location(0) vec4f {
+    return vec4f(1.0);
+}

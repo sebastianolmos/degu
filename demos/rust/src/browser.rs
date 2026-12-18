@@ -1,4 +1,4 @@
-use degu_gfx::View;
+use degu_gfx::{TriangleDisplay, View};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
@@ -32,6 +32,10 @@ impl BrowserDemo {
         Self::mount_scene(canvas, SceneKind::Quad).await
     }
 
+    pub async fn mount_triangle_edges(canvas: HtmlCanvasElement) -> Result<BrowserDemo, JsValue> {
+        Self::mount_scene(canvas, SceneKind::TriangleEdges).await
+    }
+
     async fn mount_scene(
         canvas: HtmlCanvasElement,
         kind: SceneKind,
@@ -42,7 +46,8 @@ impl BrowserDemo {
         let scene = match kind {
             SceneKind::Clear => ClearDemo::new(&mut view).map(Scene::Clear),
             SceneKind::Triangle => TriangleDemo::new(&mut view).map(Scene::Triangle),
-            SceneKind::Quad => QuadDemo::new(&mut view).map(Scene::Quad),
+            SceneKind::Quad => QuadDemo::new(&mut view, false).map(Scene::Quad),
+            SceneKind::TriangleEdges => QuadDemo::new(&mut view, true).map(Scene::Quad),
         }
         .map_err(|error| JsError::new(&error.to_string()))?;
         Ok(Self { view, scene })
@@ -89,6 +94,23 @@ impl BrowserDemo {
         };
         demo.try_invalid_index(&mut self.view)
             .map_err(|error| JsError::new(&error.to_string()).into())
+    }
+
+    pub fn set_triangle_display(&mut self, display: &str) -> Result<(), JsValue> {
+        let Scene::Quad(demo) = &mut self.scene else {
+            return Err(JsError::new("The triangle edges scene is not active").into());
+        };
+        if demo.display.is_none() {
+            return Err(JsError::new("The triangle edges scene is not active").into());
+        }
+        let display = match display {
+            "fill" => TriangleDisplay::Fill,
+            "lines" => TriangleDisplay::Lines,
+            "overlay" => TriangleDisplay::Overlay,
+            _ => return Err(JsError::new("Expected fill, lines or overlay").into()),
+        };
+        demo.set_display(&mut self.view, display);
+        Ok(())
     }
 
     pub fn draw(&mut self, width: u32, height: u32) -> Result<(), JsValue> {

@@ -6,7 +6,7 @@
 
 use std::{error::Error, sync::Arc};
 
-use degu_gfx::{View, ViewError};
+use degu_gfx::{TriangleDisplay, View, ViewError};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalSize},
@@ -57,6 +57,10 @@ impl NativeDemo {
             ),
             SceneKind::Triangle => (triangle_title(false), LogicalSize::new(640, 640)),
             SceneKind::Quad => ("DEGU 003 - Indexed Quad".into(), LogicalSize::new(640, 640)),
+            SceneKind::TriangleEdges => (
+                "DEGU 004 - Triangle Edges".into(),
+                LogicalSize::new(640, 640),
+            ),
         };
         let window = Arc::new(
             event_loop.create_window(
@@ -73,8 +77,8 @@ impl NativeDemo {
         let scene = match kind {
             SceneKind::Clear => Scene::Clear(ClearDemo::new(&mut view)?),
             SceneKind::Triangle => Scene::Triangle(TriangleDemo::new(&mut view)?),
-            SceneKind::Quad => {
-                let demo = QuadDemo::new(&mut view)?;
+            SceneKind::Quad | SceneKind::TriangleEdges => {
+                let demo = QuadDemo::new(&mut view, matches!(kind, SceneKind::TriangleEdges))?;
                 window.set_title(&demo.title());
                 Scene::Quad(demo)
             }
@@ -128,6 +132,16 @@ impl NativeDemo {
                     }
                     (Scene::Quad(demo), Key::Character("d" | "D")) => {
                         demo.set_geometry(&mut self.view, demo.explicit, !demo.alternate)?;
+                        self.window.set_title(&demo.title());
+                    }
+                    (Scene::Quad(demo), Key::Character("m" | "M")) => {
+                        let display = match demo.display {
+                            Some(TriangleDisplay::Fill) => TriangleDisplay::Lines,
+                            Some(TriangleDisplay::Lines) => TriangleDisplay::Overlay,
+                            Some(TriangleDisplay::Overlay) => TriangleDisplay::Fill,
+                            None => return Ok(()),
+                        };
+                        demo.set_display(&mut self.view, display);
                         self.window.set_title(&demo.title());
                     }
                     (Scene::Quad(demo), Key::Character("i" | "I")) => {
@@ -218,6 +232,10 @@ pub fn run_triangle() -> Result<(), Box<dyn Error>> {
 
 pub fn run_indexed_quad() -> Result<(), Box<dyn Error>> {
     run_scene(SceneKind::Quad)
+}
+
+pub fn run_triangle_edges() -> Result<(), Box<dyn Error>> {
+    run_scene(SceneKind::TriangleEdges)
 }
 
 fn run_scene(scene: SceneKind) -> Result<(), Box<dyn Error>> {

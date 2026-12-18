@@ -22,6 +22,9 @@ test("both web clients report a missing adapter without starting rendering", asy
     "#triangle-controls": { hidden: true },
     "#quad-controls": { hidden: true },
     "#quad-lesson": { hidden: true },
+    "#edges-lesson": { hidden: true },
+    "#display-control": { hidden: true },
+    "#triangle-display": { disabled: true },
     "#quad-geometry": { disabled: true },
     "#diagonal": { disabled: true },
     "#invalid-index": { disabled: true },
@@ -62,7 +65,7 @@ test("both web clients report a missing adapter without starting rendering", asy
     return true;
   });
 
-  for (const scene of ["surface-clear", "rgb-triangle", "indexed-quad"]) {
+  for (const scene of ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"]) {
     for (const mount of [(element) => mountRustDemo(element, scene), mountTypeScript]) {
       elements["#status"].textContent = "";
       await mountSurfaceControls(mount, scene);
@@ -75,14 +78,19 @@ test("both web clients report a missing adapter without starting rendering", asy
         assert.equal(elements["#geometry"].disabled, true);
         assert.ok(vertices.every((vertex) => vertex.disabled));
       }
-      if (scene === "indexed-quad") {
+      if (scene === "indexed-quad" || scene === "triangle-edges") {
         assert.equal(elements["#quad-controls"].hidden, false);
         for (const control of ["#quad-geometry", "#diagonal", "#invalid-index"]) {
           assert.equal(elements[control].disabled, true);
         }
       }
+      if (scene === "triangle-edges") {
+        assert.equal(elements["#edges-lesson"].hidden, false);
+        assert.equal(elements["#display-control"].hidden, false);
+        assert.equal(elements["#triangle-display"].disabled, true);
+      }
       assert.equal(canvas.parentElement.classList.has("square-surface"), scene !== "surface-clear");
     }
   }
-  assert.equal(adapterRequests, 7);
+  assert.equal(adapterRequests, 9);
 });
