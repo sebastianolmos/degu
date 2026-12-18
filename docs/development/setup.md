@@ -26,6 +26,7 @@ cargo run --locked -p degu-demos -- indexed-quad
 cargo run --locked -p degu-demos -- triangle-edges
 cargo run --locked -p degu-demos -- pivot
 cargo run --locked -p degu-demos -- four-clocks
+cargo run --locked -p degu-demos -- planar-primitives
 ```
 
 `cargo run` also builds the runner when needed. See the [native example controls](../../demos/rust/src/native.rs).
@@ -57,6 +58,10 @@ npm run dev
 Open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript), then choose **Surface clear**, **RGB triangle**, **Indexed quad**, **Triangle edges**, **Pivot** or **Four clocks** in the gallery. For direct links, append the scene key such as `&scene=pivot` or use [Four clocks in Rust/Wasm](http://127.0.0.1:5173/?mode=rust&scene=four-clocks) and [Four clocks in TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=four-clocks). Press **Ctrl+C** in the terminal to stop the server.
 
 To serve the standalone Rust/Wasm page after generating its module, run `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web` and open [Surface clear](http://127.0.0.1:8000/), [RGB triangle](http://127.0.0.1:8000/?scene=rgb-triangle), [Indexed quad](http://127.0.0.1:8000/?scene=indexed-quad), [Triangle edges](http://127.0.0.1:8000/?scene=triangle-edges), [Pivot](http://127.0.0.1:8000/?scene=pivot) or [Four clocks](http://127.0.0.1:8000/?scene=four-clocks).
+
+Open Planar primitives directly in the gallery with [Rust/Wasm](http://127.0.0.1:5173/?mode=rust&scene=planar-primitives)
+or [TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=planar-primitives).
+The [standalone Rust/Wasm page](http://127.0.0.1:8000/?scene=planar-primitives) also supports this lesson.
 
 ## Rebuild after Rust changes
 

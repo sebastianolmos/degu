@@ -11,6 +11,7 @@
   <p id="edges-lesson" hidden>Each triangle contributes three line segments. Switch to Lines or Overlay, then change the diagonal to see which corners the indices connect.</p>
   <p id="pivot-lesson" hidden>The ring marks the fixed origin and the cross marks the movable pivot. Focus the canvas to use the arrow keys. Pause and change the order to compare spinning in place and orbiting.</p>
   <p id="four-clocks-lesson" hidden>Each row shares one clock face. Freeze a clock and watch its neighbor keep moving. The controls follow reading order, starting at the top left.</p>
+  <p id="planar-lesson" hidden>Lower the segment count to see the disk fan or the ring's two triangles per sector. Switch to Lines and follow the closing sector back to the first vertices.</p>
   <div class="controls">
     <button id="toggle" disabled>Toggle color</button>
     <span id="triangle-controls" hidden>
@@ -86,6 +87,34 @@
       </select>
     </label>
   </div>
+  <div id="planar-controls" class="controls" hidden>
+    <label>Shape
+      <select id="planar-shape" disabled>
+        <option value="triangle">Triangle</option>
+        <option value="rectangle">Rectangle</option>
+        <option value="circle" selected>Circle</option>
+        <option value="ring">Ring</option>
+      </select>
+    </label>
+    <label for="planar-size">Size <output id="planar-size-value" for="planar-size"></output></label>
+    <input id="planar-size" type="range" disabled>
+    <label for="planar-segments">Segments <output id="planar-segments-value" for="planar-segments"></output></label>
+    <input id="planar-segments" type="range" disabled>
+    <label>Color
+      <select id="planar-color" disabled>
+        <option value="solid">Solid</option>
+        <option value="vertex">Vertex colors</option>
+      </select>
+    </label>
+    <label>Display
+      <select id="planar-display" disabled>
+        <option value="fill">Fill</option>
+        <option value="lines">Lines</option>
+        <option value="overlay">Overlay</option>
+      </select>
+    </label>
+  </div>
+  <output id="planar-winding" aria-live="polite"></output>
   <output id="index-feedback"></output>
   <p id="status" role="status">Starting WebGPU…</p>
 </main>

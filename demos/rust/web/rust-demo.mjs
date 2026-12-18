@@ -5,6 +5,16 @@ export async function mountRustDemo(canvas, scene = "surface-clear") {
   if (scene === "rgb-triangle") mount = BrowserDemo.mount_triangle;
   if (scene === "indexed-quad") mount = BrowserDemo.mount_indexed_quad;
   if (scene === "triangle-edges") mount = BrowserDemo.mount_triangle_edges;
+  if (scene === "planar-primitives") {
+    const planarControls = JSON.parse(BrowserDemo.planar_controls());
+    const demo = await BrowserDemo.mount_planar_primitives(canvas);
+    return {
+      planarControls,
+      setPlanar: (...settings) => demo.set_planar(...settings),
+      draw: (width, height) => demo.draw(width, height),
+      dispose: () => demo.free(),
+    };
+  }
   if (scene === "four-clocks") {
     const demo = await BrowserDemo.mount_four_clocks(canvas);
     return {

@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createCircle, createView, DeguError } from "@degu-gfx/core";
+import { createCircle, createRectangle, createView, DeguError } from "@degu-gfx/core";
 import { build } from "vite";
 import { mountRustDemo } from "../../../demos/rust/web/rust-demo.mjs";
 
-function recordWebGpu() {
+function recordWebGpu(canvasFormat = "rgba8unorm") {
   const uploads = [];
   const edgeUploads = [];
   const draws = [];
@@ -14,6 +14,9 @@ function recordWebGpu() {
   const transforms = [];
   const drawTransforms = [];
   const drawBindings = [];
+  const configurations = [];
+  const attachmentFormats = [];
+  const pipelineFormats = [];
   let topology;
   let boundVertex;
   let boundIndex;
@@ -56,6 +59,10 @@ function recordWebGpu() {
       drawTransforms.push(boundTransform.transform);
       drawBindings.push({ vertex: boundVertex, index: boundIndex, uniform: boundTransform });
     },
+    draw(count) {
+      draws.push([topology, count]);
+      drawTransforms.push(boundTransform.transform);
+    },
     end() {},
   };
   const device = {
@@ -67,12 +74,22 @@ function recordWebGpu() {
     createBindGroup: (descriptor) => descriptor,
     createPipelineLayout: (descriptor) => descriptor,
     createShaderModule: () => ({}),
-    createRenderPipeline: ({ primitive }) => ({ topology: primitive.topology }),
-    createCommandEncoder: () => ({ label: "", beginRenderPass: () => pass, finish: () => ({}) }),
+    createRenderPipeline: ({ primitive, fragment }) => {
+      pipelineFormats.push(fragment.targets[0].format);
+      return { topology: primitive.topology };
+    },
+    createCommandEncoder: () => ({
+      label: "",
+      beginRenderPass({ colorAttachments: [attachment] }) {
+        attachmentFormats.push(attachment.view.format);
+        return pass;
+      },
+      finish: () => ({}),
+    }),
   };
   const context = {
-    configure() {},
-    getCurrentTexture: () => ({ createView: () => ({}) }),
+    configure(config) { configurations.push(config); },
+    getCurrentTexture: () => ({ createView: ({ format }) => ({ format }) }),
   };
   const canvas = { getContext: () => context };
   globalThis.Window = class Window {};
@@ -82,14 +99,15 @@ function recordWebGpu() {
     value: {
       gpu: {
         requestAdapter: async () => ({ requestDevice: async () => device }),
-        getPreferredCanvasFormat: () => "rgba8unorm",
+        getPreferredCanvasFormat: () => canvasFormat,
       },
     },
   });
   globalThis.fetch = async (url) => new Response(await readFile(url), {
     headers: { "Content-Type": "application/wasm" },
   });
-  return { canvas, uploads, edgeUploads, draws, vertexUploads, transforms, drawTransforms, drawBindings };
+  return { canvas, uploads, edgeUploads, draws, vertexUploads, transforms, drawTransforms, drawBindings,
+    configurations, attachmentFormats, pipelineFormats };
 }
 
 test("the public view shares two mesh uploads across four independent placements", async (t) => {
@@ -280,6 +298,96 @@ async function loadTypeScriptScene(key) {
   });
   return import(`data:text/javascript,${encodeURIComponent(output[0].code)}`);
 }
+
+test("both web clients render clear and geometry through an sRGB canvas view", async () => {
+  const { mountPlanarPrimitives } = await loadTypeScriptScene("planar-primitives");
+  for (const base of ["rgba8unorm", "bgra8unorm"]) {
+    const srgb = `${base}-srgb`;
+    for (const [mount, geometry] of [
+      [(canvas) => mountRustDemo(canvas), false],
+      [(canvas) => mountRustDemo(canvas, "planar-primitives"), true],
+      [(canvas) => createView(canvas, [0.25, 0.25, 0.25, 1]), false],
+      [mountPlanarPrimitives, true],
+    ]) {
+      const { canvas, configurations, attachmentFormats, pipelineFormats } = recordWebGpu(base);
+      const demo = await mount(canvas);
+      const draw = (width, height) => {
+        if ("resize" in demo) demo.resize(width, height);
+        demo.draw(width, height);
+      };
+      try {
+        draw(64, 64);
+        draw(0, 64);
+        draw(96, 64);
+        assert.deepEqual(configurations.map(({ format, viewFormats }) => [format, [...viewFormats]]),
+          [[base, [srgb]], [base, [srgb]]]);
+        assert.deepEqual(attachmentFormats, [srgb, srgb]);
+        assert.deepEqual(pipelineFormats, geometry ? [srgb] : []);
+      } finally {
+        demo.dispose();
+      }
+    }
+  }
+});
+
+test("Planar primitives submits matching figures, colors and closed edges in both clients", async () => {
+  const { mountPlanarPrimitives } = await loadTypeScriptScene("planar-primitives");
+  const captures = [];
+  for (const mount of [mountPlanarPrimitives, (canvas) => mountRustDemo(canvas, "planar-primitives")]) {
+    const { canvas, draws, uploads, edgeUploads, vertexUploads, drawTransforms } = recordWebGpu();
+    const demo = await mount(canvas);
+    try {
+      demo.draw(64, 64);
+      assert.deepEqual(draws.at(-1), ["triangle-list", 36]);
+      assert.deepEqual(uploads.at(-1).slice(-3), [0, 12, 1]);
+      const initialVertices = vertexUploads.at(-1);
+      assert.deepEqual(initialVertices.slice(2, 5), [0.08, 0.72, 0.66].map(Math.fround));
+      assert.deepEqual(initialVertices.slice(-3), initialVertices.slice(2, 5));
+      await demo.setPlanar("circle", 12, 75, false, "fill");
+      demo.draw(128, 64);
+      assert.equal(vertexUploads.length, 1);
+      assert.deepEqual([drawTransforms.at(-1)[0], drawTransforms.at(-1)[5]], [0.375, 0.75]);
+
+      demo.draw(0, 64);
+      const previousDraws = draws.length;
+      const reading = await demo.setPlanar("ring", 3, 75, true, "lines");
+      assert.equal(reading, "6/6 triangles counterclockwise · Closing sector: 4 → 0 → 5, 0 → 1 → 5");
+      demo.draw(0, 64);
+      assert.equal(draws.length, previousDraws);
+      demo.draw(128, 64);
+      assert.deepEqual(draws.at(-1), ["line-list", 36]);
+      assert.deepEqual(edgeUploads.at(-1).slice(-12), [4, 0, 0, 5, 5, 4, 0, 1, 1, 5, 5, 0]);
+      const ring = vertexUploads.at(-1);
+      assert.equal(ring.length, 6 * 5);
+      assert.notDeepEqual(ring.slice(2, 5), ring.slice(7, 10));
+      await assert.rejects(async () => demo.setPlanar("ring", 2, 75, true, "lines"), /out of range/);
+      demo.draw(128, 64);
+      assert.deepEqual(draws.at(-1), ["line-list", 36]);
+
+      await demo.setPlanar("triangle", 3, 75, true, "fill");
+      demo.draw(128, 64);
+      assert.deepEqual(draws.at(-1), ["triangle-list", 3]);
+      assert.equal(vertexUploads.at(-1).length, 3 * 5);
+      await demo.setPlanar("rectangle", 3, 75, true, "overlay");
+      demo.draw(128, 64);
+      assert.deepEqual(draws.slice(-2), [["triangle-list", 6], ["line-list", 12]]);
+      assert.deepEqual(uploads.at(-1), [0, 1, 2, 0, 2, 3]);
+      assert.deepEqual(vertexUploads.at(-1).slice(0, 2), [-0.7, 0.4].map(Math.fround));
+      captures.push({ vertexUploads, draws, uploads, edgeUploads, drawTransforms });
+
+      const slow = demo.setPlanar("ring", 64, 125, true, "overlay");
+      const latest = demo.setPlanar("circle", 5, 50, false, "fill");
+      await Promise.all([latest, slow]);
+      demo.draw(64, 64);
+      assert.deepEqual(draws.at(-1), ["triangle-list", 15]);
+      assert.deepEqual(uploads.at(-1).slice(-3), [0, 5, 1]);
+      assert.deepEqual([drawTransforms.at(-1)[0], drawTransforms.at(-1)[5]], [0.5, 0.5]);
+    } finally {
+      demo.dispose();
+    }
+  }
+  assert.deepEqual(captures[0], captures[1]);
+});
 
 test("Pivot spins or orbits while the guides stay upright and the entire view switches to lines", async () => {
   const { mountPivot } = await loadTypeScriptScene("pivot");
@@ -487,6 +595,41 @@ test("the public circle primitive honors side count and rejects invalid descript
   }
   await assert.rejects(createCircle({ ...settings, sides: 0xffffffff }),
     (error) => error instanceof DeguError && error.code === "INVALID_INDEXED_MESH");
+});
+
+test("the public rectangle primitive generates indexed mesh data without a GPU", async () => {
+  const { canvas, draws, uploads, vertexUploads } = recordWebGpu();
+  const { gpu } = navigator;
+  delete navigator.gpu;
+  const colors = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]];
+  const options = { width: 1.5, height: 0.5, colors, diagonal: "top-left-to-bottom-right" };
+  const positions = [[-0.75, 0.25], [-0.75, -0.25], [0.75, -0.25], [0.75, 0.25]];
+  const mesh = await createRectangle(options);
+  assert.deepEqual(mesh.vertices, positions.map((position, index) => ({ position, color: colors[index] })));
+  assert.deepEqual(mesh.indices, [0, 1, 2, 0, 2, 3]);
+  assert.deepEqual(await createRectangle({ ...options, diagonal: "bottom-left-to-top-right" }), {
+    vertices: mesh.vertices,
+    indices: [0, 1, 3, 1, 2, 3],
+  });
+  for (const invalid of [null, { ...options, width: 0 }, { ...options, width: "1.5" },
+    { ...options, height: 1e-45 }, { ...options, width: 1e40 }, { ...options, height: NaN },
+    { ...options, colors: [...colors.slice(0, 3), [2, 0, 0]] }, { ...options, diagonal: "invalid" }]) {
+    await assert.rejects(createRectangle(invalid),
+      (error) => error instanceof DeguError && error.code === "INVALID_INDEXED_MESH");
+  }
+
+  navigator.gpu = gpu;
+  const view = await createView(canvas, [0, 0, 0, 1]);
+  try {
+    view.setIndexedMesh(mesh);
+    view.resize(64, 64);
+    view.draw();
+    assert.deepEqual(uploads, [mesh.indices]);
+    assert.deepEqual(vertexUploads, [positions.flatMap((position, index) => [...position, ...colors[index]])]);
+    assert.deepEqual(draws, [["triangle-list", 6]]);
+  } finally {
+    view.dispose();
+  }
 });
 
 test("the guide mesh can be removed and a rejected mesh leaves both draws intact", async () => {

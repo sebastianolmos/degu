@@ -3,8 +3,13 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 use crate::scenes::{
-    SceneKind, four_clocks::FourClocksDemo, indexed_quad::QuadDemo, pivot::PivotDemo,
-    rgb_triangle::TriangleDemo, surface_clear::ClearDemo,
+    SceneKind,
+    four_clocks::FourClocksDemo,
+    indexed_quad::QuadDemo,
+    pivot::PivotDemo,
+    planar_primitives::{DATA as PLANAR_DATA, PlanarDemo, Settings, Shape},
+    rgb_triangle::TriangleDemo,
+    surface_clear::ClearDemo,
 };
 
 enum Scene {
@@ -13,6 +18,7 @@ enum Scene {
     Quad(QuadDemo),
     Pivot(PivotDemo),
     FourClocks(FourClocksDemo),
+    PlanarPrimitives(PlanarDemo),
 }
 
 #[wasm_bindgen]
@@ -47,6 +53,16 @@ impl BrowserDemo {
         Self::mount_scene(canvas, SceneKind::FourClocks).await
     }
 
+    pub async fn mount_planar_primitives(
+        canvas: HtmlCanvasElement,
+    ) -> Result<BrowserDemo, JsValue> {
+        Self::mount_scene(canvas, SceneKind::PlanarPrimitives).await
+    }
+
+    pub fn planar_controls() -> String {
+        PLANAR_DATA.to_owned()
+    }
+
     async fn mount_scene(
         canvas: HtmlCanvasElement,
         kind: SceneKind,
@@ -61,6 +77,7 @@ impl BrowserDemo {
             SceneKind::TriangleEdges => QuadDemo::new(&mut view, true).map(Scene::Quad),
             SceneKind::Pivot => PivotDemo::new(&mut view).map(Scene::Pivot),
             SceneKind::FourClocks => FourClocksDemo::new(&mut view).map(Scene::FourClocks),
+            SceneKind::PlanarPrimitives => PlanarDemo::new(&mut view).map(Scene::PlanarPrimitives),
         }
         .map_err(|error| JsError::new(&error.to_string()))?;
         Ok(Self { view, scene })
@@ -128,9 +145,60 @@ impl BrowserDemo {
 
     pub fn draw(&mut self, width: u32, height: u32) -> Result<(), JsValue> {
         self.view.resize(width, height);
+        if let Scene::PlanarPrimitives(demo) = &self.scene {
+            demo.fit(&mut self.view, width, height)
+                .map_err(|error| JsError::new(&error.to_string()))?;
+        }
         self.view
             .draw(|| {})
             .map_err(|error| JsError::new(&error.to_string()).into())
+    }
+
+    pub fn set_planar(
+        &mut self,
+        shape: &str,
+        segments: f64,
+        size: f64,
+        vertex_colors: bool,
+        display: &str,
+    ) -> Result<String, JsValue> {
+        let Scene::PlanarPrimitives(demo) = &mut self.scene else {
+            return Err(JsError::new("The Planar primitives scene is not active").into());
+        };
+        let shape = match shape {
+            "triangle" => Shape::Triangle,
+            "rectangle" => Shape::Rectangle,
+            "circle" => Shape::Circle,
+            "ring" => Shape::Ring,
+            _ => return Err(JsError::new("Expected triangle, rectangle, circle or ring").into()),
+        };
+        let display = match display {
+            "fill" => TriangleDisplay::Fill,
+            "lines" => TriangleDisplay::Lines,
+            "overlay" => TriangleDisplay::Overlay,
+            _ => return Err(JsError::new("Expected fill, lines or overlay").into()),
+        };
+        let [min_segments, max_segments] = demo.segment_bounds();
+        let [min_size, max_size] = demo.size_bounds();
+        if segments.fract() != 0.0
+            || !(f64::from(min_segments)..=f64::from(max_segments)).contains(&segments)
+            || size.fract() != 0.0
+            || !(f64::from(min_size)..=f64::from(max_size)).contains(&size)
+        {
+            return Err(JsError::new("Segments or size out of range").into());
+        }
+        demo.update(
+            &mut self.view,
+            Settings {
+                shape,
+                segments: segments as u32,
+                size: size as u32,
+                vertex_colors,
+                display,
+            },
+        )
+        .map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(demo.readout().to_owned())
     }
 
     pub fn move_pivot(&mut self, x: i8, y: i8) -> Result<(), JsValue> {

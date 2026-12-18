@@ -10,6 +10,10 @@ Offer a native runner, asynchronous Rust canvas mounting and asynchronous create
 
 In TypeScript, `createView(canvas, clearColor)` from `@degu-gfx/core` returns an empty view with `setClearColor`, `resize`, `draw` and `dispose`. Both clients suspend acquisition at zero width or height and use the last requested size on the next draw. The facade reports failures as `DeguError` with a `code` and releases the view on `dispose`. [TypeScript entry](../../packages/core/src/index.ts)
 
+Browser views use an sRGB render attachment for SDR presentation. Clear colors
+and vertex colors enter as linear RGB. The attachment encodes RGB on write and
+alpha stays linear.
+
 An unavailable graphics adapter during mounting reports `ViewError::GpuUnavailable` in Rust and `DeguError` with code `GPU_UNAVAILABLE` in TypeScript. The diagnostic includes recovery steps for the platform. See [how to reproduce the diagnostic](../development/testing.md#missing-adapter-diagnostic).
 
 ## 2. Scenes
@@ -73,6 +77,17 @@ Supply at least three sides, finite radii with `0 <= innerRadius < radius`
 and linear RGB in [0, 1]. Invalid descriptors report
 `ViewError::InvalidCircle` or `INVALID_CIRCLE`. The usual indexed mesh size
 limits also apply.
+
+`IndexedMesh::rectangle(width, height, colors, diagonal)` in Rust and
+`await createRectangle({ width, height, colors, diagonal })` in TypeScript
+generate an axis-aligned rectangle centered at XY zero without mounting a view.
+Width and height are full extents in XY units. Each must be finite and have a
+positive half-extent in float32. The quad's color order and diagonal choices
+also apply to the rectangle. Its four vertices form two counterclockwise
+triangles in XY. An invalid extent reports `ViewError::InvalidRectangleSize`
+in Rust. Invalid RGB values report `ViewError::InvalidMeshVertex`. TypeScript
+reports `INVALID_INDEXED_MESH` for an invalid descriptor. The returned mesh
+can be inspected, set as the main geometry or registered for shared use.
 
 ## 5. Vertex data
 

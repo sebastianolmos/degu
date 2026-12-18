@@ -11,9 +11,10 @@ Use DEGU from native Rust on the desktop, Rust compiled to WebAssembly in the br
 
 Browse the [Rust examples](demos/rust/src/scenes/) and [TypeScript examples](demos/typescript/src/scenes/).
 The gallery offers Surface clear, RGB triangle, Indexed quad, Triangle edges,
-Pivot and Four clocks. On desktop, use the arguments `-- rgb-triangle`,
-`-- indexed-quad`, `-- triangle-edges`, `-- pivot` or `-- four-clocks` to open the
-corresponding lesson. See the [demo controls and verification guide](docs/development/testing.md#four-clocks).
+Pivot, Four clocks and Planar primitives. On desktop, use the arguments
+`-- rgb-triangle`, `-- indexed-quad`, `-- triangle-edges`, `-- pivot`,
+`-- four-clocks` or `-- planar-primitives` to open the corresponding lesson.
+See the [demo controls and verification guide](docs/development/testing.md).
 
 **Isolated consumers** is a separate example that builds from a Cargo package
 and an npm tarball. [Prepare and run it outside the workspaces](docs/development/setup.md#run-isolated-consumers).

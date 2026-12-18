@@ -27,6 +27,8 @@ pub enum ViewError {
         "A circle requires at least three sides, finite radii with 0 <= inner radius < radius, and RGB in [0, 1]"
     )]
     InvalidCircle,
+    #[error("A rectangle requires finite width and height with positive float32 half-extents")]
+    InvalidRectangleSize,
     #[error(
         "Invalid triangle vertex {index} {attribute}: positions must be finite and colors must be between 0 and 1"
     )]
@@ -325,6 +327,14 @@ impl View {
         self.triangle_display_override = display;
     }
 
+    fn render_target_format(surface_format: wgpu::TextureFormat) -> wgpu::TextureFormat {
+        if cfg!(target_arch = "wasm32") {
+            surface_format.add_srgb_suffix()
+        } else {
+            surface_format
+        }
+    }
+
     /// Render and present a frame when ready. The host callback runs just before presentation.
     pub fn draw(&mut self, before_present: impl FnOnce()) -> Result<(), ViewError> {
         use wgpu::CurrentSurfaceTexture;
@@ -342,13 +352,19 @@ impl View {
                             .map_err(|error| ViewError::Surface(error.to_string()))?,
                     ),
                 };
-                let config = surface
+                let mut config = surface
                     .get_default_config(&self.adapter, width, height)
                     .ok_or_else(|| {
                         ViewError::Surface(
                             "The graphics adapter cannot configure the surface".into(),
                         )
                     })?;
+                let render_format = Self::render_target_format(config.format);
+                if render_format != config.format {
+                    // WebGPU canvases require the unorm base format. The sRGB view
+                    // encodes linear fragment output and clear colors on write.
+                    config.view_formats.push(render_format);
+                }
                 surface.configure(&self.device, &config);
                 Ok(())
             })?;
@@ -391,6 +407,7 @@ impl View {
             .unwrap_or(self.geometry_display);
         self.guides.display = self.triangle_display_override.unwrap_or(self.guide_display);
         let placement_display = self.triangle_display_override.unwrap_or_default();
+        let format = Self::render_target_format(frame.texture.format());
         if self.geometry.has_geometry()
             || self.guides.has_geometry()
             || self.shared_draws.has_placements()
@@ -398,7 +415,6 @@ impl View {
             let pipelines = self
                 .pipelines
                 .get_or_insert_with(|| VertexColorPipelines::new(&self.device));
-            let format = frame.texture.format();
             self.geometry
                 .prepare(&self.device, &self.queue, pipelines, format);
             self.shared_draws.prepare(
@@ -412,7 +428,10 @@ impl View {
                 .prepare(&self.device, &self.queue, pipelines, format);
         }
         let color = self.clear_color;
-        let view = frame.texture.create_view(&Default::default());
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(format),
+            ..Default::default()
+        });
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());

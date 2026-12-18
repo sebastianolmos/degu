@@ -12,7 +12,8 @@ fn js_error(error: ViewError) -> JsValue {
         ViewError::InvalidTransform2d => "INVALID_TRANSFORM_2D",
         ViewError::InvalidCircle => "INVALID_CIRCLE",
         ViewError::InvalidTriangleVertex { .. } => "INVALID_TRIANGLE",
-        ViewError::InvalidMeshVertex { .. }
+        ViewError::InvalidRectangleSize
+        | ViewError::InvalidMeshVertex { .. }
         | ViewError::InvalidIndexCount { .. }
         | ViewError::IndexOutOfBounds { .. }
         | ViewError::IndexedMeshTooLarge => "INVALID_INDEXED_MESH",
@@ -40,6 +41,27 @@ pub fn circle_mesh(
 ) -> Result<js_sys::Array, JsValue> {
     let mesh =
         IndexedMesh::circle(radius, inner_radius, sides, [red, green, blue]).map_err(js_error)?;
+    Ok(mesh_positions_and_indices(&mesh))
+}
+
+#[wasm_bindgen]
+pub fn rectangle_mesh(
+    width: f32,
+    height: f32,
+    colors: &[f32],
+    alternate_diagonal: bool,
+) -> Result<js_sys::Array, JsValue> {
+    let mesh = IndexedMesh::rectangle(
+        width,
+        height,
+        quad_colors(colors)?,
+        quad_diagonal(alternate_diagonal),
+    )
+    .map_err(js_error)?;
+    Ok(mesh_positions_and_indices(&mesh))
+}
+
+fn mesh_positions_and_indices(mesh: &IndexedMesh) -> js_sys::Array {
     let positions: Vec<_> = mesh
         .vertices()
         .iter()
@@ -48,7 +70,24 @@ pub fn circle_mesh(
     let data = js_sys::Array::new();
     data.push(&js_sys::Float32Array::from(positions.as_slice()));
     data.push(&js_sys::Uint32Array::from(mesh.indices()));
-    Ok(data)
+    data
+}
+
+fn quad_colors(colors: &[f32]) -> Result<[[f32; 3]; 4], JsValue> {
+    let (colors, remainder) = colors.as_chunks::<3>();
+    colors
+        .try_into()
+        .ok()
+        .filter(|_| remainder.is_empty())
+        .ok_or_else(|| JsError::new("Expected four RGB colors").into())
+}
+
+fn quad_diagonal(alternate: bool) -> QuadDiagonal {
+    if alternate {
+        QuadDiagonal::BottomLeftToTopRight
+    } else {
+        QuadDiagonal::TopLeftToBottomRight
+    }
 }
 
 fn indexed_mesh(
@@ -139,18 +178,8 @@ impl CanvasView {
     }
 
     pub fn set_quad(&mut self, colors: &[f32], alternate_diagonal: bool) -> Result<(), JsValue> {
-        let (colors, remainder) = colors.as_chunks::<3>();
-        let colors = colors
-            .try_into()
-            .ok()
-            .filter(|_| remainder.is_empty())
-            .ok_or_else(|| JsError::new("Expected four RGB colors"))?;
-        let diagonal = if alternate_diagonal {
-            QuadDiagonal::BottomLeftToTopRight
-        } else {
-            QuadDiagonal::TopLeftToBottomRight
-        };
-        let mesh = IndexedMesh::quad(colors, diagonal).map_err(js_error)?;
+        let mesh = IndexedMesh::quad(quad_colors(colors)?, quad_diagonal(alternate_diagonal))
+            .map_err(js_error)?;
         self.view.set_indexed_mesh(mesh);
         Ok(())
     }

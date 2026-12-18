@@ -37,3 +37,6 @@ canvas { display: block; width: 100%; height: 100%; }
 
 #four-clocks-controls { margin-top: 1rem; }
 #four-clocks-controls[hidden] { display: none; }
+
+#planar-controls { margin-top: 1rem; }
+#planar-controls[hidden] { display: none; }

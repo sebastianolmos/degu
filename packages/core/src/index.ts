@@ -20,6 +20,13 @@ export type Triangle =
   | { readonly vertices: readonly [TriangleVertex, TriangleVertex, TriangleVertex] };
 
 export type QuadDiagonal = "top-left-to-bottom-right" | "bottom-left-to-top-right";
+export interface RectangleOptions {
+  readonly width: number;
+  readonly height: number;
+  /** Linear RGB in top-left, bottom-left, bottom-right, top-right order. */
+  readonly colors: readonly [VertexColor, VertexColor, VertexColor, VertexColor];
+  readonly diagonal: QuadDiagonal;
+}
 export type TriangleDisplay = "fill" | "lines" | "overlay";
 /** Columns of an affine 2D transform: transformed X axis, Y axis and origin. */
 export type Transform2d = readonly [
@@ -266,6 +273,37 @@ export async function createCircle(options: CircleOptions): Promise<IndexedMeshD
     return { vertices, indices: Array.from(indices) };
   } catch (cause) {
     throw normalizeError(cause, "INVALID_CIRCLE");
+  }
+}
+
+/** Generate a centered, axis-aligned indexed mesh with counterclockwise triangles.
+ * Width and height are full extents in XY units. A GPU view is unnecessary.
+ * @throws {DeguError} `INVALID_INDEXED_MESH` for invalid descriptors.
+ */
+export async function createRectangle(options: RectangleOptions): Promise<IndexedMeshData> {
+  if (!options || typeof options !== "object") {
+    throw new DeguError("INVALID_INDEXED_MESH", "Provide a rectangle descriptor.");
+  }
+  const { width, height, colors, diagonal } = options;
+  if (typeof width !== "number" || typeof height !== "number" ||
+      !Number.isFinite(Math.fround(width)) || !Number.isFinite(Math.fround(height)) ||
+      width <= 0 || height <= 0 ||
+      !Array.isArray(colors) || colors.length !== 4 || ![...colors].every(isColor) ||
+      (diagonal !== "top-left-to-bottom-right" && diagonal !== "bottom-left-to-top-right")) {
+    throw new DeguError("INVALID_INDEXED_MESH",
+      "Provide positive finite float32 dimensions, four RGB colors in [0, 1], and a quad diagonal.");
+  }
+  const cornerColors = colors.map((color): VertexColor => [...color]);
+  const { rectangle_mesh } = await loadBridge();
+  try {
+    const [positions, indices] = rectangle_mesh(width, height, Float32Array.from(cornerColors.flat()),
+      diagonal === "bottom-left-to-top-right") as [Float32Array, Uint32Array];
+    const vertices = cornerColors.map((color, index): TriangleVertex => ({
+      position: [positions[2 * index], positions[2 * index + 1]], color,
+    }));
+    return { vertices, indices: Array.from(indices) };
+  } catch (cause) {
+    throw normalizeError(cause, "INVALID_INDEXED_MESH");
   }
 }
 
