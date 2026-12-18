@@ -144,6 +144,36 @@ Triangle edges reuses the [Rust quad scene](../../demos/rust/src/scenes/indexed_
 the [TypeScript quad scene](../../demos/typescript/src/scenes/indexed-quad.ts)
 and the [vertex-color shader](../../crates/degu-gfx/src/shaders/vertex-color.wgsl).
 
+## Isolated consumers
+
+Run [the preparation command](setup.md#run-isolated-consumers) from the
+repository root. In the staged `web` project, `npm test` repeats the production
+smoke test after `npm run build`. It serves the output on an ephemeral loopback
+port, runs both built entry points in Node with simulated WebGPU, and checks
+that each requests its own Wasm binary at `/degu/test/` with the
+`application/wasm` response type. It asserts the XY/RGB uploads, both sequences
+of six indices, clear and draw ordering, and disposal through the page
+controls. A separate test imports the installed ESM package and checks its
+missing-WebGPU error.
+
+With an available native graphics adapter, run the existing quad readback
+directly in the packaged crate from the staging directory.
+
+```sh
+cargo test --locked --manifest-path degu-gfx-0.1.0/Cargo.toml renders_both_quad_diagonals_and_preserves_the_frame_on_invalid_input -- --ignored
+```
+
+For the desktop app and each web client:
+
+1. Check the dark background and the red, green, blue and white corners going
+   counterclockwise from the top-left. The center starts purple.
+2. Press **D** on desktop or **Switch diagonal** in the browser. The center
+   turns light green. Switch again to restore purple and check that the
+   outline and corners stay in place.
+3. Resize the desktop window and close it. In each browser mode, verify that
+   the Wasm request is under `/degu/test/` in the network panel. Select
+   **Dispose view** and check that both buttons disable. Reload to mount again.
+
 ## 4. Test levels
 
 ```mermaid

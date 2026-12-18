@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { cp, mkdtemp, rm } from "node:fs/promises";
+import { resolve } from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+import { createView, DeguError } from "@degu-gfx/core";
+import { preview } from "vite";
+
+const base = "/degu/test/";
+
+function recordWebGpu(canvas, events) {
+  const pass = {
+    setPipeline(pipeline) {
+      assert.equal(pipeline.topology, "triangle-list");
+    },
+    setVertexBuffer(_slot, buffer) {
+      assert.equal(buffer.label, "Vertex colors and positions");
+    },
+    setIndexBuffer(buffer, format) {
+      assert.equal(buffer.label, "Triangle indices");
+      assert.equal(format, "uint32");
+    },
+    drawIndexed(count) {
+      events.push(["drawIndexed", count]);
+    },
+    end() {
+      events.push(["end"]);
+    },
+  };
+  const device = {
+    queue: {
+      writeBuffer({ label }, _offset, bytes) {
+        const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        if (label === "Vertex colors and positions") {
+          events.push(["vertices", Array.from({ length: bytes.byteLength / 4 },
+            (_, i) => payload.getFloat32(i * 4, true))]);
+        } else if (label === "Triangle indices") {
+          events.push(["indices", Array.from({ length: bytes.byteLength / 4 },
+            (_, i) => payload.getUint32(i * 4, true))]);
+        }
+      },
+      submit() {
+        events.push(["submit"]);
+      },
+    },
+    limits: { maxTextureDimension2D: 8192, maxBufferSize: 268435456 },
+    lost: new Promise(() => {}),
+    createBuffer: ({ label, size }) => ({ label, size }),
+    createShaderModule: () => ({}),
+    createRenderPipeline: ({ primitive }) => ({ topology: primitive.topology }),
+    createCommandEncoder: () => ({
+      label: "",
+      beginRenderPass({ colorAttachments: [attachment] }) {
+        assert.equal(attachment.loadOp, "clear");
+        const { r, g, b, a } = attachment.clearValue;
+        for (const channel of [r, g, b]) assert.ok(Math.abs(channel - 0.02) < 0.000001);
+        assert.equal(a, 1);
+        events.push(["clear"]);
+        return pass;
+      },
+      finish: () => ({}),
+    }),
+  };
+  canvas.getContext = () => ({
+    configure() {},
+    getCurrentTexture: () => ({ createView: () => ({}) }),
+  });
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      gpu: {
+        requestAdapter: async () => ({ requestDevice: async () => device }),
+        getPreferredCanvasFormat: () => "rgba8unorm",
+      },
+    },
+  });
+}
+
+test("the installed ESM entry reports a missing WebGPU API", async () => {
+  await assert.rejects(createView({}, [0, 0, 0, 1]),
+    (error) => error instanceof DeguError && error.code === "GPU_UNAVAILABLE");
+});
+
+test("production clients load their Wasm under the deployment prefix and draw in order", async (t) => {
+  const { httpServer } = await preview({ base, preview: { host: "127.0.0.1", port: 0 } });
+  if (!httpServer.listening) await once(httpServer, "listening");
+  t.after(() => new Promise((resolveClose) => httpServer.close(resolveClose)));
+  const origin = `http://127.0.0.1:${httpServer.address().port}`;
+  const html = await fetch(origin + base).then((response) => {
+    assert.equal(response.status, 200);
+    return response.text();
+  });
+  const [, entry] = html.match(/<script[^>]+src="([^"]+\.js)"/);
+  assert.ok(entry.startsWith(base));
+  const script = await fetch(origin + entry);
+  assert.equal(script.status, 200);
+  assert.match(script.headers.get("content-type"), /javascript/);
+  await script.arrayBuffer();
+
+  for (const client of ["typescript", "rust"]) {
+    await t.test(client, { timeout: 10_000 }, async (t) => {
+      const events = [];
+      const canvas = { width: 480, height: 480 };
+      const diagonal = { disabled: true };
+      const dispose = { disabled: true };
+      let ready;
+      const firstStatus = new Promise((resolveStatus) => { ready = resolveStatus; });
+      let message;
+      const status = {
+        set textContent(value) {
+          message = value;
+          ready(value);
+        },
+      };
+      const elements = { canvas, "#diagonal": diagonal, "#dispose": dispose, "#status": status };
+      globalThis.document = {
+        querySelector: (selector) => elements[selector] ?? null,
+        querySelectorAll: () => [],
+        createElement: () => ({ relList: { supports: () => true } }),
+      };
+      globalThis.Window = class Window {};
+      const windowEvents = new EventTarget();
+      globalThis.window = globalThis;
+      for (const method of ["addEventListener", "removeEventListener", "dispatchEvent"]) {
+        window[method] = windowEvents[method].bind(windowEvents);
+      }
+      globalThis.location = new URL(`${base}?client=${client}`, origin);
+      recordWebGpu(canvas, events);
+
+      const fetchedWasm = [];
+      const httpFetch = globalThis.fetch;
+      t.mock.method(globalThis, "fetch", async (asset, options) => {
+        // Node evaluates the bundle from disk. Use its unchanged deployed URL for the HTTP request.
+        const url = new URL(asset);
+        const pathname = url.protocol === "file:" ? url.pathname.replace(/^\/[a-z]:/i, "") : url.pathname;
+        assert.ok(pathname.startsWith(base), pathname);
+        assert.ok(pathname.endsWith(".wasm"), pathname);
+        const response = await httpFetch(origin + pathname, options);
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get("content-type"), "application/wasm");
+        fetchedWasm.push(pathname);
+        return response;
+      });
+      // Give each page its own module cache while preserving relative imports and module identity.
+      const modules = await mkdtemp(resolve(".production-test-"));
+      t.after(() => rm(modules, { recursive: true, force: true }));
+      await cp(resolve("dist"), modules, { recursive: true });
+      await import(pathToFileURL(resolve(modules, entry.slice(base.length))).href);
+      await firstStatus;
+      assert.match(message, /Top-left to bottom-right$/);
+      assert.equal(diagonal.disabled, false);
+      diagonal.onclick();
+      assert.match(message, /Bottom-left to top-right$/);
+      dispose.onclick();
+      window.dispatchEvent(new Event("pagehide"));
+      assert.match(message, /View disposed$/);
+      assert.equal(diagonal.disabled, true);
+      assert.equal(dispose.disabled, true);
+      assert.equal(diagonal.onclick, null);
+
+      // Four XY/RGB vertices, two triangles, and one clear before each indexed draw.
+      const vertices = ["vertices", [
+        -0.75, 0.75, 1, 0, 0,
+        -0.75, -0.75, 0, 1, 0,
+        0.75, -0.75, 0, 0, 1,
+        0.75, 0.75, 1, 1, 1,
+      ]];
+      const draw = [["clear"], ["drawIndexed", 6], ["end"], ["submit"]];
+      assert.deepEqual(events, [
+        vertices, ["indices", [0, 1, 2, 0, 2, 3]], ...draw,
+        vertices, ["indices", [0, 1, 3, 1, 2, 3]], ...draw,
+      ]);
+      assert.equal(fetchedWasm.length, 1);
+      assert.match(fetchedWasm[0], client === "rust" ? /isolated_degu_consumer/ : /degu_web/);
+    });
+  }
+});

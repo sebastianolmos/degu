@@ -2,7 +2,11 @@
 name = "degu-gfx"
 version = "0.1.0"
 edition.workspace = true
-license.workspace = true
+license-file = "../../LICENSE"
+description = "Cross-platform Rust and wgpu rendering library"
+repository = "https://github.com/sebastianolmos/degu"
+readme = "../../README.md"
+include = ["/src", "/Cargo.toml"]
 
 [dependencies]
 thiserror = "2"

@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleDetection": "force",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "resolveJsonModule": true,
+    "lib": ["ES2022", "ESNext.Disposable", "DOM"]
+  },
+  "include": ["src/**/*.ts"]
+}

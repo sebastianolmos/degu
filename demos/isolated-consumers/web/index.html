@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>DEGU · Isolated consumers</title>
+  </head>
+  <body>
+    <h1>Isolated consumers</h1>
+    <nav aria-label="Client"><a href="?client=typescript">TypeScript</a> · <a href="?client=rust">Rust/Wasm</a></nav>
+    <p>
+      <button id="diagonal" disabled>Switch diagonal</button>
+      <button id="dispose" disabled>Dispose view</button>
+    </p>
+    <canvas width="480" height="480" style="width: min(480px, 100%); height: auto" aria-label="Indexed color quad"></canvas>
+    <p role="status" id="status">Loading…</p>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -62,7 +62,10 @@ flowchart TD
     Check -->|Yes| Candidate
 ```
 
-**005 rehearsal.** Inspect `cargo package --list -p degu-gfx` and build with `cargo package -p degu-gfx`. Extract the crate outside the workspace. Point a clean Rust project at the extracted package. Check built-in WGSL, README and license files. Build packages/core and run `npm pack` inside it. Install the .tgz outside the workspace. Test ESM, type declarations, production output at /degu/test/, application/wasm delivery and disposal. Verify no private imports, workspace links or consumer Rust toolchain requirements for JS.
+**005 rehearsal.** Run [Isolated consumers](setup.md#run-isolated-consumers) to
+verify the Cargo and npm packages in clean projects. The rehearsal builds the
+two Wasm artifacts as part of packaging. The installed TypeScript project
+uses Node and Vite to build and run with the precompiled artifact.
 
 **First authorized release.** Verify control of names and npm scope, asset rights, license, owners, metadata and current registry onboarding rules. Run `cargo publish --dry-run -p degu-gfx`. Use maintainer authentication for any required bootstrap. Set explicit public access for the scoped npm package. Avoid empty reservations.
 

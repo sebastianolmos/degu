@@ -15,6 +15,9 @@ On desktop, use the arguments `-- rgb-triangle`, `-- indexed-quad` or
 `-- triangle-edges` to open the corresponding lesson.
 See the [demo controls and verification guide](docs/development/testing.md#triangle-edges).
 
+**Isolated consumers** is a separate example that builds from a Cargo package
+and an npm tarball. [Prepare and run it outside the workspaces](docs/development/setup.md#run-isolated-consumers).
+
 ## Documentation
 
 - [Environment setup](docs/development/setup.md), [verification and diagnostics](docs/development/testing.md), and [development workflow](docs/development/workflow.md).

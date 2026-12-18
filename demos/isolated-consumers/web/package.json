@@ -1,0 +1,18 @@
+{
+  "name": "isolated-degu-web-consumer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "vite build --base /degu/test/",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort --base /degu/test/",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@degu-gfx/core": "file:../degu-gfx-core-0.1.0.tgz"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

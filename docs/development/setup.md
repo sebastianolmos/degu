@@ -68,3 +68,27 @@ After generating [both Wasm modules](#build-the-webassembly-modules), check the 
 npm run typecheck
 npm run build
 ```
+
+## Run Isolated consumers
+
+From the repository root, complete [initial setup](#initial-tools). Use Python
+3.12 or later for package extraction. Prepare fresh projects in the system
+temporary directory with this command.
+
+```sh
+python demos/isolated-consumers/prepare.py
+```
+
+The script packages the working tree, prints the extracted Cargo dependency
+path, and builds the native, Rust/Wasm and TypeScript clients. It installs
+`@degu-gfx/core` from the local tarball, runs strict TypeScript checking, builds
+the web app for `/degu/test/`, and runs its production smoke tests. The staging
+path is printed at the beginning and again on success.
+
+For desktop, change to the printed directory and run
+`cargo run --locked --manifest-path rust/Cargo.toml`. For web, run
+`npm --prefix web run preview` there and open
+[TypeScript](http://127.0.0.1:4173/degu/test/?client=typescript) or
+[Rust/Wasm](http://127.0.0.1:4173/degu/test/?client=rust).
+Stop Vite with **Ctrl+C**. See the [005 checklist](testing.md#isolated-consumers)
+for controls and expected colors.

@@ -1,0 +1,49 @@
+use degu_gfx::{IndexedMesh, TriangleVertex, View, ViewError};
+
+#[derive(serde::Deserialize)]
+struct QuadData {
+    positions: [[f32; 2]; 4],
+    colors: [[f32; 3]; 4],
+    indices: [[u32; 6]; 2],
+}
+
+pub fn set_quad(view: &mut View, alternate: bool) -> Result<(), ViewError> {
+    let data: QuadData = serde_json::from_str(include_str!("../indexed-quad.json"))
+        .expect("valid bundled quad JSON");
+    let vertices: [_; 4] = std::array::from_fn(|index| TriangleVertex {
+        position: data.positions[index],
+        color: data.colors[index],
+    });
+    let mesh = IndexedMesh::from_parts(vertices, data.indices[usize::from(alternate)])?;
+    view.set_indexed_mesh(mesh);
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+mod browser {
+    use super::*;
+    use wasm_bindgen::prelude::*;
+
+    fn js_error(error: ViewError) -> JsError {
+        JsError::new(&error.to_string())
+    }
+
+    #[wasm_bindgen]
+    pub struct CanvasQuad(View);
+
+    #[wasm_bindgen]
+    impl CanvasQuad {
+        pub async fn mount(canvas: web_sys::HtmlCanvasElement) -> Result<CanvasQuad, JsError> {
+            let mut view = View::from_canvas(canvas).await.map_err(js_error)?;
+            view.set_clear_color([0.02, 0.02, 0.02, 1.0])
+                .map_err(js_error)?;
+            Ok(Self(view))
+        }
+
+        pub fn draw(&mut self, width: u32, height: u32, alternate: bool) -> Result<(), JsError> {
+            set_quad(&mut self.0, alternate).map_err(js_error)?;
+            self.0.resize(width, height);
+            self.0.draw(|| {}).map_err(js_error)
+        }
+    }
+}
