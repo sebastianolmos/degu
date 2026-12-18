@@ -34,7 +34,7 @@ Place Rust examples in `demos/rust/src/scenes/` and TypeScript examples in `demo
 
 Give an example its own directory when it has distinct, cohesive responsibilities or when splitting the file helps readers follow the graphics concept. Prefer `scenes/example_name/mod.rs` and `scenes/example_name/<supporting_module>.rs` in Rust, and `scenes/example-name/index.ts` and `scenes/example-name/<supporting-module>.ts` in TypeScript. Let clarity guide the split, independent of line count. Internal files can differ across languages while the behavior and lesson stay equivalent.
 
-When the runtime catalog arrives, keep key, step, title, tags and shared criteria in `demos/shared/catalog.json`, verified against the [plan](../planning/README.md). Use explicit Rust function and TS module registries. Derive selection from key, independent of ordering.
+The [runtime catalog](../../demos/shared/catalog.json) stores the key, step, title, tags, available clients and a short description for each gallery lesson. Catalog checks compare lesson metadata with the [plan](../planning/README.md). Keep executable mounts in explicit registries. Derive selection from the key and navigation order from the catalog. The gallery uses an explicit TypeScript registry, and the Rust hosts are covered by the [migration plan](../planning/demo-hosts-and-gallery.md).
 
 ## 7. Asset ownership
 

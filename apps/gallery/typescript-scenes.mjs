@@ -1,0 +1,12 @@
+const loadIndexedQuad = () => import("@degu-gfx/demo-typescript/indexed-quad").then((scene) => scene.mountIndexedQuad);
+
+export const typescriptScenes = {
+  "surface-clear": () => import("@degu-gfx/demo-typescript").then((scene) => scene.mountSurfaceClear),
+  "rgb-triangle": () => import("@degu-gfx/demo-typescript/rgb-triangle").then((scene) => scene.mountRgbTriangle),
+  "indexed-quad": loadIndexedQuad,
+  "triangle-edges": loadIndexedQuad,
+  pivot: () => import("@degu-gfx/demo-typescript/pivot").then((scene) => scene.mountPivot),
+  "four-clocks": () => import("@degu-gfx/demo-typescript/four-clocks").then((scene) => scene.mountFourClocks),
+  "planar-primitives": () => import("@degu-gfx/demo-typescript/planar-primitives").then((scene) => scene.mountPlanarPrimitives),
+  "local-world-axes": () => import("@degu-gfx/demo-typescript/local-world-axes").then((scene) => scene.mountLocalWorldAxes),
+};
