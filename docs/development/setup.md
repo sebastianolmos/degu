@@ -25,6 +25,7 @@ cargo run --locked -p degu-demos -- rgb-triangle
 cargo run --locked -p degu-demos -- indexed-quad
 cargo run --locked -p degu-demos -- triangle-edges
 cargo run --locked -p degu-demos -- pivot
+cargo run --locked -p degu-demos -- four-clocks
 ```
 
 `cargo run` also builds the runner when needed. See the [native example controls](../../demos/rust/src/native.rs).
@@ -53,9 +54,9 @@ Generate [both Wasm modules](#build-the-webassembly-modules) before starting Vit
 npm run dev
 ```
 
-Open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript), then choose **Surface clear**, **RGB triangle**, **Indexed quad**, **Triangle edges** or **Pivot** in the gallery. Add `&scene=rgb-triangle`, `&scene=indexed-quad`, `&scene=triangle-edges` or `&scene=pivot` to either URL to open that lesson directly. Press **Ctrl+C** in the terminal to stop the server.
+Open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript), then choose **Surface clear**, **RGB triangle**, **Indexed quad**, **Triangle edges**, **Pivot** or **Four clocks** in the gallery. For direct links, append the scene key such as `&scene=pivot` or use [Four clocks in Rust/Wasm](http://127.0.0.1:5173/?mode=rust&scene=four-clocks) and [Four clocks in TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=four-clocks). Press **Ctrl+C** in the terminal to stop the server.
 
-To serve the standalone Rust/Wasm page after generating its module, run `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web` and open [Surface clear](http://127.0.0.1:8000/), [RGB triangle](http://127.0.0.1:8000/?scene=rgb-triangle), [Indexed quad](http://127.0.0.1:8000/?scene=indexed-quad), [Triangle edges](http://127.0.0.1:8000/?scene=triangle-edges) or [Pivot](http://127.0.0.1:8000/?scene=pivot).
+To serve the standalone Rust/Wasm page after generating its module, run `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web` and open [Surface clear](http://127.0.0.1:8000/), [RGB triangle](http://127.0.0.1:8000/?scene=rgb-triangle), [Indexed quad](http://127.0.0.1:8000/?scene=indexed-quad), [Triangle edges](http://127.0.0.1:8000/?scene=triangle-edges), [Pivot](http://127.0.0.1:8000/?scene=pivot) or [Four clocks](http://127.0.0.1:8000/?scene=four-clocks).
 
 ## Rebuild after Rust changes
 

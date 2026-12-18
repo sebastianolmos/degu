@@ -264,21 +264,25 @@ test("both web clients submit indexed fills and edges and preserve them after re
   }
 });
 
-test("Pivot spins or orbits while the guides stay upright and the entire view switches to lines", async () => {
+async function loadTypeScriptScene(key) {
   // Compile the real TypeScript entry even on supported Node versions without type stripping.
   const [{ output }] = await build({
     configFile: false,
     logLevel: "silent",
     build: {
       write: false,
-      lib: { entry: fileURLToPath(import.meta.resolve("@degu-gfx/demo-typescript/pivot")), formats: ["es"] },
+      lib: { entry: fileURLToPath(import.meta.resolve(`@degu-gfx/demo-typescript/${key}`)), formats: ["es"] },
       rollupOptions: {
         external: ["@degu-gfx/core"],
         output: { paths: { "@degu-gfx/core": import.meta.resolve("@degu-gfx/core") } },
       },
     },
   });
-  const { mountPivot } = await import(`data:text/javascript,${encodeURIComponent(output[0].code)}`);
+  return import(`data:text/javascript,${encodeURIComponent(output[0].code)}`);
+}
+
+test("Pivot spins or orbits while the guides stay upright and the entire view switches to lines", async () => {
+  const { mountPivot } = await loadTypeScriptScene("pivot");
   const { canvas, uploads, vertexUploads, draws, transforms, drawTransforms } = recordWebGpu();
   function near(actual, expected) {
     assert.ok(Math.abs(actual - expected) < 1e-6, `received ${actual}, expected ${expected}`);
@@ -348,6 +352,77 @@ test("Pivot spins or orbits while the guides stay upright and the entire view sw
     assert.equal(vertexUploads.length, firstVertices + 3);
     client.dispose();
   }
+});
+
+test("Four clocks draws matching clock meshes and independent poses in both web clients", async () => {
+  const { mountFourClocks } = await loadTypeScriptScene("four-clocks");
+  const captures = [];
+  const near = (actual, expected) =>
+    assert.ok(Math.abs(actual - expected) < 1e-6, `received ${actual}, expected ${expected}`);
+
+  for (const mount of [mountFourClocks, (canvas) => mountRustDemo(canvas, "four-clocks")]) {
+    const { canvas, draws, uploads, vertexUploads, transforms, drawTransforms, drawBindings, edgeUploads } = recordWebGpu();
+    const client = await mount(canvas);
+    try {
+      client.draw(720, 720);
+      const initial = drawTransforms.slice();
+      assert.equal(initial.length, 4);
+      assert.deepEqual(draws, Array.from({ length: 4 }, () => ["triangle-list", 450]));
+      assert.equal(vertexUploads.length, 2);
+      assert.equal(uploads.length, 2);
+      assert.deepEqual(uploads[0], uploads[1]);
+      assert.notDeepEqual(vertexUploads[0], vertexUploads[1]);
+      assert.equal(vertexUploads[0].length, 180 * 5);
+      assert.equal(new Set(drawBindings.map(({ uniform }) => uniform)).size, 4);
+      for (const key of ["vertex", "index"]) {
+        assert.equal(drawBindings[0][key], drawBindings[1][key]);
+        assert.equal(drawBindings[2][key], drawBindings[3][key]);
+        assert.notEqual(drawBindings[0][key], drawBindings[2][key]);
+      }
+      const centers = [[-0.48, 0.48], [0.48, 0.48], [-0.48, -0.48], [0.48, -0.48]];
+      for (const [i, [x, y]] of centers.entries()) {
+        near(initial[i][8], x);
+        near(initial[i][9], y);
+      }
+
+      assert.throws(() => client.setPaused(4, true), /clock index from 0 to 3/);
+      client.setPaused(0, true);
+      client.draw(720, 720, 0.05);
+      const advanced = drawTransforms.slice(-4);
+      assert.deepEqual(advanced[0], initial[0]);
+      for (let index = 1; index < 4; index++) assert.notDeepEqual(advanced[index], initial[index]);
+      assert.equal(transforms.length, 7);
+
+      client.setPaused(0, false);
+      client.draw(720, 720);
+      assert.deepEqual(drawTransforms.slice(-4), advanced);
+      client.draw(720, 720, 0.05);
+      const resumed = drawTransforms.slice(-4);
+      near(resumed[0][0], Math.cos(0.32 + 0.85 * 0.05));
+      near(resumed[0][1], Math.sin(0.32 + 0.85 * 0.05));
+      near(resumed[1][4], 0.26 * Math.sin(0.83 + 1.4 * 0.1));
+
+      client.setLines(true);
+      client.draw(720, 720);
+      assert.deepEqual(draws.slice(-4), Array.from({ length: 4 }, () => ["line-list", 900]));
+      assert.equal(edgeUploads.length, 2);
+      assert.deepEqual(drawTransforms.slice(-4), resumed);
+      client.setLines(false);
+      client.draw(1440, 720);
+      assert.deepEqual(draws.slice(-4), Array.from({ length: 4 }, () => ["triangle-list", 450]));
+      for (const [i, transform] of drawTransforms.slice(-4).entries()) {
+        near(transform[8], resumed[i][8] / 2);
+        near(transform[9], resumed[i][9]);
+      }
+      assert.equal(vertexUploads.length, 2);
+      assert.equal(uploads.length, 2);
+      captures.push([...vertexUploads.flat(), ...initial.flat(), ...resumed.flat()]);
+    } finally {
+      client.dispose();
+    }
+  }
+  assert.equal(captures[0].length, captures[1].length);
+  for (const [i, value] of captures[0].entries()) near(value, captures[1][i]);
 });
 
 test("the global display takes priority and clearing it restores individual modes", async () => {

@@ -3,8 +3,8 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 use crate::scenes::{
-    SceneKind, indexed_quad::QuadDemo, pivot::PivotDemo, rgb_triangle::TriangleDemo,
-    surface_clear::ClearDemo,
+    SceneKind, four_clocks::FourClocksDemo, indexed_quad::QuadDemo, pivot::PivotDemo,
+    rgb_triangle::TriangleDemo, surface_clear::ClearDemo,
 };
 
 enum Scene {
@@ -12,6 +12,7 @@ enum Scene {
     Triangle(TriangleDemo),
     Quad(QuadDemo),
     Pivot(PivotDemo),
+    FourClocks(FourClocksDemo),
 }
 
 #[wasm_bindgen]
@@ -42,6 +43,10 @@ impl BrowserDemo {
         Self::mount_scene(canvas, SceneKind::Pivot).await
     }
 
+    pub async fn mount_four_clocks(canvas: HtmlCanvasElement) -> Result<BrowserDemo, JsValue> {
+        Self::mount_scene(canvas, SceneKind::FourClocks).await
+    }
+
     async fn mount_scene(
         canvas: HtmlCanvasElement,
         kind: SceneKind,
@@ -55,6 +60,7 @@ impl BrowserDemo {
             SceneKind::Quad => QuadDemo::new(&mut view, false).map(Scene::Quad),
             SceneKind::TriangleEdges => QuadDemo::new(&mut view, true).map(Scene::Quad),
             SceneKind::Pivot => PivotDemo::new(&mut view).map(Scene::Pivot),
+            SceneKind::FourClocks => FourClocksDemo::new(&mut view).map(Scene::FourClocks),
         }
         .map_err(|error| JsError::new(&error.to_string()))?;
         Ok(Self { view, scene })
@@ -163,10 +169,42 @@ impl BrowserDemo {
         self.draw(width, height)
     }
 
+    pub fn set_clock_paused(&mut self, index: usize, paused: bool) -> Result<(), JsValue> {
+        self.four_clocks()?
+            .set_paused(index, paused)
+            .ok_or_else(|| JsError::new("Expected a clock index from 0 to 3").into())
+    }
+
+    pub fn set_clock_lines(&mut self, lines: bool) -> Result<(), JsValue> {
+        self.four_clocks()?.lines = lines;
+        Ok(())
+    }
+
+    pub fn draw_four_clocks(
+        &mut self,
+        width: u32,
+        height: u32,
+        seconds: f32,
+    ) -> Result<(), JsValue> {
+        let Scene::FourClocks(demo) = &mut self.scene else {
+            return Err(JsError::new("The Four clocks scene is not active").into());
+        };
+        demo.apply(&mut self.view, width, height, seconds)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        self.draw(width, height)
+    }
+
     fn pivot(&mut self) -> Result<&mut PivotDemo, JsValue> {
         match &mut self.scene {
             Scene::Pivot(demo) => Ok(demo),
             _ => Err(JsError::new("The pivot scene is not active").into()),
+        }
+    }
+
+    fn four_clocks(&mut self) -> Result<&mut FourClocksDemo, JsValue> {
+        match &mut self.scene {
+            Scene::FourClocks(demo) => Ok(demo),
+            _ => Err(JsError::new("The Four clocks scene is not active").into()),
         }
     }
 }

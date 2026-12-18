@@ -1,3 +1,4 @@
+pub(crate) mod four_clocks;
 pub(crate) mod indexed_quad;
 pub(crate) mod pivot;
 pub(crate) mod rgb_triangle;
@@ -11,4 +12,5 @@ pub(crate) enum SceneKind {
     Quad,
     TriangleEdges,
     Pivot,
+    FourClocks,
 }

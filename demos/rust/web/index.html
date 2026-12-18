@@ -10,6 +10,7 @@
   <p id="quad-lesson" hidden>Six indices form two triangles from four shared corners. Change the diagonal to see how the center color changes.</p>
   <p id="edges-lesson" hidden>Each triangle contributes three line segments. Switch to Lines or Overlay, then change the diagonal to see which corners the indices connect.</p>
   <p id="pivot-lesson" hidden>The ring marks the fixed origin and the cross marks the movable pivot. Focus the canvas to use the arrow keys. Pause and change the order to compare spinning in place and orbiting.</p>
+  <p id="four-clocks-lesson" hidden>Each row shares one clock face. Freeze a clock and watch its neighbor keep moving. The controls follow reading order, starting at the top left.</p>
   <div class="controls">
     <button id="toggle" disabled>Toggle color</button>
     <span id="triangle-controls" hidden>
@@ -73,6 +74,18 @@
     </label>
   </div>
   <div class="surface"><canvas id="surface" aria-label="WebGPU clear color"></canvas></div>
+  <div id="four-clocks-controls" class="controls" hidden>
+    <button data-clock-pause disabled>Freeze clock 1</button>
+    <button data-clock-pause disabled>Freeze clock 2</button>
+    <button data-clock-pause disabled>Freeze clock 3</button>
+    <button data-clock-pause disabled>Freeze clock 4</button>
+    <label>Display
+      <select id="clock-display" disabled>
+        <option value="fill">Fill</option>
+        <option value="lines">Lines</option>
+      </select>
+    </label>
+  </div>
   <output id="index-feedback"></output>
   <p id="status" role="status">Starting WebGPU…</p>
 </main>

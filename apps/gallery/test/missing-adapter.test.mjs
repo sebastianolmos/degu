@@ -34,10 +34,14 @@ test("both web clients report a missing adapter without starting rendering", asy
     "#pivot-pause": { disabled: true },
     "#pivot-order": { disabled: true },
     "#pivot-display": { disabled: true },
+    "#four-clocks-lesson": { hidden: true },
+    "#four-clocks-controls": { hidden: true },
+    "#clock-display": { disabled: true },
     h1: { textContent: "" },
   };
   const vertices = Array.from({ length: 3 }, () => ({ disabled: true }));
   const directions = Array.from({ length: 4 }, () => ({ disabled: true }));
+  const clocks = Array.from({ length: 4 }, () => ({ disabled: true }));
   canvas.setAttribute = () => {};
 
   // Supply the browser APIs used before adapter selection. Both Wasm modules are real.
@@ -46,6 +50,7 @@ test("both web clients report a missing adapter without starting rendering", asy
     querySelector: (selector) => elements[selector],
     querySelectorAll: (selector) => {
       if (selector === "[data-pivot-move]") return directions;
+      if (selector === "[data-clock-pause]") return clocks;
       assert.equal(selector, "[data-vertex]");
       return vertices;
     },
@@ -73,7 +78,7 @@ test("both web clients report a missing adapter without starting rendering", asy
     return true;
   });
 
-  for (const scene of ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges", "pivot"]) {
+  for (const scene of ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges", "pivot", "four-clocks"]) {
     for (const mount of [(element) => mountRustDemo(element, scene), mountTypeScript]) {
       elements["#status"].textContent = "";
       await mountSurfaceControls(mount, scene);
@@ -105,8 +110,14 @@ test("both web clients report a missing adapter without starting rendering", asy
         assert.equal(elements["#extent-control"].hidden, true);
         assert.ok(directions.every((button) => button.disabled));
       }
+      if (scene === "four-clocks") {
+        assert.equal(elements["#four-clocks-controls"].hidden, false);
+        assert.equal(elements["#extent-control"].hidden, true);
+        assert.equal(elements["#clock-display"].disabled, true);
+        assert.ok(clocks.every((button) => button.disabled));
+      }
       assert.equal(canvas.parentElement.classList.has("square-surface"), scene !== "surface-clear");
     }
   }
-  assert.equal(adapterRequests, 11);
+  assert.equal(adapterRequests, 13);
 });

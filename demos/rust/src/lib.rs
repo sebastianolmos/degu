@@ -7,5 +7,6 @@ mod native;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{
-    run as run_native, run_indexed_quad, run_pivot, run_triangle, run_triangle_edges,
+    run as run_native, run_four_clocks, run_indexed_quad, run_pivot, run_triangle,
+    run_triangle_edges,
 };

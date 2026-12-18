@@ -224,7 +224,41 @@ uses the public facade. Both use the [shared Pivot data](../../demos/shared/pivo
 the [indexed quad](../../demos/shared/indexed-quad.json) and the core
 [vertex-color shader](../../crates/degu-gfx/src/shaders/vertex-color.wgsl).
 
-## Four clocks shared mesh API
+## Four clocks
+
+Open **Four clocks** with the [native or browser launch commands](setup.md).
+Run these checks in native Rust, Rust/Wasm and TypeScript.
+
+1. The native window opens at 720 × 720 logical pixels. The web canvas opens
+   square at up to 720 × 720 CSS pixels. Look for two blue-rimmed clocks above
+   two copper-rimmed clocks. Each face has twelve marks and two hands fixed
+   to the face. Clock 1 rotates, clock 2 changes width and shears, clock 3
+   rotates the other way and pulses, and clock 4 changes height and shears.
+2. Press **1–4** on desktop or use **Freeze clock 1–4** below the canvas.
+   Freeze clock 1 and check that clock 2 keeps moving while clock 1 holds
+   its pose. Repeat with clock 3 and its neighbor. Resume each frozen clock
+   and check that it continues from the held pose. The desktop title lists
+   paused clocks and the web buttons change between Freeze and Resume.
+3. Press **M** or switch **Display** to **Lines**. All four clocks show
+   white triangle edges. Return to **Fill** and check that the pause
+   selections and motion persist. Try the display controls with all four
+   clocks paused.
+4. Resize the window or drag the web canvas resize handle. Check that the
+   composition stays centered and square, including inside a rectangular
+   desktop window. Minimize and restore the desktop window. Switch tabs and
+   navigate away and back in the browser. A restored view keeps its pause
+   selections and resumes without catching up. A fresh mount starts with all
+   four clocks running.
+
+The [Rust scene](../../demos/rust/src/scenes/four_clocks.rs) serves desktop and
+Rust/Wasm. The [TypeScript scene](../../demos/typescript/src/scenes/four-clocks.ts)
+uses the public facade. Both use the [shared clock data](../../demos/shared/four-clocks.json)
+and [vertex-color shader](../../crates/degu-gfx/src/shaders/vertex-color.wgsl).
+Each row shares its geometry, and the host supplies one frame delta to advance
+the unpaused phases. Each phase drives an affine scale, shear and rotation
+around the clock's center.
+
+### Four clocks shared mesh API
 
 From the repository root, run the windowless GPU test on a native graphics
 adapter. It checks four placements of two meshes in one frame, then applies
@@ -248,6 +282,20 @@ all four placements have separate uniform buffers. After a zero-size pause,
 only the three changed transforms are written. It also checks Lines, restoration
 to Fill, draw order with the main geometry and guide, and rejected identifiers
 and resource releases. The workspace tests cover the Rust resource lifetime.
+
+Run the gallery regressions after generating both Wasm modules and checking
+TypeScript.
+
+```sh
+node --test apps/gallery/test/four-clocks-controls.test.mjs apps/gallery/test/indexed-mesh.test.mjs apps/gallery/test/missing-adapter.test.mjs apps/gallery/test/pivot-controls.test.mjs
+```
+
+The two real web scene modules submit matching geometry and transforms to the
+simulated device. The tests check the held pose, continued movement in the
+other three draws, resume, Lines, square fitting, and shared geometry across
+frames. The host test checks all-paused scheduling, visibility and navigation,
+and recovery from a genuine zero-size canvas. Native unit tests check phase
+advancement through pause and resume and verify the rectangular window fit.
 
 ## 4. Test levels
 
