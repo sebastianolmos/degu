@@ -6,7 +6,11 @@ use std::sync::{
 #[cfg(not(target_arch = "wasm32"))]
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use crate::{IndexedMesh, Transform2d, Triangle, TriangleDisplay, vertex_color::VertexColorDraw};
+use crate::{
+    IndexedMesh, MeshId, PlacementId, Transform2d, Triangle, TriangleDisplay,
+    shared_draws::SharedDraws,
+    vertex_color::{VertexColorDraw, VertexColorPipelines},
+};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -47,6 +51,14 @@ pub enum ViewError {
     },
     #[error("Indexed mesh exceeds the supported GPU buffer size")]
     IndexedMeshTooLarge,
+    #[error("This view has no registered mesh with that identifier")]
+    InvalidMeshId,
+    #[error("This view has no placement with that identifier")]
+    InvalidPlacementId,
+    #[error("Remove all placements of this mesh before releasing it")]
+    MeshInUse,
+    #[error("Scene identifiers are exhausted")]
+    SceneIdExhausted,
     #[error("The graphics device was lost")]
     DeviceLost,
 }
@@ -111,6 +123,8 @@ pub struct View {
     clear_color: wgpu::Color,
     geometry: VertexColorDraw,
     guides: VertexColorDraw,
+    shared_draws: SharedDraws,
+    pipelines: Option<VertexColorPipelines>,
     geometry_display: TriangleDisplay,
     guide_display: TriangleDisplay,
     triangle_display_override: Option<TriangleDisplay>,
@@ -203,6 +217,8 @@ impl View {
             clear_color: wgpu::Color::BLACK,
             geometry: VertexColorDraw::default(),
             guides: VertexColorDraw::default(),
+            shared_draws: SharedDraws::default(),
+            pipelines: None,
             geometry_display: TriangleDisplay::Fill,
             guide_display: TriangleDisplay::Fill,
             triangle_display_override: None,
@@ -236,6 +252,43 @@ impl View {
     /// Replace the geometry used by the next draw with a validated indexed mesh.
     pub fn set_indexed_mesh(&mut self, mesh: IndexedMesh) {
         self.geometry.set_indexed_mesh(mesh);
+    }
+
+    /// Register an indexed mesh that can be used by multiple placements in this view.
+    /// The view uploads the mesh when it first draws a placement that uses it.
+    pub fn register_mesh(&mut self, mesh: IndexedMesh) -> Result<MeshId, ViewError> {
+        self.shared_draws.register_mesh(mesh)
+    }
+
+    /// Release a mesh after all its placements have been removed.
+    pub fn release_mesh(&mut self, mesh: MeshId) -> Result<(), ViewError> {
+        self.shared_draws.release_mesh(mesh)
+    }
+
+    /// Add an independently transformed placement of a mesh registered in this view.
+    /// Placements draw in insertion order, after the main geometry and before the guide.
+    pub fn add_placement(
+        &mut self,
+        mesh: MeshId,
+        transform: Transform2d,
+    ) -> Result<PlacementId, ViewError> {
+        self.shared_draws.add_placement(mesh, transform)
+    }
+
+    /// Change this placement's affine transform for the next acquired frame.
+    /// A rejected transform leaves its previous value intact.
+    pub fn set_placement_transform_2d(
+        &mut self,
+        placement: PlacementId,
+        transform: Transform2d,
+    ) -> Result<(), ViewError> {
+        self.shared_draws
+            .set_placement_transform_2d(placement, transform)
+    }
+
+    /// Remove a placement. Its mesh stays registered until explicitly released.
+    pub fn remove_placement(&mut self, placement: PlacementId) -> Result<(), ViewError> {
+        self.shared_draws.remove_placement(placement)
     }
 
     /// Replace the optional guide mesh drawn over the main geometry in clip space.
@@ -337,10 +390,27 @@ impl View {
             .triangle_display_override
             .unwrap_or(self.geometry_display);
         self.guides.display = self.triangle_display_override.unwrap_or(self.guide_display);
-        self.geometry
-            .prepare(&self.device, &self.queue, frame.texture.format());
-        self.guides
-            .prepare(&self.device, &self.queue, frame.texture.format());
+        let placement_display = self.triangle_display_override.unwrap_or_default();
+        if self.geometry.has_geometry()
+            || self.guides.has_geometry()
+            || self.shared_draws.has_placements()
+        {
+            let pipelines = self
+                .pipelines
+                .get_or_insert_with(|| VertexColorPipelines::new(&self.device));
+            let format = frame.texture.format();
+            self.geometry
+                .prepare(&self.device, &self.queue, pipelines, format);
+            self.shared_draws.prepare(
+                &self.device,
+                &self.queue,
+                pipelines,
+                format,
+                placement_display,
+            );
+            self.guides
+                .prepare(&self.device, &self.queue, pipelines, format);
+        }
         let color = self.clear_color;
         let view = frame.texture.create_view(&Default::default());
         let mut encoder = self
@@ -361,8 +431,12 @@ impl View {
             })],
             ..Default::default()
         });
-        self.geometry.draw(&mut pass);
-        self.guides.draw(&mut pass);
+        if let Some(pipelines) = &self.pipelines {
+            self.geometry.draw(&mut pass, pipelines);
+            self.shared_draws
+                .draw(&mut pass, pipelines, placement_display);
+            self.guides.draw(&mut pass, pipelines);
+        }
         drop(pass);
 
         self.queue.submit([encoder.finish()]);

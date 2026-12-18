@@ -1,6 +1,6 @@
 use degu_gfx::{
-    IndexedMesh, QuadDiagonal, Transform2d, Triangle, TriangleDisplay, TriangleVertex, View,
-    ViewError,
+    IndexedMesh, MeshId, PlacementId, QuadDiagonal, Transform2d, Triangle, TriangleDisplay,
+    TriangleVertex, View, ViewError,
 };
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -16,6 +16,10 @@ fn js_error(error: ViewError) -> JsValue {
         | ViewError::InvalidIndexCount { .. }
         | ViewError::IndexOutOfBounds { .. }
         | ViewError::IndexedMeshTooLarge => "INVALID_INDEXED_MESH",
+        ViewError::InvalidMeshId => "INVALID_MESH_ID",
+        ViewError::InvalidPlacementId => "INVALID_PLACEMENT_ID",
+        ViewError::MeshInUse => "MESH_IN_USE",
+        ViewError::SceneIdExhausted => "SCENE_ID_EXHAUSTED",
         ViewError::DeviceLost => "DEVICE_LOST",
         _ => "SURFACE_ERROR",
     };
@@ -67,6 +71,19 @@ fn indexed_mesh(
         .collect();
     IndexedMesh::from_parts(vertices, indices).map_err(js_error)
 }
+
+fn transform_2d(columns: &[f32]) -> Result<Transform2d, JsValue> {
+    let &[a, b, c, d, tx, ty] = columns else {
+        return Err(js_error(ViewError::InvalidTransform2d));
+    };
+    Ok(Transform2d::from_columns([[a, b], [c, d], [tx, ty]]))
+}
+
+#[wasm_bindgen]
+pub struct MeshHandle(MeshId);
+
+#[wasm_bindgen]
+pub struct PlacementHandle(PlacementId);
 
 #[wasm_bindgen]
 pub struct CanvasView {
@@ -160,6 +177,47 @@ impl CanvasView {
         Ok(())
     }
 
+    pub fn register_mesh(
+        &mut self,
+        positions: &[f32],
+        colors: &[f32],
+        indices: &[u32],
+    ) -> Result<MeshHandle, JsValue> {
+        self.view
+            .register_mesh(indexed_mesh(positions, colors, indices)?)
+            .map(MeshHandle)
+            .map_err(js_error)
+    }
+
+    pub fn release_mesh(&mut self, mesh: &MeshHandle) -> Result<(), JsValue> {
+        self.view.release_mesh(mesh.0).map_err(js_error)
+    }
+
+    pub fn add_placement(
+        &mut self,
+        mesh: &MeshHandle,
+        columns: &[f32],
+    ) -> Result<PlacementHandle, JsValue> {
+        self.view
+            .add_placement(mesh.0, transform_2d(columns)?)
+            .map(PlacementHandle)
+            .map_err(js_error)
+    }
+
+    pub fn set_placement_transform_2d(
+        &mut self,
+        placement: &PlacementHandle,
+        columns: &[f32],
+    ) -> Result<(), JsValue> {
+        self.view
+            .set_placement_transform_2d(placement.0, transform_2d(columns)?)
+            .map_err(js_error)
+    }
+
+    pub fn remove_placement(&mut self, placement: &PlacementHandle) -> Result<(), JsValue> {
+        self.view.remove_placement(placement.0).map_err(js_error)
+    }
+
     pub fn clear_guide_mesh(&mut self) {
         self.view.set_guide_mesh(None);
     }
@@ -169,11 +227,8 @@ impl CanvasView {
     }
 
     pub fn set_transform_2d(&mut self, columns: &[f32]) -> Result<(), JsValue> {
-        let &[a, b, c, d, tx, ty] = columns else {
-            return Err(js_error(ViewError::InvalidTransform2d));
-        };
         self.view
-            .set_transform_2d(Transform2d::from_columns([[a, b], [c, d], [tx, ty]]))
+            .set_transform_2d(transform_2d(columns)?)
             .map_err(js_error)
     }
 

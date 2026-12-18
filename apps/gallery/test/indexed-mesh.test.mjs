@@ -13,7 +13,10 @@ function recordWebGpu() {
   const vertexUploads = [];
   const transforms = [];
   const drawTransforms = [];
+  const drawBindings = [];
   let topology;
+  let boundVertex;
+  let boundIndex;
   let boundTransform;
   const queue = {
     writeBuffer(buffer, _offset, bytes) {
@@ -35,7 +38,9 @@ function recordWebGpu() {
     setPipeline(pipeline) {
       topology = pipeline.topology;
     },
-    setVertexBuffer() {},
+    setVertexBuffer(_slot, buffer) {
+      boundVertex = buffer;
+    },
     setBindGroup(slot, group) {
       assert.equal(slot, 0);
       assert.equal(group.entries[0].resource.buffer.label, "2D transform");
@@ -44,10 +49,12 @@ function recordWebGpu() {
     setIndexBuffer(buffer, format) {
       assert.equal(format, "uint32");
       assert.equal(buffer.label, topology === "line-list" ? "Triangle edge indices" : "Triangle indices");
+      boundIndex = buffer;
     },
     drawIndexed(count) {
       draws.push([topology, count]);
       drawTransforms.push(boundTransform.transform);
+      drawBindings.push({ vertex: boundVertex, index: boundIndex, uniform: boundTransform });
     },
     end() {},
   };
@@ -82,8 +89,92 @@ function recordWebGpu() {
   globalThis.fetch = async (url) => new Response(await readFile(url), {
     headers: { "Content-Type": "application/wasm" },
   });
-  return { canvas, uploads, edgeUploads, draws, vertexUploads, transforms, drawTransforms };
+  return { canvas, uploads, edgeUploads, draws, vertexUploads, transforms, drawTransforms, drawBindings };
 }
+
+test("the public view shares two mesh uploads across four independent placements", async (t) => {
+  const { canvas, draws, uploads, edgeUploads, vertexUploads, transforms, drawTransforms, drawBindings } = recordWebGpu();
+  const view = await createView(canvas, [0, 0, 0, 1]);
+  const other = await createView(canvas, [0, 0, 0, 1]);
+  t.after(() => {
+    view.dispose();
+    other.dispose();
+  });
+  const square = await createCircle({ radius: 0.2, sides: 4, color: [1, 0, 0] });
+  const hexagon = await createCircle({ radius: 0.2, sides: 6, color: [0, 1, 0] });
+  const first = view.registerMesh(square);
+  const second = view.registerMesh(hexagon);
+  const pose = (x, y, a = 1, b = 0, c = 0, d = 1) => [[a, b], [c, d], [x, y]];
+  assert.throws(() => view.registerMesh({ ...square, indices: [0, 1, 1.5] }), { code: "INVALID_INDEXED_MESH" });
+  assert.throws(() => other.addPlacement(first, pose(0, 0)), { code: "INVALID_MESH_ID" });
+  const left = view.addPlacement(first, pose(-0.5, 0.5));
+  const right = view.addPlacement(first, pose(0.5, 0.5));
+  const lowerLeft = view.addPlacement(second, pose(-0.5, -0.5));
+  const lowerRight = view.addPlacement(second, pose(0.5, -0.5));
+  assert.throws(() => other.removePlacement(left), { code: "INVALID_PLACEMENT_ID" });
+  assert.throws(() => view.releaseMesh(first), { code: "MESH_IN_USE" });
+  assert.throws(() => view.setPlacementTransform2d(left, pose(0, 0, 1e40)), { code: "INVALID_TRANSFORM_2D" });
+
+  view.resize(64, 64);
+  view.draw();
+  assert.deepEqual(draws, [["triangle-list", 12], ["triangle-list", 12], ["triangle-list", 18], ["triangle-list", 18]]);
+  assert.equal(vertexUploads.length, 2);
+  assert.deepEqual(uploads, [square.indices, hexagon.indices]);
+  const firstFrame = drawBindings.slice();
+  for (const key of ["vertex", "index"]) {
+    assert.equal(firstFrame[0][key], firstFrame[1][key]);
+    assert.equal(firstFrame[2][key], firstFrame[3][key]);
+    assert.notEqual(firstFrame[0][key], firstFrame[2][key]);
+  }
+  assert.equal(new Set(firstFrame.map(({ uniform }) => uniform)).size, 4);
+  assert.deepEqual(drawTransforms.map((columns) => columns.slice(8, 10)),
+    [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]]);
+
+  view.resize(0, 64);
+  view.setPlacementTransform2d(right, pose(0.5, 0.5, 0.5, 0, 0, 0.75));
+  view.setPlacementTransform2d(lowerLeft, pose(-0.5, -0.5, 0, 1, -1, 0));
+  view.setPlacementTransform2d(lowerRight, pose(0.5, -0.5, 1, 0, 0.25, 1));
+  view.draw();
+  assert.equal(draws.length, 4);
+  view.resize(64, 64);
+  view.draw();
+  assert.equal(vertexUploads.length, 2);
+  assert.equal(uploads.length, 2);
+  assert.equal(transforms.length, 7);
+  for (const [i, bindings] of drawBindings.slice(4).entries()) {
+    assert.equal(bindings.vertex, firstFrame[i].vertex);
+    assert.equal(bindings.index, firstFrame[i].index);
+    assert.equal(bindings.uniform, firstFrame[i].uniform);
+  }
+  assert.equal(drawTransforms[0], drawTransforms[4]);
+  assert.deepEqual(drawTransforms.slice(5).map((columns) => [columns[0], columns[1], columns[4], columns[5]]),
+    [[0.5, 0, 0, 0.75], [0, 1, -1, 0], [1, 0, 0.25, 1]]);
+
+  view.setTriangleDisplayOverride("lines");
+  view.draw();
+  assert.deepEqual(draws.slice(-4), [["line-list", 24], ["line-list", 24], ["line-list", 36], ["line-list", 36]]);
+  assert.equal(edgeUploads.length, 2);
+  view.setTriangleDisplayOverride(null);
+  view.setIndexedMesh(square);
+  view.setTransform2d(pose(0.25, 0));
+  view.setGuideMesh(hexagon);
+  view.draw();
+  assert.deepEqual(drawTransforms.slice(-6).map((columns) => columns.slice(8, 10)),
+    [[0.25, 0], [-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5], [0, 0]]);
+  assert.ok(draws.slice(-6).every(([topology]) => topology === "triangle-list"));
+
+  view.removePlacement(left);
+  assert.throws(() => view.setPlacementTransform2d(left, pose(0, 0)), { code: "INVALID_PLACEMENT_ID" });
+  assert.throws(() => view.releaseMesh(first), { code: "MESH_IN_USE" });
+  view.removePlacement(right);
+  const reused = view.addPlacement(first, pose(0, 0));
+  assert.notEqual(reused, left);
+  view.removePlacement(reused);
+  view.releaseMesh(first);
+  assert.throws(() => view.addPlacement(first, pose(0, 0)), { code: "INVALID_MESH_ID" });
+  view.dispose();
+  assert.throws(() => view.removePlacement(lowerLeft), { code: "VIEW_DISPOSED" });
+});
 
 test("both web clients submit indexed fills and edges and preserve them after rejection", async () => {
   const { canvas, uploads, edgeUploads, draws, transforms } = recordWebGpu();

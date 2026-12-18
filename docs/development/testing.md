@@ -224,6 +224,31 @@ uses the public facade. Both use the [shared Pivot data](../../demos/shared/pivo
 the [indexed quad](../../demos/shared/indexed-quad.json) and the core
 [vertex-color shader](../../crates/degu-gfx/src/shaders/vertex-color.wgsl).
 
+## Four clocks shared mesh API
+
+From the repository root, run the windowless GPU test on a native graphics
+adapter. It checks four placements of two meshes in one frame, then applies
+scale, rotation and shear to three placements. The fourth stays pixel-for-pixel
+unchanged, including after a rejected transform update.
+
+```sh
+cargo test --locked -p degu-gfx renders_four_placements_with_independent_transforms -- --ignored
+```
+
+After generating both Wasm modules and running `npm run typecheck`, run the
+browser-side regression on the public TypeScript facade and private Wasm
+bridge using the simulated WebGPU device.
+
+```sh
+node --test --test-name-pattern="shares two mesh uploads" apps/gallery/test/indexed-mesh.test.mjs
+```
+
+The test checks that each pair shares its vertex and index buffers and that
+all four placements have separate uniform buffers. After a zero-size pause,
+only the three changed transforms are written. It also checks Lines, restoration
+to Fill, draw order with the main geometry and guide, and rejected identifiers
+and resource releases. The workspace tests cover the Rust resource lifetime.
+
 ## 4. Test levels
 
 ```mermaid

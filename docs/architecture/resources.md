@@ -24,7 +24,15 @@ An acquired image belongs to one frame. Release it before reconfiguration. Coale
 
 The resource store owns persistent mesh and texture allocations. The renderer owns reusable draw uniforms, staging and temporary targets. The consumer requests explicit simulation buffers with required usages at creation. Keep encoders and passes frame-local. Pass short borrows into creation methods instead of storing references back to View.
 
-At 007 four objects in one submission need four separate uniform regions. Repeated queue writes to one range before submission leave draws reading the same final data. Start with persistent small buffers. Later compare a frame arena. Round record size up to the device's dynamic offset alignment. For a 64-byte matrix and hypothetical alignment of 256, offsets are 0, 256, 512 and 768. Bind one record at each offset and verify capacity. Repeat for two views at 102.
+At 007 four objects in one submission need four separate uniform regions.
+Repeated queue writes to one range before submission leave draws reading the
+same final data. Each placement uses a persistent 48-byte transform buffer
+bound at offset zero. The renderer writes it on the first draw and when its
+transform changes. Placements of the same mesh reuse its vertex, triangle index
+and optional edge index buffers. All vertex-color draws in a view use the same
+pipeline layout. A future frame arena can use the device's dynamic offset
+alignment to give each draw a distinct range. Repeat the isolation check for
+two views at 102.
 
 ## 3. Mesh representation
 
