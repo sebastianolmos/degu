@@ -185,11 +185,9 @@ transforms. See the [paired usage examples](examples.md#shared-geometry--003007)
 
 ## 11. Inspection
 
-**Planned.** Extend inspection with configurable world and local axes, a white
-grid with plane and spacing controls, application-supplied collision volumes,
-frusta and intermediate image previews. Support always-on and input-controlled
-overlays independently of UI. Expose raw and linearized depth. Honor depth and
-pass order, and avoid extra copies for disabled aids.
+**Planned.** Extend inspection with selectable planes, application-supplied
+collision volumes, frusta and intermediate image previews. Expose raw and
+linearized depth and support depth-tested diagnostics.
 
 004 exposes `View::set_triangle_display(TriangleDisplay)` in Rust and
 `setTriangleDisplay("fill" | "lines" | "overlay")` on the TypeScript view.
@@ -200,7 +198,7 @@ is suspended. An empty view still clears normally. TypeScript reports
 `INVALID_TRIANGLE_DISPLAY` for unknown modes and preserves the previous selection.
 
 Use `View::set_guide_display` or `setGuideDisplay` to set the guide mesh's
-individual mode. To apply a mode to the whole view, use
+individual mode. To apply a mode to all triangle draws, use
 `View::set_triangle_display_override(Some(mode))` or
 `setTriangleDisplayOverride(mode)`. The override takes priority over both
 individual settings, including when either mesh is replaced. Passing `None`
@@ -213,6 +211,38 @@ For a triangle with indices `a, b, c`, the renderer issues line-list pairs
 indices `0, 1, 2`. Each triangle contributes its own edges, including shared
 edges, so the quad's diagonal follows its current triangle indices. The renderer
 builds edge buffers only when needed and uses WebGPU line-list primitives.
+
+009 adds `View::set_inspection_2d(Some(Inspection2d))` in Rust and
+`setInspection2d(options)` on the TypeScript view. Each call replaces the
+configuration for the next acquired frame. The default hides both pairs of
+axes and the grid, sets the axis length to one and uses the identity
+world-to-clip transform. Pass `None` or `null` to restore these defaults. The
+configuration persists across geometry replacement and resize, including a
+zero-size pause.
+
+Local and world axes have independent visibility and share a length in their
+respective coordinate systems. Each pair shows positive X in red and positive
+Y in green. Local axes use the main geometry's existing transform, including
+scale and shear, and draw when that geometry exists. World axes and the grid
+use the supplied world-to-clip transform, independent of the main geometry
+and shared mesh placements. For aspect correction, compose the world-to-clip
+transform into the main geometry's transform once, and also supply it
+separately for world inspection.
+
+The optional white grid is centered on the world origin. The half extent
+defines the square's bounds and the spacing defines the integer offsets from
+zero in both directions. Both use world units. The view draws the grid before
+geometry, then the world and local axes after the main geometry and shared
+placements. Existing guide meshes draw last. Triangle display and its override
+apply to triangle geometry and guide meshes as before. Inspection lines use
+their own display settings.
+
+Axis length, grid half extent and spacing must be positive and finite in
+float32. Each grid direction allows up to 256 offsets on each side of zero
+plus the center line. All world-to-clip coefficients must be finite in float32.
+Invalid settings report `ViewError::InvalidInspection2d` or
+`INVALID_INSPECTION_2D` and preserve the previous configuration. See
+[2D inspection usage](examples.md#2d-inspection).
 
 ## 12. Evolution
 

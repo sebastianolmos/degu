@@ -47,3 +47,39 @@ view.removePlacement(left);
 view.removePlacement(right);
 view.releaseMesh(mesh);
 ```
+
+## 2D inspection
+
+On a mounted view with main geometry, apply the same world-to-clip correction
+to the figure's pose and the fixed inspection reference. This example scales
+clip X for a viewport twice as wide as it is tall.
+
+```rust
+use degu_gfx::{Grid2d, Inspection2d, Transform2d};
+
+let world_to_clip = Transform2d::from_columns([[0.5, 0.0], [0.0, 1.0], [0.0, 0.0]]);
+let inspection = Inspection2d::default()
+    .with_axes(true, true, 0.5)
+    .with_grid(Some(Grid2d::new(1.0, 0.25)))
+    .with_world_to_clip(world_to_clip);
+view.set_inspection_2d(Some(inspection))?;
+let pose = Transform2d::from_translation([0.5, -0.25]);
+view.set_transform_2d(pose.then(world_to_clip))?;
+view.draw(|| {})?;
+```
+
+```ts
+view.setInspection2d({
+  localAxes: true,
+  worldAxes: true,
+  axisLength: 0.5,
+  grid: { halfExtent: 1, spacing: 0.25 },
+  worldToClip: [[0.5, 0], [0, 1], [0, 0]],
+});
+view.setTransform2d([[0.5, 0], [0, 1], [0.25, -0.25]]);
+view.draw();
+```
+
+Changing only the figure's transform moves its local axes while the world
+axes and grid stay fixed. See the [inspection contract](contract.md#11-inspection)
+for validation and ordering.
