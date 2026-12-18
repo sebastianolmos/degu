@@ -297,6 +297,25 @@ frames. The host test checks all-paused scheduling, visibility and navigation,
 and recovery from a genuine zero-size canvas. Native unit tests check phase
 advancement through pause and resume and verify the rectangular window fit.
 
+## Planar primitives generator
+
+From the repository root, run the Rust generator tests to check centered
+extents, corner colors, both diagonals, counterclockwise winding, the existing
+quad's geometry, and rejection of invalid extents and colors.
+
+```sh
+cargo test --locked -p degu-gfx rectangle
+```
+
+After [building the Wasm modules](setup.md#build-the-webassembly-modules) and
+running `npm run typecheck`, run the TypeScript facade test. It verifies the same
+mesh data, checks that an extent whose float32 half rounds to zero is rejected,
+and submits the resulting mesh through the public view on simulated WebGPU.
+
+```sh
+node --test --test-name-pattern="public rectangle primitive" apps/gallery/test/indexed-mesh.test.mjs
+```
+
 ## 4. Test levels
 
 ```mermaid

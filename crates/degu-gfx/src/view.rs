@@ -27,6 +27,8 @@ pub enum ViewError {
         "A circle requires at least three sides, finite radii with 0 <= inner radius < radius, and RGB in [0, 1]"
     )]
     InvalidCircle,
+    #[error("A rectangle requires finite width and height with positive float32 half-extents")]
+    InvalidRectangleSize,
     #[error(
         "Invalid triangle vertex {index} {attribute}: positions must be finite and colors must be between 0 and 1"
     )]

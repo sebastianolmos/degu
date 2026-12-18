@@ -74,6 +74,17 @@ and linear RGB in [0, 1]. Invalid descriptors report
 `ViewError::InvalidCircle` or `INVALID_CIRCLE`. The usual indexed mesh size
 limits also apply.
 
+`IndexedMesh::rectangle(width, height, colors, diagonal)` in Rust and
+`await createRectangle({ width, height, colors, diagonal })` in TypeScript
+generate an axis-aligned rectangle centered at XY zero without mounting a view.
+Width and height are full extents in XY units. Each must be finite and have a
+positive half-extent in float32. The quad's color order and diagonal choices
+also apply to the rectangle. Its four vertices form two counterclockwise
+triangles in XY. An invalid extent reports `ViewError::InvalidRectangleSize`
+in Rust. Invalid RGB values report `ViewError::InvalidMeshVertex`. TypeScript
+reports `INVALID_INDEXED_MESH` for an invalid descriptor. The returned mesh
+can be inspected, set as the main geometry or registered for shared use.
+
 ## 5. Vertex data
 
 Start with positions and optional indices, colors, normals and UV. Accept named custom attributes with declared format. Match component counts, finite values, vertex lengths, index range, topology and material inputs. Report attribute, expected and received values. Reserve explicit stride, locations, interleaving and instance layouts for advanced uses.

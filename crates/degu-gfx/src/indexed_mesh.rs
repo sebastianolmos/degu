@@ -17,7 +17,35 @@ pub struct IndexedMesh {
 impl IndexedMesh {
     /// Construct a quad with colors ordered top-left, bottom-left, bottom-right, top-right.
     pub fn quad(colors: [[f32; 3]; 4], diagonal: QuadDiagonal) -> Result<Self, ViewError> {
-        let positions = [[-0.75, 0.75], [-0.75, -0.75], [0.75, -0.75], [0.75, 0.75]];
+        Self::rectangle(1.5, 1.5, colors, diagonal)
+    }
+
+    /// Construct an axis-aligned rectangle centered at XY zero.
+    ///
+    /// Width and height are full extents. Both must be finite and have positive
+    /// half-extents in `f32`, or this returns [`ViewError::InvalidRectangleSize`].
+    /// Colors follow top-left, bottom-left, bottom-right, top-right order.
+    /// Both triangles wind counterclockwise in XY.
+    ///
+    /// ```
+    /// use degu_gfx::{IndexedMesh, QuadDiagonal};
+    ///
+    /// let mesh = IndexedMesh::rectangle(1.2, 0.6, [[0.2, 0.6, 0.8]; 4],
+    ///     QuadDiagonal::TopLeftToBottomRight)?;
+    /// assert_eq!(mesh.vertices()[0].position, [-0.6, 0.3]);
+    /// # Ok::<(), degu_gfx::ViewError>(())
+    /// ```
+    pub fn rectangle(
+        width: f32,
+        height: f32,
+        colors: [[f32; 3]; 4],
+        diagonal: QuadDiagonal,
+    ) -> Result<Self, ViewError> {
+        let (x, y) = (width * 0.5, height * 0.5);
+        if !x.is_finite() || !y.is_finite() || x <= 0.0 || y <= 0.0 {
+            return Err(ViewError::InvalidRectangleSize);
+        }
+        let positions = [[-x, y], [-x, -y], [x, -y], [x, y]];
         let vertices: [_; 4] = std::array::from_fn(|i| TriangleVertex {
             position: positions[i],
             color: colors[i],
@@ -151,6 +179,52 @@ impl IndexedMesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rectangle_has_independent_extents_and_counterclockwise_triangles() {
+        let colors = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0; 3]];
+        for (diagonal, indices) in [
+            (QuadDiagonal::TopLeftToBottomRight, [0, 1, 2, 0, 2, 3]),
+            (QuadDiagonal::BottomLeftToTopRight, [0, 1, 3, 1, 2, 3]),
+        ] {
+            let mesh = IndexedMesh::rectangle(1.5, 0.5, colors, diagonal).unwrap();
+            let expected = [[-0.75, 0.25], [-0.75, -0.25], [0.75, -0.25], [0.75, 0.25]];
+            assert_eq!(mesh.indices(), indices);
+            for ((vertex, position), color) in mesh.vertices().iter().zip(expected).zip(colors) {
+                assert_eq!(*vertex, TriangleVertex { position, color });
+            }
+            for &triangle in mesh.indices().as_chunks::<3>().0 {
+                let [a, b, c] = triangle.map(|index| mesh.vertices()[index as usize].position);
+                assert!((b[0] - a[0]) * (c[1] - a[1]) > (b[1] - a[1]) * (c[0] - a[0]));
+            }
+            assert_eq!(
+                IndexedMesh::rectangle(1.5, 1.5, colors, diagonal).unwrap(),
+                IndexedMesh::quad(colors, diagonal).unwrap(),
+            );
+        }
+    }
+
+    #[test]
+    fn rectangle_rejects_invalid_extents_and_colors() {
+        let diagonal = QuadDiagonal::TopLeftToBottomRight;
+        let mut colors = [[0.5; 3]; 4];
+        for invalid in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::from_bits(1)] {
+            for (width, height) in [(invalid, 1.0), (1.0, invalid)] {
+                assert!(matches!(
+                    IndexedMesh::rectangle(width, height, colors, diagonal),
+                    Err(ViewError::InvalidRectangleSize)
+                ));
+            }
+        }
+        colors[2][0] = 1.5;
+        assert!(matches!(
+            IndexedMesh::rectangle(1.0, 0.5, colors, diagonal),
+            Err(ViewError::InvalidMeshVertex {
+                index: 2,
+                attribute: "color"
+            })
+        ));
+    }
 
     #[test]
     fn circle_tessellation_closes_and_preserves_a_hole_when_requested() {

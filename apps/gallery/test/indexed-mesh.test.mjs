@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createCircle, createView, DeguError } from "@degu-gfx/core";
+import { createCircle, createRectangle, createView, DeguError } from "@degu-gfx/core";
 import { build } from "vite";
 import { mountRustDemo } from "../../../demos/rust/web/rust-demo.mjs";
 
@@ -487,6 +487,41 @@ test("the public circle primitive honors side count and rejects invalid descript
   }
   await assert.rejects(createCircle({ ...settings, sides: 0xffffffff }),
     (error) => error instanceof DeguError && error.code === "INVALID_INDEXED_MESH");
+});
+
+test("the public rectangle primitive generates indexed mesh data without a GPU", async () => {
+  const { canvas, draws, uploads, vertexUploads } = recordWebGpu();
+  const { gpu } = navigator;
+  delete navigator.gpu;
+  const colors = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]];
+  const options = { width: 1.5, height: 0.5, colors, diagonal: "top-left-to-bottom-right" };
+  const positions = [[-0.75, 0.25], [-0.75, -0.25], [0.75, -0.25], [0.75, 0.25]];
+  const mesh = await createRectangle(options);
+  assert.deepEqual(mesh.vertices, positions.map((position, index) => ({ position, color: colors[index] })));
+  assert.deepEqual(mesh.indices, [0, 1, 2, 0, 2, 3]);
+  assert.deepEqual(await createRectangle({ ...options, diagonal: "bottom-left-to-top-right" }), {
+    vertices: mesh.vertices,
+    indices: [0, 1, 3, 1, 2, 3],
+  });
+  for (const invalid of [null, { ...options, width: 0 }, { ...options, width: "1.5" },
+    { ...options, height: 1e-45 }, { ...options, width: 1e40 }, { ...options, height: NaN },
+    { ...options, colors: [...colors.slice(0, 3), [2, 0, 0]] }, { ...options, diagonal: "invalid" }]) {
+    await assert.rejects(createRectangle(invalid),
+      (error) => error instanceof DeguError && error.code === "INVALID_INDEXED_MESH");
+  }
+
+  navigator.gpu = gpu;
+  const view = await createView(canvas, [0, 0, 0, 1]);
+  try {
+    view.setIndexedMesh(mesh);
+    view.resize(64, 64);
+    view.draw();
+    assert.deepEqual(uploads, [mesh.indices]);
+    assert.deepEqual(vertexUploads, [positions.flatMap((position, index) => [...position, ...colors[index]])]);
+    assert.deepEqual(draws, [["triangle-list", 6]]);
+  } finally {
+    view.dispose();
+  }
 });
 
 test("the guide mesh can be removed and a rejected mesh leaves both draws intact", async () => {
