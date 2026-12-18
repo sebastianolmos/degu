@@ -7,6 +7,7 @@ import { mountRustDemo } from "../../../demos/rust/web/rust-demo.mjs";
 test("both web clients report a missing adapter without starting rendering", async () => {
   let adapterRequests = 0;
   const canvas = {
+    parentElement: { classList: new Set() },
     getContext(kind) {
       assert.equal(kind, "webgpu");
       return {};
@@ -17,11 +18,22 @@ test("both web clients report a missing adapter without starting rendering", asy
     "#toggle": { disabled: true },
     "#extent": { disabled: true },
     "#status": { textContent: "" },
+    "#geometry": { disabled: true },
+    "#triangle-controls": { hidden: true },
+    h1: { textContent: "" },
   };
+  const vertices = Array.from({ length: 3 }, () => ({ disabled: true }));
+  canvas.setAttribute = () => {};
 
   // Supply the browser APIs used before adapter selection. Both Wasm modules are real.
   globalThis.Window = class Window {};
-  globalThis.document = { querySelector: (selector) => elements[selector] };
+  globalThis.document = {
+    querySelector: (selector) => elements[selector],
+    querySelectorAll: (selector) => {
+      assert.equal(selector, "[data-vertex]");
+      return vertices;
+    },
+  };
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
     value: {
@@ -45,13 +57,24 @@ test("both web clients report a missing adapter without starting rendering", asy
     return true;
   });
 
-  for (const mount of [mountRustDemo, mountTypeScript]) {
+  for (const [mount, triangle] of [
+    [mountRustDemo, false],
+    [mountTypeScript, false],
+    [(element) => mountRustDemo(element, true), true],
+    [mountTypeScript, true],
+  ]) {
     elements["#status"].textContent = "";
-    await mountSurfaceControls(mount);
+    await mountSurfaceControls(mount, triangle);
     assert.match(elements["#status"].textContent, /^Could not start the demo\..*compatible graphics adapter/);
     assert.match(elements["#status"].textContent, /Enable hardware acceleration.*reload/);
     assert.equal(elements["#toggle"].disabled, true);
     assert.equal(elements["#extent"].disabled, true);
+    if (triangle) {
+      assert.equal(elements["#triangle-controls"].hidden, false);
+      assert.equal(elements["#geometry"].disabled, true);
+      assert.ok(vertices.every((vertex) => vertex.disabled));
+    }
+    assert.equal(canvas.parentElement.classList.has("square-surface"), triangle);
   }
-  assert.equal(adapterRequests, 3);
+  assert.equal(adapterRequests, 5);
 });

@@ -9,6 +9,17 @@
   <p>Drag the bottom-right corner to resize the canvas.</p>
   <div class="controls">
     <button id="toggle" disabled>Toggle color</button>
+    <span id="triangle-controls" hidden>
+      <button data-vertex disabled>Change top color</button>
+      <button data-vertex disabled>Change bottom-left color</button>
+      <button data-vertex disabled>Change bottom-right color</button>
+      <label>Geometry
+        <select id="geometry" disabled>
+          <option value="primitive">Primitive</option>
+          <option value="vertices">Explicit vertices</option>
+        </select>
+      </label>
+    </span>
     <label for="extent">Render size
       <select id="extent" disabled>
         <option value="canvas">Canvas size</option>

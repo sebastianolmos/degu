@@ -24,6 +24,21 @@ Use a tree with one parent per node. Validate owner and cycle constraints before
 
 Offer short constructors and adjustable descriptors such as sphere radius and segments. Allow inspection or conversion to mesh data. A default triangle includes vertex colors. A user mesh without colors must supply them for a vertex-color material or choose solid color. Validate resolution, topology, winding and seams.
 
+002 exposes one optional triangle per view. In Rust, construct it with
+`Triangle::primitive(colors)` or `Triangle::from_vertices(vertices)`, inspect
+its three vertices with `vertices()`, then call `View::set_triangle`. In
+TypeScript, the view returned by `createView` adds `setTriangle({ colors })`
+and `setTriangle({ vertices })`. The primitive takes colors in top,
+bottom-left and bottom-right order. Explicit vertices each supply a
+two-component clip-space position and a linear RGB color. The fixed shader
+interpolates RGB and writes opaque fragments.
+
+Positions must be finite float32 values and RGB components must be finite
+values in [0, 1]. Rust reports the vertex index and attribute in
+`ViewError::InvalidTriangleVertex`. TypeScript reports `INVALID_TRIANGLE`.
+Invalid input leaves the previous triangle intact. A valid replacement is
+drawn on the next acquired frame, including after a zero-size pause.
+
 ## 5. Vertex data
 
 Start with positions and optional indices, colors, normals and UV. Accept named custom attributes with declared format. Match component counts, finite values, vertex lengths, index range, topology and material inputs. Report attribute, expected and received values. Reserve explicit stride, locations, interleaving and instance layouts for advanced uses.

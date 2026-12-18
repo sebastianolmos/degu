@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./src/scenes/surface-clear.ts",
+  "exports": {
+    ".": "./src/scenes/surface-clear.ts",
+    "./rgb-triangle": "./src/scenes/rgb-triangle.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
