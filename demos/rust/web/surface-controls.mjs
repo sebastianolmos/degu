@@ -10,23 +10,27 @@ const status = document.querySelector("#status");
 
 export async function mountSurfaceControls(mountDemo, scene = "surface-clear") {
   const triangle = scene === "rgb-triangle";
-  const quad = scene === "indexed-quad";
+  const edges = scene === "triangle-edges";
+  const quad = scene === "indexed-quad" || edges;
   const geometry = triangle ? document.querySelector("#geometry") : null;
   const vertices = triangle ? [...document.querySelectorAll("[data-vertex]")] : [];
   const quadControls = quad ? {
     geometry: document.querySelector("#quad-geometry"),
     diagonal: document.querySelector("#diagonal"),
+    display: edges ? document.querySelector("#triangle-display") : null,
     invalid: document.querySelector("#invalid-index"),
     feedback: document.querySelector("#index-feedback"),
   } : null;
-  if (quad) document.querySelector("#quad-lesson").hidden = false;
+  if (quad) document.querySelector(edges ? "#edges-lesson" : "#quad-lesson").hidden = false;
+  if (edges) document.querySelector("#display-control").hidden = false;
   if (triangle || quad) {
-    const title = triangle ? "RGB triangle" : "Indexed quad";
+    const title = edges ? "Triangle edges" : triangle ? "RGB triangle" : "Indexed quad";
     document.title = `DEGU | ${title}`;
     document.querySelector("h1").textContent = title;
     document.querySelector(triangle ? "#triangle-controls" : "#quad-controls").hidden = false;
     canvas.parentElement.classList.add("square-surface");
-    canvas.setAttribute("aria-label", `WebGPU ${title.toLowerCase()} with interpolated vertex colors`);
+    canvas.setAttribute("aria-label", edges ? "WebGPU quad with triangle edge inspection" :
+      `WebGPU ${title.toLowerCase()} with interpolated vertex colors`);
     toggle.hidden = true;
   }
   try {
@@ -98,6 +102,13 @@ function run(demo, geometry, vertices, quad) {
     });
     quad.geometry.addEventListener("change", setGeometry, options);
     quad.diagonal.addEventListener("change", setGeometry, options);
+    if (quad.display) {
+      controls.push(quad.display);
+      quad.display.value = "fill";
+      quad.display.addEventListener("change", () => update(() => {
+        demo.setTriangleDisplay(quad.display.value);
+      }), options);
+    }
     quad.invalid.addEventListener("click", () => update(() => {
       quad.feedback.textContent = demo.tryInvalidIndex();
     }), options);

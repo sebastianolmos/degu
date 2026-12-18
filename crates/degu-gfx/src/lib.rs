@@ -7,4 +7,5 @@ mod view;
 
 pub use indexed_mesh::{IndexedMesh, QuadDiagonal};
 pub use triangle::{Triangle, TriangleVertex};
+pub use vertex_color::TriangleDisplay;
 pub use view::{View, ViewError};

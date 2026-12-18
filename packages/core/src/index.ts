@@ -14,6 +14,7 @@ export type Triangle =
   | { readonly vertices: readonly [TriangleVertex, TriangleVertex, TriangleVertex] };
 
 export type QuadDiagonal = "top-left-to-bottom-right" | "bottom-left-to-top-right";
+export type TriangleDisplay = "fill" | "lines" | "overlay";
 export type IndexedMesh =
   | {
       /** Quad colors in top-left, bottom-left, bottom-right, top-right order. */
@@ -29,6 +30,7 @@ export type DeguErrorCode =
   | "INVALID_CLEAR_COLOR"
   | "INVALID_TRIANGLE"
   | "INVALID_INDEXED_MESH"
+  | "INVALID_TRIANGLE_DISPLAY"
   | "INVALID_SIZE"
   | "VIEW_DISPOSED";
 
@@ -55,6 +57,11 @@ export interface TriangleView extends View {
 export interface IndexedMeshView extends TriangleView {
   /** Replace the geometry with a quad primitive or an explicit indexed triangle list. */
   setIndexedMesh(mesh: IndexedMesh): void;
+}
+
+export interface TriangleDisplayView extends IndexedMeshView {
+  /** Select filled triangles, white edges, or filled triangles with white edges. Defaults to fill. */
+  setTriangleDisplay(display: TriangleDisplay): void;
 }
 
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
@@ -146,7 +153,7 @@ function validateIndexedMesh(mesh: IndexedMesh): void {
 }
 
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<IndexedMeshView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<TriangleDisplayView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -173,6 +180,14 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
   }
 
   return {
+    setTriangleDisplay(display) {
+      withView((mounted) => {
+        if (display !== "fill" && display !== "lines" && display !== "overlay") {
+          throw new DeguError("INVALID_TRIANGLE_DISPLAY", "Expected fill, lines or overlay.");
+        }
+        mounted.set_triangle_display(display);
+      });
+    },
     setIndexedMesh(mesh) {
       withView((mounted) => {
         validateIndexedMesh(mesh);

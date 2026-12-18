@@ -109,6 +109,41 @@ and Rust/Wasm. The [TypeScript scene](../../demos/typescript/src/scenes/indexed-
 uses the public facade. Both use the same [quad data](../../demos/shared/indexed-quad.json)
 and [vertex-color shader](../../crates/degu-gfx/src/shaders/vertex-color.wgsl).
 
+## Triangle edges
+
+Open **Triangle edges** with the [launch commands](setup.md). In native Rust,
+Rust/Wasm and TypeScript:
+
+1. The quad opens filled. Press **M** on desktop or use **Display** in the browser.
+   **Lines** shows white edges on the clear background. **Overlay** shows the same
+   white edges over the filled quad. **Fill** removes the edges.
+2. In Lines and Overlay, press **D** or change **Diagonal**. The diagonal switches
+   between opposite pairs of corners and the square outline stays in place.
+3. Use **Space** or **Geometry** to compare the primitive and explicit mesh on
+   both diagonals. Press **I** or **Try invalid index** and verify that the
+   diagnostic appears, the current frame stays the same and the controls still work.
+4. Try both zero-size pauses with **1**, **2** and **0** or **Render size**.
+   Change the display and diagonal while paused. Restore the size and check that
+   both selections appear. Resize again and open **Indexed quad** to check its
+   original controls.
+
+The native readback checks line pixels on the boundary and selected diagonal,
+fill pixels in the interior, the unchanged overlay after rejection, and the
+transition to a standalone triangle with implicit indices.
+
+```sh
+cargo test --locked -p degu-gfx renders_triangle_edges_in_lines_and_overlay -- --ignored
+```
+
+After generating both Wasm modules and running `npm run typecheck`, run the
+[web regression tests](#indexed-quad). For the Rust/Wasm scene and the TypeScript
+facade, they check both diagonals' exact line index pairs, fill-before-lines draw
+order, rejected geometry and mode changes, and recovery from a zero-size pause.
+
+Triangle edges reuses the [Rust quad scene](../../demos/rust/src/scenes/indexed_quad.rs),
+the [TypeScript quad scene](../../demos/typescript/src/scenes/indexed-quad.ts)
+and the [vertex-color shader](../../crates/degu-gfx/src/shaders/vertex-color.wgsl).
+
 ## 4. Test levels
 
 ```mermaid

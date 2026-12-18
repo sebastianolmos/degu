@@ -1,7 +1,8 @@
 //! Each consecutive triple of indices references one triangle. Both diagonals
 //! cover the same square. They interpolate different corner colors at its center.
+//! Triangle edges draws each triple as three line segments to expose the shared diagonal.
 
-use degu_gfx::{IndexedMesh, QuadDiagonal, TriangleVertex, View, ViewError};
+use degu_gfx::{IndexedMesh, QuadDiagonal, TriangleDisplay, TriangleVertex, View, ViewError};
 
 struct QuadData {
     positions: [[f32; 2]; 4],
@@ -47,18 +48,25 @@ pub(crate) struct QuadDemo {
     data: QuadData,
     pub(crate) explicit: bool,
     pub(crate) alternate: bool,
+    pub(crate) display: Option<TriangleDisplay>,
 }
 
 impl QuadDemo {
-    pub(crate) fn new(view: &mut View) -> Result<Self, ViewError> {
+    pub(crate) fn new(view: &mut View, show_edges: bool) -> Result<Self, ViewError> {
         let demo = Self {
             data: QuadData::load(),
             explicit: false,
             alternate: false,
+            display: show_edges.then_some(TriangleDisplay::Fill),
         };
         view.set_clear_color([0.02, 0.02, 0.02, 1.0])?;
         view.set_indexed_mesh(demo.data.mesh(false, false)?);
         Ok(demo)
+    }
+
+    pub(crate) fn set_display(&mut self, view: &mut View, display: TriangleDisplay) {
+        view.set_triangle_display(display);
+        self.display = Some(display);
     }
 
     pub(crate) fn set_geometry(
@@ -95,8 +103,12 @@ impl QuadDemo {
             "Primitive"
         };
         let diagonal = if self.alternate { "BL-TR" } else { "TL-BR" };
+        let lesson = match self.display {
+            Some(display) => format!("DEGU 004 - Triangle Edges | {display:?} | M: display"),
+            None => "DEGU 003 - Indexed Quad".into(),
+        };
         format!(
-            "DEGU 003 - Indexed Quad | {source} | {diagonal} | Space: geometry | D: diagonal | I: invalid index"
+            "{lesson} | {source} | {diagonal} | Space: geometry | D: diagonal | I: invalid index"
         )
     }
 }
