@@ -22,14 +22,11 @@ npm ci
 cargo build --locked -p degu-demos
 cargo run --locked -p degu-demos
 cargo run --locked -p degu-demos -- rgb-triangle
-cargo run --locked -p degu-demos -- indexed-quad
-cargo run --locked -p degu-demos -- triangle-edges
-cargo run --locked -p degu-demos -- pivot
-cargo run --locked -p degu-demos -- four-clocks
-cargo run --locked -p degu-demos -- planar-primitives
 ```
 
-`cargo run` also builds the runner when needed. See the [native example controls](../../demos/rust/src/native.rs).
+The runner opens Surface clear by default. Replace `rgb-triangle` with a key
+from the [example index](../../demos/README.md#scene-keys-and-checklists) to
+open another lesson. `cargo run` also builds the runner when needed.
 
 ## Build the WebAssembly modules
 
@@ -55,13 +52,24 @@ Generate [both Wasm modules](#build-the-webassembly-modules) before starting Vit
 npm run dev
 ```
 
-Open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript), then choose **Surface clear**, **RGB triangle**, **Indexed quad**, **Triangle edges**, **Pivot** or **Four clocks** in the gallery. For direct links, append the scene key such as `&scene=pivot` or use [Four clocks in Rust/Wasm](http://127.0.0.1:5173/?mode=rust&scene=four-clocks) and [Four clocks in TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=four-clocks). Press **Ctrl+C** in the terminal to stop the server.
+Open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or
+[TypeScript](http://127.0.0.1:5173/?mode=typescript) and choose a lesson.
+For a direct link, append `&scene=` followed by its
+[scene key](../../demos/README.md#scene-keys-and-checklists), as in
+[Planar primitives in TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=planar-primitives).
+Press **Ctrl+C** in the terminal to stop the server.
 
-To serve the standalone Rust/Wasm page after generating its module, run `python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web` and open [Surface clear](http://127.0.0.1:8000/), [RGB triangle](http://127.0.0.1:8000/?scene=rgb-triangle), [Indexed quad](http://127.0.0.1:8000/?scene=indexed-quad), [Triangle edges](http://127.0.0.1:8000/?scene=triangle-edges), [Pivot](http://127.0.0.1:8000/?scene=pivot) or [Four clocks](http://127.0.0.1:8000/?scene=four-clocks).
+### Standalone Rust/Wasm
 
-Open Planar primitives directly in the gallery with [Rust/Wasm](http://127.0.0.1:5173/?mode=rust&scene=planar-primitives)
-or [TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=planar-primitives).
-The [standalone Rust/Wasm page](http://127.0.0.1:8000/?scene=planar-primitives) also supports this lesson.
+After generating the Rust demo module, serve the page from the repository root.
+
+```sh
+python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web
+```
+
+Open the [standalone page](http://127.0.0.1:8000/) for Surface clear or add
+`?scene=` followed by a scene key, as in
+[Planar primitives](http://127.0.0.1:8000/?scene=planar-primitives).
 
 ## Rebuild after Rust changes
 
@@ -97,5 +105,5 @@ For desktop, change to the printed directory and run
 `npm --prefix web run preview` there and open
 [TypeScript](http://127.0.0.1:4173/degu/test/?client=typescript) or
 [Rust/Wasm](http://127.0.0.1:4173/degu/test/?client=rust).
-Stop Vite with **Ctrl+C**. See the [005 checklist](testing.md#isolated-consumers)
+Stop Vite with **Ctrl+C**. See the [005 checklist](../../demos/isolated-consumers/README.md)
 for controls and expected colors.

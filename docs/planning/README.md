@@ -1,6 +1,25 @@
 # Using the learning plan
 
-Start with [the learning path](roadmap.md). Search the [capability index](capabilities.md) by code to find prerequisites, direct consumers, source references and the 96-step crosswalk. The 12 phases and 128 positions describe one teaching order. A direct requirement means that this exercise relies on previous work. It does not force an application to import those demonstrations or their UI.
+## Work on one increment
+
+1. Read [current state](../status.md) to find the active work and pending checks.
+2. From the repository root, run `python docs/planning/render.py --step 008`
+   with the requested three-digit ID. This read-only lookup shows acceptance,
+   direct prerequisites, direct consumers, and any prior milestone checks.
+3. Check the relevant prerequisite in the implementation and tests. Query its
+   row if needed, then follow the [execution workflow](../development/workflow.md#execution).
+
+The plan describes expected behavior. Evidence in the status, code, and tests
+establishes what is available today. If Python is unavailable, find the
+requested row in the roadmap and its code in the capability index.
+
+## Explore the full plan
+
+Browse the [learning path](roadmap.md) to compare the 12 phases and 128
+positions. Search the [capability index](capabilities.md) by code for
+dependencies, source references, and the 96-step crosswalk. A direct requirement
+identifies work the exercise depends on. Applications can use the corresponding
+capability independently of that demonstration and its UI.
 
 | Role | Meaning | Acceptance |
 |---|---|---|
@@ -17,8 +36,6 @@ Each internal step has a Rust and TS teaching path, with Rust also running in th
 001 delivers configurable clear color in a desktop window and a canvas through both web clients. Include resize, zero-size suspension, recovery and missing-adapter diagnostics. Keep the host loop minimal. 002 adds vertices and the first color shader. 003 adds indices and a semantic registry. 004 derives lines from triangle edges. 005 reuses 003 in clean packaged consumers. A distribution rehearsal does not authorize publication.
 
 ## Maintenance
-
-For a compact, read-only lookup run `python docs/planning/render.py --step 001` from the repository root. The capability field identifies the technical operation independently of its teaching example.
 
 [plan.json](plan.json) owns the ordered rows, English acceptance text, tags and links. Run `python docs/planning/render.py` from the repository root after editing, then `python docs/planning/render.py --check` with Python 3.10+. Both Markdown tables are generated. Review changes to baseline counts in the script when deliberately expanding scope. Runtime demo keys, implementation paths and results belong in the future gallery catalog. Do not invent executed results from planned rows.
 

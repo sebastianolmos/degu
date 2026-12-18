@@ -10,7 +10,11 @@ flowchart TD
     Core -. optional controls .-> egui
 ```
 
-Build degu-web with wasm-pack and --target web as the initial candidate. Generate in a temporary directory. Keep JS glue, Wasm and relative generated dependencies together in dist/wasm. Maintain package.json separately with ESM export dist/index.js and declarations dist/index.d.ts. Resolve assets relative to the module and test under a deployment prefix.
+Follow the [Wasm build guide](../development/setup.md#build-the-webassembly-modules)
+to generate the bridge and demo modules. Keep JS glue, Wasm and relative
+generated dependencies together in `dist/wasm`. The facade package maintains
+its own ESM export `dist/index.js` and declarations `dist/index.d.ts`. Resolve
+assets relative to the module and test under a deployment prefix.
 
 ```mermaid
 flowchart TD
@@ -29,7 +33,11 @@ Send typed arrays in bulk. State when the source may be reused. Avoid JS calls p
 
 Use domain Result values in Rust. Translate once in degu-web and normalize into DeguError extending Error. Synchronous failures throw. Async failures reject. Signal later loop failures through a view channel. Preserve user callback causes and redact credentials. Codes and documented detail fields are stable. Message text can evolve. Reserve panic for internal defects.
 
-| Initial code family | Required handling |
+See the [public contract](../api/contract.md#1-initialization) for current
+errors and their conditions. The families below describe the intended
+handling as the API grows. Identifiers for planned operations are provisional.
+
+| Example code family | Required handling |
 |---|---|
 | GPU_UNAVAILABLE, UNSUPPORTED_FEATURE | Identify operation and missing capability. Allow host fallback. |
 | INVALID_INDEX, INVALID_MESH, INVALID_VERTEX_LAYOUT | Report location, expected counts or format and received value. Preserve the previous mesh. |

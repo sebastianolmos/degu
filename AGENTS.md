@@ -12,9 +12,10 @@ DEGU is a cross-platform Rust and wgpu rendering library. Teach graphics through
 |---|---|
 | Scope or unfamiliar term | docs/vision.md or docs/conventions.md |
 | Package boundary or platform | docs/architecture/repository.md or web.md in the same directory |
-| Public behavior | docs/api/contract.md. Examples are uncompiled sketches. |
+| Public behavior | Relevant section of the [contract](docs/api/contract.md). Prefer [runnable scenes and current usage](docs/api/examples.md) when checking existing APIs. |
 | Ownership or drawing | docs/architecture/resources.md or rendering.md |
-| Verification or handoff | docs/development/testing.md or workflow.md |
+| Shared verification or handoff | Relevant section of [testing](docs/development/testing.md) or [workflow](docs/development/workflow.md) |
+| Example verification | Open only the active lesson's checklist from [current state](docs/status.md) or the [example index](demos/README.md) |
 | Changing a prior choice | Relevant record in docs/decisions/README.md |
 
 ## Work within the request

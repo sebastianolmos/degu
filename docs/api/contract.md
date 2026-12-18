@@ -1,14 +1,23 @@
 # Public behavior
 
-These twelve decisions define consumer expectations. Method spellings, modules, callback signatures and exact dependencies remain prototype choices. See [worked examples](examples.md) and [coordinate conventions](../conventions.md).
+This reference records implemented behavior and planned API direction.
+Paragraphs marked **Planned** describe design intent. Current sections name
+the public operations that consumers can use today. See the
+[runnable examples](examples.md) and [coordinate conventions](../conventions.md).
+
+For a focused lookup, see [initialization](#1-initialization),
+[transforms](#3-nodes-and-transforms), [primitives](#4-primitives),
+[vertex data](#5-vertex-data), [resource sharing](#6-resource-sharing),
+or [inspection](#11-inspection).
 
 ## 1. Initialization
 
-Offer a native runner, asynchronous Rust canvas mounting and asynchronous createView for TS. Hosts may supply a window or canvas. A missing adapter produces a useful typed failure. Stop acquisition at zero size. An automatic loop and manual frame calls on the same active clock conflict. Start and stop are repeatable. Dispose is idempotent. Subsequent use fails. Device loss reaches the host.
+**Planned.** When automatic loops are available, keep them exclusive with
+manual frame calls on the same clock and make start and stop repeatable.
 
-001d exposes `degu_gfx::View::from_window` on native and `View::from_canvas` on Wasm. Set the linear RGBA clear color with `set_clear_color`, pass physical pixels to `resize` and request a frame with `draw`. The native host can notify its window immediately before presentation through the callback passed to `draw`.
+001d exposes `degu_gfx::View::from_window` for a host-supplied window and `View::from_canvas` for a host-supplied canvas. The [native demo runner](../development/setup.md#build-and-run-natively) uses the same public view API. Set the linear RGBA clear color with `set_clear_color`, pass physical pixels to `resize` and request a frame with `draw`. The native host can notify its window immediately before presentation through the callback passed to `draw`.
 
-In TypeScript, `createView(canvas, clearColor)` from `@degu-gfx/core` returns an empty view with `setClearColor`, `resize`, `draw` and `dispose`. Both clients suspend acquisition at zero width or height and use the last requested size on the next draw. The facade reports failures as `DeguError` with a `code` and releases the view on `dispose`. [TypeScript entry](../../packages/core/src/index.ts)
+In TypeScript, `createView(canvas, clearColor)` from `@degu-gfx/core` returns an empty view with `setClearColor`, `resize`, `draw` and `dispose`. Both clients suspend acquisition at zero width or height and use the last requested size on the next draw. The facade reports failures as `DeguError` with a `code` and releases the view on `dispose`. Repeated disposal is safe. Operations on a disposed view fail. Device loss reaches the host. [TypeScript entry](../../packages/core/src/index.ts)
 
 Browser views use an sRGB render attachment for SDR presentation. Clear colors
 and vertex colors enter as linear RGB. The attachment encodes RGB on write and
@@ -18,11 +27,11 @@ An unavailable graphics adapter during mounting reports `ViewError::GpuUnavailab
 
 ## 2. Scenes
 
-Begin with a default retained scene and implicit root. Permit direct insertion of primitive and material descriptors. A renderable node references resources held by the context. Instantiate a reusable description into distinct subtrees with independent poses. Keep camera selection per view. Avoid requiring a scene builder for a triangle.
+**Planned.** Begin with a default retained scene and implicit root. Permit direct insertion of primitive and material descriptors. A renderable node references resources held by the context. Instantiate a reusable description into distinct subtrees with independent poses. Keep camera selection per view. Avoid requiring a scene builder for a triangle.
 
 ## 3. Nodes and transforms
 
-Use a tree with one parent per node. Validate owner and cycle constraints before changing links. Keep local pose by default. Explicit keep-world computes inverse(newParentWorld) · oldWorld and fails atomically if unsupported. Support affine transforms for shear. Removing a leaf rejects children. Removing a subtree invalidates all its node handles. Moving children requires explicit reparenting.
+**Planned.** Use a tree with one parent per node. Validate owner and cycle constraints before changing links. Keep local pose by default. Explicit keep-world computes inverse(newParentWorld) · oldWorld and fails atomically if unsupported. Support affine transforms for shear. Removing a leaf rejects children. Removing a subtree invalidates all its node handles. Moving children requires explicit reparenting.
 
 006 exposes a single affine 2D placement for the current geometry. In Rust,
 use `Transform2d::from_translation`, `from_rotation` (radians) or
@@ -49,7 +58,10 @@ last accepted transform.
 
 ## 4. Primitives
 
-Offer short constructors and adjustable descriptors such as sphere radius and segments. Allow inspection or conversion to mesh data. A default triangle includes vertex colors. A user mesh without colors must supply them for a vertex-color material or choose solid color. Validate resolution, topology, winding and seams.
+**Planned.** Extend short constructors and adjustable descriptors to primitives
+such as spheres. Support inspection or conversion to mesh data. Validate
+resolution, topology, winding and seams. When a mesh omits colors, require them
+for a vertex-color material or allow selection of a solid-color material.
 
 Each view starts without geometry. In Rust, construct a triangle with
 `Triangle::primitive(colors)` or `Triangle::from_vertices(vertices)`, inspect
@@ -91,7 +103,11 @@ can be inspected, set as the main geometry or registered for shared use.
 
 ## 5. Vertex data
 
-Start with positions and optional indices, colors, normals and UV. Accept named custom attributes with declared format. Match component counts, finite values, vertex lengths, index range, topology and material inputs. Report attribute, expected and received values. Reserve explicit stride, locations, interleaving and instance layouts for advanced uses.
+**Planned.** Extend the vertex data model to optional indices, colors, normals
+and UV, and named custom attributes with declared formats. Match component
+counts, finite values, vertex lengths, index range, topology and material inputs.
+Report attribute, expected and received values. Reserve explicit stride,
+locations, interleaving and instance layouts for advanced uses.
 
 003 adds indexed triangle lists. In Rust, construct an `IndexedMesh` with
 `from_parts(vertices, indices)` or `quad(colors, diagonal)`, inspect it with
@@ -119,7 +135,11 @@ Use `View::set_guide_mesh(Some(mesh))` in Rust or
 
 ## 6. Resource sharing
 
-Explicit resources can outlive individual nodes within one context. Implicit resources follow their scene users. Updating a shared mesh affects every placement. Create a distinct resource for independent deformation. Expose range updates for stable topology and validated replacement for topology changes. On failure preserve previous geometry and consumer parameters. Releasing an in-use mesh fails.
+**Planned.** Explicit resources can outlive individual nodes within a context.
+Implicit resources follow their scene users. Updating a shared mesh will
+affect every placement. Create a distinct resource for independent
+deformation. Expose range updates for stable topology and validated replacement
+for topology changes. On failure preserve previous geometry and consumer parameters.
 
 007 exposes flat placements of registered indexed 2D meshes. In Rust, call
 `View::register_mesh(IndexedMesh)` and pass the returned `MeshId` with a
@@ -149,23 +169,27 @@ transforms. See the [paired usage examples](examples.md#shared-geometry--003007)
 
 ## 7. Materials and WGSL
 
-Separate per-view camera and time, shared material values and per-object tint. Progress from solid, vertex color, unlit texture and lit presets to an editable fragment stage, a custom vertex/fragment pair and specialized passes. Declare required attributes, resources and parameter types. Parameter changes update data. Source changes stage a new candidate. Keep the previous working material on failure. Document a versioned template at 020.
+**Planned.** Separate per-view camera and time, shared material values and per-object tint. Progress from solid, vertex color, unlit texture and lit presets to an editable fragment stage, a custom vertex/fragment pair and specialized passes. Declare required attributes, resources and parameter types. Parameter changes update data. Source changes stage a new candidate. Keep the previous working material on failure. Document a versioned template at 020.
 
 ## 8. Cameras
 
-Separate pose, projection and input controller. Offer 2D pan and cursor zoom, 3D perspective and orthographic cameras, orbit and first-person adapters. The application owns tracking behavior. Allow switching active camera and inspecting another frustum without changing the saved pose. Validate clipping planes and viewport aspect.
+**Planned.** Separate pose, projection and input controller. Offer 2D pan and cursor zoom, 3D perspective and orthographic cameras, orbit and first-person adapters. The application owns tracking behavior. Allow switching active camera and inspecting another frustum without changing the saved pose. Validate clipping planes and viewport aspect.
 
 ## 9. Time and interaction
 
-Deliver elapsed seconds, held state, transitions, pointer identities, wheel and focus changes during update. Cancel incomplete gestures on blur and release outside. Route captured UI input before camera actions. A consumer can advance several fixed simulation steps, pause while inspecting and draw once. Expose manual timing when required for deterministic playback.
+**Planned.** Deliver elapsed seconds, held state, transitions, pointer identities, wheel and focus changes during update. Cancel incomplete gestures on blur and release outside. Route captured UI input before camera actions. A consumer can advance several fixed simulation steps, pause while inspecting and draw once. Expose manual timing when required for deterministic playback.
 
 ## 10. Interactive controls
 
-Expose a bounded egui-backed panel with stable keys, sliders, choices, toggles, color input and buttons in both languages as needed. Drain changes and presses during update. Apply presets silently to avoid feedback. Validate shader values independently of slider bounds. External DOM and panel controls feed one state owner. Do not wrap the whole egui surface.
+**Planned.** Expose a bounded egui-backed panel with stable keys, sliders, choices, toggles, color input and buttons in both languages as needed. Drain changes and presses during update. Apply presets silently to avoid feedback. Validate shader values independently of slider bounds. External DOM and panel controls feed one state owner. Do not wrap the whole egui surface.
 
 ## 11. Inspection
 
-Allow always-on and input-controlled overlays without requiring UI. Include fill, edges and overlay, configurable world/local axes, white grid with plane and spacing, supplied collision volumes, frusta and intermediate image previews. For depth, expose raw and linearized display. Honor depth and pass order. Disabled aids should avoid extra copies.
+**Planned.** Extend inspection with configurable world and local axes, a white
+grid with plane and spacing controls, application-supplied collision volumes,
+frusta and intermediate image previews. Support always-on and input-controlled
+overlays independently of UI. Expose raw and linearized depth. Honor depth and
+pass order, and avoid extra copies for disabled aids.
 
 004 exposes `View::set_triangle_display(TriangleDisplay)` in Rust and
 `setTriangleDisplay("fill" | "lines" | "overlay")` on the TypeScript view.
