@@ -2,6 +2,30 @@
 
 **Last verified** · 009 Local and world axes. The developer confirmed visual verification of all implemented examples through 009 in their supported clients. See the [example verification index](../demos/README.md#scene-keys-and-checklists).
 
+**010 Input recovery, library block implemented** · Host-fed input is
+available in Rust and through the TypeScript facade. The native and browser
+hosts offer opt-in routing. The block covers focus, keyboard and primary
+pointer recovery, and conversion from the current CSS drawing area to
+drawable pixels. See the [input contract](api/contract.md#9-time-and-interaction).
+
+**010 automated checks** · On Windows, the native runner and both Wasm
+modules built, and both bindings regenerated. Formatting, 28 Rust unit
+tests, one rustdoc test, native and Wasm Clippy, strict TypeScript,
+the production gallery, all 31 Node tests and roadmap validation passed.
+The [input regressions](../apps/gallery/test/input.test.mjs) exercise the
+public facade with the real bridge and simulate blur, capture loss, release
+outside, scroll, density changes and zero-size recovery.
+
+**010 package compatibility passed** · The isolated native and Wasm
+consumers built from the packaged crate. The installed npm tarball passed
+strict type checking, the production build and four smoke tests. A direct
+check of the installed package also confirmed that blur clears Shift and
+the primary button in the new input API.
+
+**010 lesson and manual verification pending** · The lesson and its three
+client paths belong to a separate implementation block. Visual acceptance
+and real window and browser input delivery are pending that lesson.
+
 **Implementation complete through 009** · Local and world axes runs in native Rust, Rust/Wasm and TypeScript. Move or turn the rectangle, show either pair of axes and adjust axis length or the spacing of the fixed white grid. See the [009 launch and interaction checklist](../demos/README.md#local-and-world-axes).
 
 **Refactor implementation complete** · [Demo hosts and gallery refactor](planning/demo-hosts-and-gallery.md) through [step 6](planning/demo-hosts-and-gallery.md#6-document-the-new-authoring-path-and-close-the-refactor). The [authoring checklist](../demos/README.md#add-a-lesson) walks through Planar primitives across all three clients. The [architecture decision](decisions/README.md#adr-010--shared-demo-hosts-and-lesson-owned-controls) records the shared host and lesson boundaries.

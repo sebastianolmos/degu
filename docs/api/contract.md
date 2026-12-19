@@ -177,7 +177,36 @@ transforms. See the [paired usage examples](examples.md#shared-geometry--003007)
 
 ## 9. Time and interaction
 
-**Planned.** Deliver elapsed seconds, held state, transitions, pointer identities, wheel and focus changes during update. Cancel incomplete gestures on blur and release outside. Route captured UI input before camera actions. A consumer can advance several fixed simulation steps, pause while inspecting and draw once. Expose manual timing when required for deterministic playback.
+**Available.** Create one `InputState` in Rust or one `createInput()` in
+TypeScript per input-enabled view. It starts unfocused and works without a GPU.
+The host supplies events and owns listeners, focus and pointer capture. A
+physical key code identifies each side of a modifier independently. The
+host supplies real key transitions, and repeated presses and unmatched
+releases are ignored. Accepted changes are ordered and drain on update.
+Held keys, button and position are independent of that drain.
+
+Focus loss clears held keys, button and pointer position, and emits a focus
+change. Focus gain starts empty. A host reports an outside release or lost
+capture as cancellation. Cancellation clears held input and preserves focus.
+Leaving the pointer region clears its position, and cancels if the primary
+button is down. The application uses a new press to start another gesture.
+An application treats `Focus(false)` or `Cancel` as the end of any active
+gesture and chooses what to retain in the scene.
+
+Pointer positions use drawable pixels with origin at the top left, X right
+and Y down. Convert web client coordinates with the current drawing area's
+viewport-relative CSS rectangle and the actual next drawable extent. Use
+`drawable_size()` in Rust or `drawableSize()` in TypeScript after resize to
+account for device limits. `CanvasMetrics::position` and
+`Input.canvasPosition` handle each axis separately and return no position for
+empty or invalid metrics. Outside coordinates are retained for bounds
+checks. If a mapping changes, use `reset_pointer()` or `resetPointer()` to
+discard queued positions from the old mapping and cancel an active press.
+
+**Planned.** Deliver elapsed seconds, wheel and multiple pointer identities
+during update. Route captured UI input before camera actions. A consumer can
+advance several fixed simulation steps, pause while inspecting and draw once.
+Expose manual timing when required for deterministic playback.
 
 ## 10. Interactive controls
 

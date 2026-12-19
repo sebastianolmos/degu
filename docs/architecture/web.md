@@ -36,6 +36,15 @@ controls and its frame policy. The host mounts the selected client, converts
 canvas dimensions to physical pixels, schedules frames and releases the
 mounted lesson and its event listeners on page departure.
 
+A panel can opt in to normalized input with a sink that accepts input events,
+converts canvas positions and stages the drawable resize. The canvas host
+owns the primary mouse capture and releases it on blur, hide, departure or
+mapping changes. It gets a fresh canvas rectangle for each pointer event and
+uses the same drawable extent for input and the next draw. The public facade
+offers a standalone input state through `createInput()`. Native and Rust/Wasm
+consumers use the same Rust state. Each state has the lifetime of its owning
+view and remains independent of the graphics context.
+
 The demo Wasm module resolves the scene key through
 [`mount_lesson`](../../demos/rust/src/browser.rs). The two pilot lessons keep
 their bindings beside the scene and share one browser panel per lesson with

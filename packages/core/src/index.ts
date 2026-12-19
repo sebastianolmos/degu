@@ -1,4 +1,7 @@
 import type { CanvasView, MeshHandle, PlacementHandle } from "#degu-web";
+import type { Input } from "./input.js";
+import { wrapInput } from "./wrap-input.js";
+export type { CanvasMetrics, Input, InputEvent, InputFrame, InputPoint } from "./input.js";
 
 /** Linear RGBA components in the range [0, 1]. */
 export type ClearColor = readonly [number, number, number, number];
@@ -155,6 +158,12 @@ export interface Inspection2dView extends SharedMeshView {
   setInspection2d(options: Inspection2d | null): void;
 }
 
+/** A view created by the facade. */
+export interface MountedView extends Inspection2dView {
+  /** Physical extent for the next draw, including the device's size limit. */
+  drawableSize(): readonly [number, number];
+}
+
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
 
 function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
@@ -190,6 +199,12 @@ function loadBridge() {
     throw normalizeError(cause, "GPU_UNAVAILABLE");
   });
   return bridgeReady;
+}
+
+/** Create host-fed input for one view. A GPU and a canvas are unnecessary. */
+export async function createInput(): Promise<Input> {
+  const bridge = await loadBridge();
+  return wrapInput(bridge.BrowserInput.create(), bridge.canvas_position);
 }
 
 function validateColor(color: ClearColor): void {
@@ -337,7 +352,7 @@ export async function createRectangle(options: RectangleOptions): Promise<Indexe
 }
 
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<Inspection2dView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<MountedView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -500,6 +515,9 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
         }
         mounted.resize(width, height);
       });
+    },
+    drawableSize() {
+      return withView((mounted) => mounted.drawable_size() as [number, number]);
     },
     draw() {
       withView((mounted) => mounted.draw());

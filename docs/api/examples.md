@@ -85,3 +85,43 @@ axes and grid stay fixed. Run the
 [Local and world axes lesson](../../demos/README.md#local-and-world-axes) for
 both executable implementations. See the [inspection contract](contract.md#11-inspection)
 for validation and ordering.
+
+## Input recovery
+
+Create one state for each input-enabled view. A desktop host forwards
+physical key codes from its window events. This sequence uses simulated host
+events to show that blur clears Shift even if its release never arrives.
+
+```rust
+use degu_gfx::{InputEvent, InputState};
+
+let mut input = InputState::default();
+input.push(InputEvent::Focus(true));
+input.push(InputEvent::Key {
+    code: "ShiftLeft".into(),
+    down: true,
+    repeat: false,
+});
+input.push(InputEvent::Focus(false));
+assert!(!input.key_down("ShiftLeft"));
+assert_eq!(input.take_changes().last(), Some(&InputEvent::Focus(false)));
+```
+
+In TypeScript, the host sends the same sequence and reads both the snapshot
+and the transitions during update.
+
+```ts
+import { createInput } from "@degu-gfx/core";
+
+const input = await createInput();
+input.push({ type: "focus", focused: true });
+input.push({ type: "key", code: "ShiftLeft", down: true, repeat: false });
+input.push({ type: "focus", focused: false });
+const frame = input.read();
+console.assert(frame.heldKeys.length === 0 && !frame.focused);
+input.dispose();
+```
+
+Use the scoped host regressions to exercise capture and drawable coordinates
+without interactive windows. The [input contract](contract.md#9-time-and-interaction)
+defines cancellation and mapping.

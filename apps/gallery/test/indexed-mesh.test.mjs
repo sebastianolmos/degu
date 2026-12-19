@@ -132,6 +132,8 @@ test("2D inspection keeps world lines fixed while local axes share the main pose
     grid: { halfExtent: 1, spacing: 0.5 }, worldToClip,
   };
   const worldUniform = [0.5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+  view.resize(0xffffffff, 0);
+  assert.deepEqual(view.drawableSize(), [8192, 0]);
   view.resize(128, 64);
   view.draw();
   assert.deepEqual(draws, []);
