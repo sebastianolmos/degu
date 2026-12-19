@@ -1,5 +1,6 @@
 import { mountCanvasDemo } from "../canvas-host.mjs";
 import { extentControlMarkup } from "../lesson-input.mjs";
+import { prepareLessonPanel } from "../lesson-panel.mjs";
 
 export function adaptRustDemo(demo) {
   return {
@@ -10,22 +11,23 @@ export function adaptRustDemo(demo) {
 }
 
 export function mountPanel(mount) {
-  const root = document.querySelector("#lesson-controls");
-  root.innerHTML = `
+  const { root, canvas, status } = prepareLessonPanel({
+    title: "Surface clear",
+    label: "WebGPU clear color",
+    description: "clear-lesson",
+    before: `
     <p id="clear-lesson">Change the color while drawing is paused, then select Canvas size to show the new color.</p>
     <div class="controls">
       <button id="toggle" disabled>Toggle color</button>
       ${extentControlMarkup}
     </div>
-  `;
-
-  const canvas = document.querySelector("#surface");
-  canvas.setAttribute("aria-describedby", "clear-lesson");
+    `,
+  });
   const toggle = root.querySelector("#toggle");
   const extent = root.querySelector("#extent");
   return mountCanvasDemo({
     canvas,
-    status: document.querySelector("#status"),
+    status,
     mount,
     connect(demo, { options, update, scheduleDraw }) {
       toggle.addEventListener("click", () => update(() => demo.toggleColor()), options);

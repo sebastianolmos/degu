@@ -1,5 +1,8 @@
 //! Inspect the fan of a disk and the two triangles per sector of a ring.
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod browser;
+
 use degu_gfx::{
     IndexedMesh, QuadDiagonal, Transform2d, Triangle, TriangleDisplay, View, ViewError,
 };

@@ -1,5 +1,6 @@
 import { mountCanvasDemo } from "../canvas-host.mjs";
 import { bindMovement, setupRange } from "../lesson-input.mjs";
+import { prepareLessonPanel } from "../lesson-panel.mjs";
 
 export function adaptRustDemo(demo) {
   return {
@@ -13,8 +14,12 @@ export function adaptRustDemo(demo) {
 }
 
 export function mountPanel(mount) {
-  const root = document.querySelector("#lesson-controls");
-  root.innerHTML = `
+  const { root, canvas, status } = prepareLessonPanel({
+    title: "Local and world axes",
+    label: "Movable rectangle with local and world axes on an XY grid",
+    description: "axes-lesson",
+    keyboard: true,
+    before: `
     <p id="axes-lesson">X is red and Y is green. Move or turn the rectangle to see which axes follow it. Focus the canvas to use the arrow keys.</p>
     <div id="axes-controls" class="controls">
       <span class="controls" role="group" aria-label="Move figure">
@@ -40,14 +45,8 @@ export function mountPanel(mount) {
         <input id="axes-spacing" type="range" disabled>
       </span>
     </div>
-  `;
-  const canvas = document.querySelector("#surface");
-  document.title = "DEGU | Local and world axes";
-  document.querySelector("h1").textContent = "Local and world axes";
-  canvas.setAttribute("tabindex", "0");
-  canvas.setAttribute("aria-label", "Movable rectangle with local and world axes on an XY grid");
-  canvas.setAttribute("aria-describedby", "axes-lesson");
-
+    `,
+  });
   const move = [...root.querySelectorAll("[data-axes-move]")];
   const turn = [...root.querySelectorAll("[data-axes-turn]")];
   const local = root.querySelector("#axes-local");
@@ -58,7 +57,7 @@ export function mountPanel(mount) {
   const spacingValue = root.querySelector("#axes-spacing-value");
 
   return mountCanvasDemo({
-    canvas, status: document.querySelector("#status"), mount,
+    canvas, status, mount,
     connect(demo, { options, update }) {
       bindMovement(canvas, move, (x, y) => demo.move(x, y), { options, update });
       for (const button of turn) {

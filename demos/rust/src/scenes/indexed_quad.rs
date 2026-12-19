@@ -2,6 +2,9 @@
 //! cover the same square. They interpolate different corner colors at its center.
 //! Triangle edges draws each triple as three line segments to expose the shared diagonal.
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod browser;
+
 use degu_gfx::{IndexedMesh, QuadDiagonal, TriangleDisplay, TriangleVertex, View, ViewError};
 
 pub(super) struct QuadData {

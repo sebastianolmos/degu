@@ -1,15 +1,22 @@
-const pilots = new Map([
-  ["surface-clear", () => import("./lessons/surface-clear.mjs")],
+const defaultScene = "surface-clear";
+const loadIndexedQuad = () => import("./lessons/indexed-quad.mjs");
+export const lessonPanels = new Map([
+  [defaultScene, () => import("./lessons/surface-clear.mjs")],
+  ["rgb-triangle", () => import("./lessons/rgb-triangle.mjs")],
+  ["indexed-quad", loadIndexedQuad],
+  ["triangle-edges", loadIndexedQuad],
+  ["pivot", () => import("./lessons/pivot.mjs")],
+  ["four-clocks", () => import("./lessons/four-clocks.mjs")],
+  ["planar-primitives", () => import("./lessons/planar-primitives.mjs")],
   ["local-world-axes", () => import("./lessons/local-world-axes.mjs")],
 ]);
 
-export function loadPilotPanel(scene) {
-  return pilots.get(scene)?.();
+export function loadLessonPanel(scene) {
+  return (lessonPanels.get(scene) ?? lessonPanels.get(defaultScene))();
 }
 
-export async function mountDemoPage(mount, scene = "surface-clear") {
-  const pilot = await loadPilotPanel(scene);
-  if (pilot) return pilot.mountPanel(mount);
-  const { mountSurfaceControls } = await import("./surface-controls.mjs");
-  return mountSurfaceControls(mount, scene);
+export async function mountDemoPage(mount, scene = defaultScene) {
+  const key = lessonPanels.has(scene) ? scene : defaultScene;
+  const lesson = await loadLessonPanel(key);
+  return lesson.mountPanel((canvas) => mount(canvas, key, lesson), key);
 }

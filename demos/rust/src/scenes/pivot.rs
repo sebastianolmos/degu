@@ -1,6 +1,9 @@
 //! The cross marks a movable pivot and the ring marks the fixed view origin.
 //! Moving the quad away from the pivot before rotation makes it orbit.
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod browser;
+
 use degu_gfx::{IndexedMesh, Transform2d, TriangleDisplay, TriangleVertex, View, ViewError};
 
 use super::indexed_quad::QuadData;

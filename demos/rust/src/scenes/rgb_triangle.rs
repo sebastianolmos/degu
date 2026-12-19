@@ -2,6 +2,9 @@
 //! WGSL reads XY and RGB from the vertex buffer. The rasterizer interpolates
 //! the RGB values across the triangle before the fragment stage.
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod browser;
+
 use degu_gfx::{Triangle, TriangleVertex, View, ViewError};
 
 pub(crate) struct TriangleDemo {

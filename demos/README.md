@@ -26,6 +26,23 @@ Node test file after the web setup.
 | 008 | `planar-primitives` | [Planar primitives](#planar-primitives) |
 | 009 | `local-world-axes` | [Local and world axes](#local-and-world-axes) |
 
+## Browser host regression
+
+Use the [gallery and standalone launch commands](../docs/development/setup.md#run-the-gallery)
+with a WebGPU-capable browser. Open each key above that has a browser lesson
+through a direct link in both gallery modes and on the standalone Rust/Wasm
+page. Switch clients in the gallery and confirm the same lesson opens.
+
+- In RGB triangle, Indexed quad and Triangle edges, use both zero-size
+  options and restore Canvas size. The selected colors, diagonal or display
+  should reappear. Try the invalid index and confirm the drawn mesh stays visible.
+- In Pivot, focus the canvas, move the pivot with the arrow keys and pause
+  the rotation. In Four clocks, freeze one clock and check its neighbor
+  keeps moving. Leave each lesson while it is animating, then reopen it
+  using its scene link. The controls and initial pose should reset.
+- In Planar primitives, select Ring and Lines, then lower the segment
+  count. The closing sector and winding readout should follow the new mesh.
+
 ## Surface clear
 
 1. Press **Space** or click **Toggle color**. The surface starts blue and

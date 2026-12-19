@@ -8,6 +8,7 @@ test("Local and world axes routes focused keys and controls, redraws on demand a
     setAttribute(name, value) { this.attributes.set(name, value); }
   }
   const canvas = new Element();
+  canvas.parentElement = {};
   let size = { width: 320, height: 240 };
   canvas.getBoundingClientRect = () => size;
   const elements = new Map([["#surface", canvas]]);

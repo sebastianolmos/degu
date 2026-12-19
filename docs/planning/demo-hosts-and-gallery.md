@@ -1,6 +1,6 @@
 # Demo hosts and gallery refactor
 
-**Status** · Steps 1–3 implemented after 009 Local and world axes. Steps 4–6 are
+**Status** · Steps 1–4 implemented after 009 Local and world axes. Steps 5–6 are
 pending and can proceed one numbered step at a time. See the
 [current state](../status.md) for verification evidence.
 Suggested branch `refactor/demo-hosts-and-gallery`.
@@ -16,8 +16,8 @@ The gallery lists every lesson as a link in a wrapping navigation row.
 
 The native growth is concentrated in [`native.rs`](../../demos/rust/src/native.rs).
 The web growth is concentrated in [`browser.rs`](../../demos/rust/src/browser.rs),
-[`rust-demo.mjs`](../../demos/rust/web/rust-demo.mjs),
-[`surface-controls.mjs`](../../demos/rust/web/surface-controls.mjs),
+[`rust-demo.mjs`](../../demos/rust/web/rust-demo.mjs), the former
+`surface-controls.mjs`,
 and the [gallery](../../apps/gallery/index.html) and
 [standalone Rust/Wasm](../../demos/rust/web/index.html) pages. The
 [gallery entry](../../apps/gallery/main.mjs) also repeats the scene keys in
@@ -126,8 +126,8 @@ finishes after navigation. Both pages use the
 [Surface clear](../../demos/rust/web/lessons/surface-clear.mjs) and
 [Local and world axes](../../demos/rust/web/lessons/local-world-axes.mjs)
 modules own their control markup and Rust/Wasm adapters. The
-[key-based Wasm entry](../../demos/rust/src/browser.rs) mounts both pilots
-and the six lessons still using the temporary adapter.
+[key-based Wasm entry](../../demos/rust/src/browser.rs) initially mounted
+both pilots alongside the temporary adapter for the other six lessons.
 [Browser lifecycle tests](../../apps/gallery/test/canvas-host.test.mjs)
 cover direct standalone links, surface restoration and page lifecycle.
 [Graphics tests](../../apps/gallery/test/indexed-mesh.test.mjs)
@@ -152,6 +152,19 @@ Rust/Wasm standalone path where applicable. Changing client preserves the
 selected key. Existing geometry, display, timing, focus and validation
 regressions still pass. A second mount starts fresh, and leaving an animated
 lesson stops its frame loop.
+
+**Result** · The [browser registry](../../demos/rust/web/demo-page.mjs)
+loads a panel per lesson, with one module for Indexed quad and Triangle
+edges. The [Wasm registry](../../demos/rust/src/browser.rs) mounts a fresh
+instance using the Rust adapter beside each lesson. Both browser pages
+use the same panels and canvas host. The gallery still loads the selected
+TypeScript scene on demand. The shared Render size selector is available in
+Surface clear, RGB triangle, Indexed quad and Triangle edges.
+[Simulated WebGPU tests](../../apps/gallery/test/indexed-mesh.test.mjs)
+exercise all eight keys from both gallery modes and the standalone page.
+They check zero-width suspension, initial state on reopening, and frame
+cancellation in Pivot and Four clocks. The interactive regression is
+pending. Use the [browser lesson checks](../../demos/README.md#browser-host-regression).
 
 ### 5. Gallery navigation and lesson layout
 

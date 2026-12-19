@@ -5,6 +5,7 @@ test("Planar primitives routes controls and keeps the latest readout across resi
   class Element extends EventTarget {
     disabled = true;
     setAttribute() {}
+    removeAttribute() {}
   }
   const canvas = new Element();
   canvas.parentElement = { classList: { add() {} } };
@@ -16,6 +17,8 @@ test("Planar primitives routes controls and keeps the latest readout across resi
     return elements.get(id);
   };
   globalThis.document = { querySelector: element };
+  const slot = element("#lesson-controls-after");
+  slot.querySelector = element;
   globalThis.window = Object.assign(new EventTarget(), { devicePixelRatio: 2 });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: {} } });
   const frames = new Map();
@@ -32,8 +35,8 @@ test("Planar primitives routes controls and keeps the latest readout across resi
   const changes = [];
   const draws = [];
   let disposed = false;
-  const { mountSurfaceControls } = await import("../../../demos/rust/web/surface-controls.mjs");
-  await mountSurfaceControls(async () => ({
+  const { mountDemoPage } = await import("../../../demos/rust/web/demo-page.mjs");
+  await mountDemoPage(async () => ({
     planarControls: { size: [50, 100, 125, 5], segments: [3, 12, 64] },
     setPlanar: (...settings) => new Promise((resolve) => changes.push({ settings, resolve })),
     draw: (width, height) => draws.push([width, height]),
@@ -54,8 +57,8 @@ test("Planar primitives routes controls and keeps the latest readout across resi
     assert.equal(frames.size, 0);
   };
 
-  assert.equal(element("#planar-controls").hidden, false);
-  assert.equal(elements.has("#legacy-extent"), false);
+  assert.match(slot.innerHTML, /id="planar-controls"/);
+  assert.doesNotMatch(slot.innerHTML, /id="extent"/);
   assert.equal(element("#extent").disabled, true);
   assert.equal(element("#planar-size-value").value, "100%");
   assert.equal(element("#planar-segments-value").value, "12");

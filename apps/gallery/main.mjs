@@ -6,13 +6,13 @@ import { typescriptScenes } from "./typescript-scenes.mjs";
 const { mode, scene } = configureNavigation(document, window.location.search);
 
 if (mode === "rust") {
-  await mountDemoPage(async (canvas) => {
+  await mountDemoPage(async (canvas, key, lesson) => {
     const { mountRustDemo } = await import("../../demos/rust/web/rust-demo.mjs");
-    return mountRustDemo(canvas, scene);
+    return mountRustDemo(canvas, key, lesson);
   }, scene);
 } else if (mode === "typescript") {
-  await mountDemoPage(async (canvas) => {
-    const mount = await typescriptScenes[scene]();
+  await mountDemoPage(async (canvas, key) => {
+    const mount = await typescriptScenes[key]();
     return mount(canvas);
   }, scene);
 } else {

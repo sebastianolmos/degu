@@ -7,6 +7,7 @@ function browserFixture(gpu = {}) {
   class Element extends EventTarget {
     disabled = true;
     setAttribute() {}
+    removeAttribute() {}
   }
   const elements = new Map();
   const element = (selector) => {
@@ -14,6 +15,7 @@ function browserFixture(gpu = {}) {
     return elements.get(selector);
   };
   const canvas = element("#surface");
+  canvas.parentElement = {};
   canvas.getBoundingClientRect = () => ({ width: 320, height: 240 });
   Object.assign(element("#lesson-controls"), { querySelector: element, querySelectorAll: () => [] });
   const status = element("#status");

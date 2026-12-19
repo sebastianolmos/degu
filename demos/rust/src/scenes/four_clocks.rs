@@ -1,6 +1,9 @@
 //! Two indexed clock faces supply four placements. Each clock's phase belongs to
 //! the demo, and each placement sends its own affine transform to the renderer.
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod browser;
+
 use std::f32::consts::TAU;
 
 use degu_gfx::{
