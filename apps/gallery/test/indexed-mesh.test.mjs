@@ -17,6 +17,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
   const drawBindings = [];
   const configurations = [];
   const attachmentFormats = [];
+  const clearColors = [];
   const pipelineFormats = [];
   let topology;
   let boundVertex;
@@ -88,6 +89,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
       label: "",
       beginRenderPass({ colorAttachments: [attachment] }) {
         attachmentFormats.push(attachment.view.format);
+        clearColors.push(attachment.clearValue);
         return pass;
       },
       finish: () => ({}),
@@ -113,7 +115,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
     headers: { "Content-Type": "application/wasm" },
   });
   return { canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
-    configurations, attachmentFormats, pipelineFormats };
+    configurations, attachmentFormats, pipelineFormats, clearColors };
 }
 
 test("2D inspection keeps world lines fixed while local axes share the main pose", async (t) => {
@@ -371,7 +373,10 @@ async function loadTypeScriptScene(key) {
     logLevel: "silent",
     build: {
       write: false,
-      lib: { entry: fileURLToPath(import.meta.resolve(`@degu-gfx/demo-typescript/${key}`)), formats: ["es"] },
+      lib: {
+        entry: fileURLToPath(import.meta.resolve(key ? `@degu-gfx/demo-typescript/${key}` : "@degu-gfx/demo-typescript")),
+        formats: ["es"],
+      },
       rollupOptions: {
         external: ["@degu-gfx/core"],
         output: { paths: { "@degu-gfx/core": import.meta.resolve("@degu-gfx/core") } },
@@ -380,6 +385,27 @@ async function loadTypeScriptScene(key) {
   });
   return import(`data:text/javascript,${encodeURIComponent(output[0].code)}`);
 }
+
+test("Surface clear submits the same colors after zero-size suspension in both clients", async () => {
+  const { mountSurfaceClear } = await loadTypeScriptScene();
+  const expected = [{ r: 0, g: 0, b: 1, a: 1 }, { r: 1, g: 0.52, b: 0, a: 1 }];
+  for (const mount of [mountSurfaceClear, (canvas) => mountRustDemo(canvas, "surface-clear")]) {
+    const { canvas, clearColors, draws } = recordWebGpu();
+    const demo = await mount(canvas);
+    try {
+      demo.draw(64, 64);
+      demo.draw(0, 64);
+      demo.toggleColor();
+      demo.draw(0, 64);
+      assert.equal(clearColors.length, 1);
+      demo.draw(64, 64);
+      assert.deepEqual(clearColors, expected);
+      assert.deepEqual(draws, []);
+    } finally {
+      demo.dispose();
+    }
+  }
+});
 
 test("both web clients render clear and geometry through an sRGB canvas view", async () => {
   const { mountPlanarPrimitives } = await loadTypeScriptScene("planar-primitives");

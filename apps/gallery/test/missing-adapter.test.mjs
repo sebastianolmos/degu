@@ -17,7 +17,9 @@ test("both web clients report a missing adapter without starting rendering", asy
     "#surface": canvas,
     "#toggle": { disabled: true },
     "#extent": { disabled: true },
-    "#extent-control": { hidden: false },
+    "#legacy-extent": {},
+    "#axes-local": { disabled: true },
+    "#axes-world": { disabled: true },
     "#status": { textContent: "" },
     "#geometry": { disabled: true },
     "#triangle-controls": { hidden: true },
@@ -42,10 +44,16 @@ test("both web clients report a missing adapter without starting rendering", asy
   const vertices = Array.from({ length: 3 }, () => ({ disabled: true }));
   const directions = Array.from({ length: 4 }, () => ({ disabled: true }));
   const clocks = Array.from({ length: 4 }, () => ({ disabled: true }));
+  elements["#lesson-controls"] = {
+    querySelector: (selector) => elements[selector],
+    querySelectorAll: () => [],
+  };
   canvas.setAttribute = () => {};
 
   // Supply the browser APIs used before adapter selection. Both Wasm modules are real.
-  globalThis.Window = class Window {};
+  globalThis.Window = class Window extends EventTarget {};
+  globalThis.window = new Window();
+  window.Window = Window;
   globalThis.document = {
     querySelector: (selector) => elements[selector],
     querySelectorAll: (selector) => {
@@ -66,11 +74,12 @@ test("both web clients report a missing adapter without starting rendering", asy
       },
     },
   });
+  window.navigator = navigator;
   globalThis.fetch = async (url) => new Response(await readFile(url), {
     headers: { "Content-Type": "application/wasm" },
   });
 
-  const { mountSurfaceControls } = await import("../../../demos/rust/web/surface-controls.mjs");
+  const { mountDemoPage } = await import("../../../demos/rust/web/demo-page.mjs");
   const mountTypeScript = (element) => createView(element, [0, 0, 1, 1]);
   await assert.rejects(() => mountTypeScript(canvas), (error) => {
     assert.ok(error instanceof DeguError);
@@ -78,10 +87,11 @@ test("both web clients report a missing adapter without starting rendering", asy
     return true;
   });
 
-  for (const scene of ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges", "pivot", "four-clocks"]) {
+  for (const scene of ["surface-clear", "local-world-axes", "rgb-triangle", "indexed-quad", "triangle-edges", "pivot", "four-clocks"]) {
     for (const mount of [(element) => mountRustDemo(element, scene), mountTypeScript]) {
       elements["#status"].textContent = "";
-      await mountSurfaceControls(mount, scene);
+      elements["#legacy-extent"].innerHTML = "";
+      await mountDemoPage(mount, scene);
       assert.match(elements["#status"].textContent, /^Could not start the demo\..*compatible graphics adapter/);
       assert.match(elements["#status"].textContent, /Enable hardware acceleration.*reload/);
       assert.equal(elements["#toggle"].disabled, true);
@@ -107,17 +117,18 @@ test("both web clients report a missing adapter without starting rendering", asy
         assert.equal(elements["#pivot-pause"].disabled, true);
         assert.equal(elements["#pivot-order"].disabled, true);
         assert.equal(elements["#pivot-display"].disabled, true);
-        assert.equal(elements["#extent-control"].hidden, true);
+        assert.equal(elements["#legacy-extent"].innerHTML, "");
         assert.ok(directions.every((button) => button.disabled));
       }
       if (scene === "four-clocks") {
         assert.equal(elements["#four-clocks-controls"].hidden, false);
-        assert.equal(elements["#extent-control"].hidden, true);
+        assert.equal(elements["#legacy-extent"].innerHTML, "");
         assert.equal(elements["#clock-display"].disabled, true);
         assert.ok(clocks.every((button) => button.disabled));
       }
-      assert.equal(canvas.parentElement.classList.has("square-surface"), scene !== "surface-clear");
+      assert.equal(canvas.parentElement.classList.has("square-surface"),
+        scene !== "surface-clear" && scene !== "local-world-axes");
     }
   }
-  assert.equal(adapterRequests, 13);
+  assert.equal(adapterRequests, 15);
 });

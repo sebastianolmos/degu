@@ -59,8 +59,8 @@ test("Four clocks keeps one frame loop and routes independent pause and display 
 
   const click = (button) => button.dispatchEvent(new Event("click"));
   const display = elements.get("#clock-display");
-  assert.equal(elements.get("#extent-control").hidden, true);
-  assert.equal(elements.get("#extent").disabled, true);
+  assert.equal(elements.has("#legacy-extent"), false);
+  assert.equal(elements.has("#extent"), false);
   assert.ok(classes.has("square-surface"));
   assert.ok(classes.has("four-clocks-surface"));
   assert.ok(buttons.every((button) => !button.disabled));

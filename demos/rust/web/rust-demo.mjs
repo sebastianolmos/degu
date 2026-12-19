@@ -1,25 +1,20 @@
+import { loadPilotPanel } from "./demo-page.mjs";
+
 export async function mountRustDemo(canvas, scene = "surface-clear") {
-  const { default: init, BrowserDemo } = await import("./pkg/degu_demo.js");
+  const pilot = await loadPilotPanel(scene);
+  const { default: init, BrowserDemo, mount_lesson } = await import("./pkg/degu_demo.js");
   await init();
-  let mount = BrowserDemo.mount;
-  if (scene === "rgb-triangle") mount = BrowserDemo.mount_triangle;
-  if (scene === "indexed-quad") mount = BrowserDemo.mount_indexed_quad;
-  if (scene === "triangle-edges") mount = BrowserDemo.mount_triangle_edges;
-  if (scene === "local-world-axes") {
-    const { axesControls } = JSON.parse(BrowserDemo.local_world_axes_data());
-    const demo = await BrowserDemo.mount_local_world_axes(canvas);
-    return {
-      axesControls,
-      move: (x, y) => demo.move_axes_figure(x, y),
-      turn: (direction) => demo.turn_axes_figure(direction),
-      setAxesSettings: (...settings) => demo.set_axes_settings(...settings),
-      draw: (width, height) => demo.draw(width, height),
-      dispose: () => demo.free(),
-    };
+  const demo = await mount_lesson(canvas, scene);
+  if (pilot) {
+    try {
+      return pilot.adaptRustDemo(demo);
+    } catch (error) {
+      demo.free();
+      throw error;
+    }
   }
   if (scene === "planar-primitives") {
     const planarControls = JSON.parse(BrowserDemo.planar_controls());
-    const demo = await BrowserDemo.mount_planar_primitives(canvas);
     return {
       planarControls,
       setPlanar: (...settings) => demo.set_planar(...settings),
@@ -28,7 +23,6 @@ export async function mountRustDemo(canvas, scene = "surface-clear") {
     };
   }
   if (scene === "four-clocks") {
-    const demo = await BrowserDemo.mount_four_clocks(canvas);
     return {
       setPaused: (index, paused) => demo.set_clock_paused(index, paused),
       setLines: (lines) => demo.set_clock_lines(lines),
@@ -37,7 +31,6 @@ export async function mountRustDemo(canvas, scene = "surface-clear") {
     };
   }
   if (scene === "pivot") {
-    const demo = await BrowserDemo.mount_pivot(canvas);
     return {
       move: (x, y) => demo.move_pivot(x, y),
       setPaused: (paused) => demo.set_pivot_paused(paused),
@@ -47,7 +40,6 @@ export async function mountRustDemo(canvas, scene = "surface-clear") {
       dispose: () => demo.free(),
     };
   }
-  const demo = await mount(canvas);
   return {
     toggleColor: () => demo.toggle_color(),
     toggleVertex: (index) => demo.toggle_vertex(index),

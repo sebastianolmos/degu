@@ -3,24 +3,21 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 use crate::scenes::{
-    SceneKind,
     four_clocks::FourClocksDemo,
     indexed_quad::QuadDemo,
-    local_world_axes::{AxesDemo, DATA as AXES_DATA},
+    local_world_axes::browser::BrowserAxes,
     pivot::PivotDemo,
     planar_primitives::{DATA as PLANAR_DATA, PlanarDemo, Settings, Shape},
     rgb_triangle::TriangleDemo,
-    surface_clear::ClearDemo,
+    surface_clear::browser::BrowserClear,
 };
 
 enum Scene {
-    Clear(ClearDemo),
     Triangle(TriangleDemo),
     Quad(QuadDemo),
     Pivot(PivotDemo),
     FourClocks(FourClocksDemo),
     PlanarPrimitives(PlanarDemo),
-    LocalWorldAxes(AxesDemo),
 }
 
 #[wasm_bindgen]
@@ -29,77 +26,28 @@ pub struct BrowserDemo {
     scene: Scene,
 }
 
+/// Select a lesson by its semantic key. The remaining legacy lessons share
+/// BrowserDemo until their individual browser adapters are migrated.
+#[wasm_bindgen]
+pub async fn mount_lesson(canvas: HtmlCanvasElement, key: String) -> Result<JsValue, JsError> {
+    let mut view = View::from_canvas(canvas).await?;
+    let scene = match key.as_str() {
+        "rgb-triangle" => TriangleDemo::new(&mut view).map(Scene::Triangle),
+        "indexed-quad" => QuadDemo::new(&mut view, false).map(Scene::Quad),
+        "triangle-edges" => QuadDemo::new(&mut view, true).map(Scene::Quad),
+        "pivot" => PivotDemo::new(&mut view).map(Scene::Pivot),
+        "four-clocks" => FourClocksDemo::new(&mut view).map(Scene::FourClocks),
+        "planar-primitives" => PlanarDemo::new(&mut view).map(Scene::PlanarPrimitives),
+        "local-world-axes" => return Ok(BrowserAxes::new(view)?.into()),
+        _ => return Ok(BrowserClear::new(view)?.into()),
+    }?;
+    Ok(BrowserDemo { view, scene }.into())
+}
+
 #[wasm_bindgen]
 impl BrowserDemo {
-    pub async fn mount(canvas: HtmlCanvasElement) -> Result<BrowserDemo, JsValue> {
-        Self::mount_scene(canvas, SceneKind::Clear).await
-    }
-
-    pub async fn mount_triangle(canvas: HtmlCanvasElement) -> Result<BrowserDemo, JsValue> {
-        Self::mount_scene(canvas, SceneKind::Triangle).await
-    }
-
-    pub async fn mount_indexed_quad(canvas: HtmlCanvasElement) -> Result<BrowserDemo, JsValue> {
-        Self::mount_scene(canvas, SceneKind::Quad).await
-    }
-
-    pub async fn mount_triangle_edges(canvas: HtmlCanvasElement) -> Result<BrowserDemo, JsValue> {
-        Self::mount_scene(canvas, SceneKind::TriangleEdges).await
-    }
-
-    pub async fn mount_pivot(canvas: HtmlCanvasElement) -> Result<BrowserDemo, JsValue> {
-        Self::mount_scene(canvas, SceneKind::Pivot).await
-    }
-
-    pub async fn mount_four_clocks(canvas: HtmlCanvasElement) -> Result<BrowserDemo, JsValue> {
-        Self::mount_scene(canvas, SceneKind::FourClocks).await
-    }
-
-    pub async fn mount_planar_primitives(
-        canvas: HtmlCanvasElement,
-    ) -> Result<BrowserDemo, JsValue> {
-        Self::mount_scene(canvas, SceneKind::PlanarPrimitives).await
-    }
-
     pub fn planar_controls() -> String {
         PLANAR_DATA.to_owned()
-    }
-
-    pub async fn mount_local_world_axes(canvas: HtmlCanvasElement) -> Result<BrowserDemo, JsValue> {
-        Self::mount_scene(canvas, SceneKind::LocalWorldAxes).await
-    }
-
-    pub fn local_world_axes_data() -> String {
-        AXES_DATA.to_owned()
-    }
-
-    async fn mount_scene(
-        canvas: HtmlCanvasElement,
-        kind: SceneKind,
-    ) -> Result<BrowserDemo, JsValue> {
-        let mut view = View::from_canvas(canvas)
-            .await
-            .map_err(|error| JsError::new(&error.to_string()))?;
-        let scene = match kind {
-            SceneKind::Clear => ClearDemo::new(&mut view).map(Scene::Clear),
-            SceneKind::Triangle => TriangleDemo::new(&mut view).map(Scene::Triangle),
-            SceneKind::Quad => QuadDemo::new(&mut view, false).map(Scene::Quad),
-            SceneKind::TriangleEdges => QuadDemo::new(&mut view, true).map(Scene::Quad),
-            SceneKind::Pivot => PivotDemo::new(&mut view).map(Scene::Pivot),
-            SceneKind::FourClocks => FourClocksDemo::new(&mut view).map(Scene::FourClocks),
-            SceneKind::PlanarPrimitives => PlanarDemo::new(&mut view).map(Scene::PlanarPrimitives),
-            SceneKind::LocalWorldAxes => AxesDemo::new(&mut view).map(Scene::LocalWorldAxes),
-        }
-        .map_err(|error| JsError::new(&error.to_string()))?;
-        Ok(Self { view, scene })
-    }
-
-    pub fn toggle_color(&mut self) -> Result<(), JsValue> {
-        let Scene::Clear(demo) = &mut self.scene else {
-            return Err(JsError::new("The surface clear scene is not active").into());
-        };
-        demo.toggle_color(&mut self.view)
-            .map_err(|error| JsError::new(&error.to_string()).into())
     }
 
     pub fn toggle_vertex(&mut self, index: usize) -> Result<(), JsValue> {
@@ -156,39 +104,13 @@ impl BrowserDemo {
 
     pub fn draw(&mut self, width: u32, height: u32) -> Result<(), JsValue> {
         self.view.resize(width, height);
-        match &self.scene {
-            Scene::PlanarPrimitives(demo) => demo.fit(&mut self.view, width, height),
-            Scene::LocalWorldAxes(demo) => demo.apply(&mut self.view, width, height),
-            _ => Ok(()),
+        if let Scene::PlanarPrimitives(demo) = &self.scene {
+            demo.fit(&mut self.view, width, height)
+                .map_err(|error| JsError::new(&error.to_string()))?;
         }
-        .map_err(|error| JsError::new(&error.to_string()))?;
         self.view
             .draw(|| {})
             .map_err(|error| JsError::new(&error.to_string()).into())
-    }
-
-    pub fn move_axes_figure(&mut self, x: i8, y: i8) -> Result<(), JsValue> {
-        self.axes()?.move_by(x, y);
-        Ok(())
-    }
-
-    pub fn turn_axes_figure(&mut self, direction: i8) -> Result<(), JsValue> {
-        self.axes()?.turn(direction);
-        Ok(())
-    }
-
-    pub fn set_axes_settings(
-        &mut self,
-        local: bool,
-        world: bool,
-        length: f64,
-        spacing: f64,
-    ) -> Result<(), JsValue> {
-        if self.axes()?.set_settings(local, world, length, spacing) {
-            Ok(())
-        } else {
-            Err(JsError::new("Axis length or grid spacing out of range").into())
-        }
     }
 
     pub fn set_planar(
@@ -303,13 +225,6 @@ impl BrowserDemo {
         match &mut self.scene {
             Scene::Pivot(demo) => Ok(demo),
             _ => Err(JsError::new("The pivot scene is not active").into()),
-        }
-    }
-
-    fn axes(&mut self) -> Result<&mut AxesDemo, JsValue> {
-        match &mut self.scene {
-            Scene::LocalWorldAxes(demo) => Ok(demo),
-            _ => Err(JsError::new("The Local and world axes scene is not active").into()),
         }
     }
 

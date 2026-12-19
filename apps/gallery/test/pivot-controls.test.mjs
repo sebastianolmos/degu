@@ -60,7 +60,7 @@ test("Pivot controls schedule one clock, pause at zero size and clean up on navi
     dispose: () => calls.push("disposed"),
   }), "pivot");
 
-  assert.equal(elements.get("#extent-control").hidden, true);
+  assert.equal(elements.has("#legacy-extent"), false);
   assert.deepEqual(frame(100), [128, 128, 0]);
   assert.deepEqual(frame(150), [128, 128, 0.05]);
   assert.equal(fire(canvas, "keydown", { key: "ArrowUp" }).defaultPrevented, true);

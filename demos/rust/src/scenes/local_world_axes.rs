@@ -2,6 +2,9 @@
 
 use degu_gfx::{Grid2d, IndexedMesh, Inspection2d, QuadDiagonal, Transform2d, View, ViewError};
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod browser;
+
 pub(crate) const DATA: &str = include_str!("../../../shared/local-world-axes.json");
 
 pub(crate) struct AxesDemo {

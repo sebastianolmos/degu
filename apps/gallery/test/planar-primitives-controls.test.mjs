@@ -55,7 +55,7 @@ test("Planar primitives routes controls and keeps the latest readout across resi
   };
 
   assert.equal(element("#planar-controls").hidden, false);
-  assert.equal(element("#extent-control").hidden, true);
+  assert.equal(elements.has("#legacy-extent"), false);
   assert.equal(element("#extent").disabled, true);
   assert.equal(element("#planar-size-value").value, "100%");
   assert.equal(element("#planar-segments-value").value, "12");

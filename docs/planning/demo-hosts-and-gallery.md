@@ -1,6 +1,6 @@
 # Demo hosts and gallery refactor
 
-**Status** · Steps 1 and 2 implemented after 009 Local and world axes. Steps 3–6 are
+**Status** · Steps 1–3 implemented after 009 Local and world axes. Steps 4–6 are
 pending and can proceed one numbered step at a time. See the
 [current state](../status.md) for verification evidence.
 Suggested branch `refactor/demo-hosts-and-gallery`.
@@ -118,6 +118,24 @@ Rust/Wasm page. Check browser focus, redraw on demand, zero-size recovery,
 missing WebGPU, and release of resources and event listeners on navigation.
 Compare the graphics submissions from Rust/Wasm and TypeScript separately
 from the DOM and lifecycle tests.
+
+**Result** · The [canvas host](../../demos/rust/web/canvas-host.mjs)
+owns mount, resize, frame scheduling and disposal, including a mount that
+finishes after navigation. Both pages use the
+[browser page entry](../../demos/rust/web/demo-page.mjs). The
+[Surface clear](../../demos/rust/web/lessons/surface-clear.mjs) and
+[Local and world axes](../../demos/rust/web/lessons/local-world-axes.mjs)
+modules own their control markup and Rust/Wasm adapters. The
+[key-based Wasm entry](../../demos/rust/src/browser.rs) mounts both pilots
+and the six lessons still using the temporary adapter.
+[Browser lifecycle tests](../../apps/gallery/test/canvas-host.test.mjs)
+cover direct standalone links, surface restoration and page lifecycle.
+[Graphics tests](../../apps/gallery/test/indexed-mesh.test.mjs)
+compare the pilots on simulated WebGPU separately. The developer confirmed
+the interactive comparison in both gallery clients and the standalone
+Rust/Wasm page using the
+[Surface clear](../../demos/README.md#surface-clear) and
+[Local and world axes](../../demos/README.md#local-and-world-axes) checklists.
 
 ### 4. Migrate the remaining browser lessons
 

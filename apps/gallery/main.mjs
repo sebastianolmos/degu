@@ -1,17 +1,17 @@
 import "../../demos/rust/web/surface.css";
-import { mountSurfaceControls } from "../../demos/rust/web/surface-controls.mjs";
+import { mountDemoPage } from "../../demos/rust/web/demo-page.mjs";
 import { configureNavigation } from "./navigation.mjs";
 import { typescriptScenes } from "./typescript-scenes.mjs";
 
 const { mode, scene } = configureNavigation(document, window.location.search);
 
 if (mode === "rust") {
-  await mountSurfaceControls(async (canvas) => {
+  await mountDemoPage(async (canvas) => {
     const { mountRustDemo } = await import("../../demos/rust/web/rust-demo.mjs");
     return mountRustDemo(canvas, scene);
   }, scene);
 } else if (mode === "typescript") {
-  await mountSurfaceControls(async (canvas) => {
+  await mountDemoPage(async (canvas) => {
     const mount = await typescriptScenes[scene]();
     return mount(canvas);
   }, scene);

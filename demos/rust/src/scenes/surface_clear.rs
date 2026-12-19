@@ -6,6 +6,9 @@
 
 use degu_gfx::{View, ViewError};
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod browser;
+
 pub(crate) struct ClearDemo {
     colors: [[f64; 4]; 2],
     amber: bool,

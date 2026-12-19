@@ -19,17 +19,3 @@ fn extent_shortcut(key: &winit::keyboard::Key<&str>) -> Option<crate::native::Re
     };
     Some(Redraw::Extent(extent))
 }
-
-#[cfg(target_arch = "wasm32")]
-#[derive(Clone, Copy, Default)]
-pub(crate) enum SceneKind {
-    #[default]
-    Clear,
-    Triangle,
-    Quad,
-    TriangleEdges,
-    Pivot,
-    FourClocks,
-    PlanarPrimitives,
-    LocalWorldAxes,
-}
