@@ -62,5 +62,13 @@
     "tags": ["2D", "debug"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Move and turn a rectangle to compare its local axes with the fixed world grid."
+  },
+  {
+    "key": "input-recovery",
+    "step": "010",
+    "title": "Input recovery",
+    "tags": ["web", "input"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Drag with Shift, interrupt the gesture, and check that the next drag starts cleanly."
   }
 ]

@@ -425,7 +425,7 @@ test("every browser lesson draws through its direct links and reopens with its i
       [null, "rust-wasm", standalone],
     ]) {
       if (!clients.includes(client)) continue;
-      const { before, after, status, frames } = lessonDom(gpu.canvas);
+      const { canvas, before, after, status, frames } = lessonDom(gpu.canvas);
       const search = new URLSearchParams({ scene: key });
       if (mode) search.set("mode", mode);
       window.location = { search: `?${search}` };
@@ -438,6 +438,8 @@ test("every browser lesson draws through its direct links and reopens with its i
         assert.equal(status.textContent, message, String(search));
       };
 
+      const rect = { left: 16, top: 80, width: 160, height: 128 };
+      if (key === "input-recovery") canvas.getBoundingClientRect = () => rect;
       await open(1);
       assert.equal(document.title, `DEGU | ${title}`);
       const firstPass = gpu.clearColors.length;
@@ -468,6 +470,72 @@ test("every browser lesson draws through its direct links and reopens with its i
         assert.equal(before.querySelector("#extent").value, "canvas");
         frame(10_000);
         assert.equal(gpu.clearColors.length, passes + 1, String(search));
+      } else if (key === "input-recovery") {
+        const feedback = () => before.querySelector("#input-recovery-state").textContent;
+        const emit = (target, type, props) =>
+          target.dispatchEvent(Object.assign(new Event(type), props));
+        const pointer = (type, x, y) =>
+          emit(canvas, type, {
+            isPrimary: true, pointerType: "mouse", pointerId: 7, button: 0,
+            buttons: type === "pointerup" ? 0 : 1,
+            clientX: rect.left + x, clientY: rect.top + y,
+          });
+        const keyEvent = (type, repeat = false) => emit(canvas, type, { code: "ShiftLeft", repeat });
+        function center(x, y, message) {
+          const [actualX, actualY] = gpu.drawTransforms.at(-1).slice(8, 10);
+          assert.ok(Math.abs(actualX - x) < 1e-6, `${search}: x = ${actualX}`);
+          assert.ok(Math.abs(actualY - y) < 1e-6, `${search}: y = ${actualY}`);
+          assert.equal(feedback(), message, String(search));
+        }
+
+        assert.deepEqual(gpu.draws.slice(-2), [["triangle-list", 108], ["triangle-list", 6]]);
+        assert.deepEqual(gpu.vertexUploads.slice(-2).map((vertices) => vertices.slice(2, 5)),
+          [[0.07, 0.08, 0.09], [0.055, 0.66, 0.55]].map((color) => color.map(Math.fround)));
+        center(0, 0, "Waiting · Shift off");
+        canvas.focus();
+        keyEvent("keydown");
+        pointer("pointerdown", 88, 60);
+        pointer("pointermove", 104, 44);
+        frame(120);
+        center(0.2, 0, "Dragging · Shift on");
+
+        emit(window, "blur");
+        pointer("pointerup", -30, 40);
+        emit(window, "focus");
+        keyEvent("keydown", true);
+        keyEvent("keyup");
+        pointer("pointermove", 115, 30);
+        frame(140);
+        center(0.2, 0, "Drag cancelled · Shift off");
+
+        pointer("pointerdown", 100, 68);
+        pointer("pointermove", 108, 52);
+        frame(160);
+        center(0.3, 0.25, "Dragging · Shift off");
+
+        rect.top -= 100;
+        window.devicePixelRatio = 1.5;
+        emit(document, "scroll");
+        frame(180);
+        center(0.3, 0.25, "Drag cancelled · Shift off");
+        pointer("pointerup", -10, 30);
+        pointer("pointerdown", 104, 48);
+        pointer("pointerup", -10, 30);
+        frame(200);
+        center(0.3, 0.25, "Drag cancelled · Shift off");
+
+        Object.assign(rect, { width: 128, height: 160 });
+        emit(window, "resize");
+        pointer("pointerdown", 88, 64);
+        pointer("pointermove", 88, 56);
+        pointer("pointerup", 88, 56);
+        frame(220);
+        center(0.375, 0.3, "Waiting · Shift off");
+        assert.equal(canvas.attributes.get("tabindex"), "0");
+        emit(window, "pagehide");
+        await open(2);
+        frame(240);
+        center(0, 0, "Waiting · Shift off");
       } else if (animated) {
         const initialPose = structuredClone(gpu.drawTransforms.slice(firstDraw));
         frame(150);

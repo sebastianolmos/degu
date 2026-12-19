@@ -45,7 +45,13 @@ test("both web clients report a missing adapter without starting rendering", asy
       assert.match(status.textContent, /Enable hardware acceleration.*reload/);
       const controls = [before, after].flatMap((slot) => slot.elements).filter((element) =>
         element.attributes.has("disabled"));
-      assert.ok(controls.length > 0, key);
+      if (key === "input-recovery") {
+        assert.equal(controls.length, 0, key);
+        assert.equal(before.querySelector("#input-recovery-state").textContent, "");
+        assert.equal(canvas.hasPointerCapture(7), false);
+      } else {
+        assert.ok(controls.length > 0, key);
+      }
       assert.ok(controls.every((control) => control.disabled), key);
       assert.equal(frames.size, 0);
     }

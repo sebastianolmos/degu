@@ -6,6 +6,7 @@ const topics = new Map([
   ["mesh", "Geometry and meshes"],
   ["debug", "Geometry inspection"],
   ["scene", "Transforms and animation"],
+  ["input", "Input and focus"],
 ]);
 
 function lessonTopic({ tags }) {

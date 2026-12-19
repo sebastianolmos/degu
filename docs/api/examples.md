@@ -124,4 +124,6 @@ input.dispose();
 
 Use the scoped host regressions to exercise capture and drawable coordinates
 without interactive windows. The [input contract](contract.md#9-time-and-interaction)
-defines cancellation and mapping.
+defines cancellation and mapping. The runnable
+[Input recovery lesson](../../demos/README.md#input-recovery) uses the same
+transitions to end the current drag and retain the square's last position.

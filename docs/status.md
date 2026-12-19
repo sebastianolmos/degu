@@ -2,31 +2,36 @@
 
 **Last verified** · 009 Local and world axes. The developer confirmed visual verification of all implemented examples through 009 in their supported clients. See the [example verification index](../demos/README.md#scene-keys-and-checklists).
 
-**010 Input recovery, library block implemented** · Host-fed input is
-available in Rust and through the TypeScript facade. The native and browser
-hosts offer opt-in routing. The block covers focus, keyboard and primary
-pointer recovery, and conversion from the current CSS drawing area to
-drawable pixels. See the [input contract](api/contract.md#9-time-and-interaction).
+**010 Input recovery implemented** · The lesson runs in native Rust,
+Rust/Wasm (gallery and standalone), and TypeScript. Drag the turquoise
+square, hold Shift to restrict movement, and interrupt the drag to exercise
+focus and pointer recovery. The native and browser hosts route events into
+the opt-in [input state](api/contract.md#9-time-and-interaction). The scene
+uses the current drawable extent for both drawing and hit testing.
 
 **010 automated checks** · On Windows, the native runner and both Wasm
-modules built, and both bindings regenerated. Formatting, 28 Rust unit
+modules built, and both bindings regenerated. Formatting, 30 Rust unit
 tests, one rustdoc test, native and Wasm Clippy, strict TypeScript,
-the production gallery, all 31 Node tests and roadmap validation passed.
-The [input regressions](../apps/gallery/test/input.test.mjs) exercise the
-public facade with the real bridge and simulate blur, capture loss, release
-outside, scroll, density changes and zero-size recovery.
+the production gallery, all 31 Node tests, all nine native GPU readbacks
+and roadmap validation passed.
+The [browser lesson regression](../apps/gallery/test/indexed-mesh.test.mjs)
+checks both gallery modes and standalone Rust/Wasm with real Wasm and
+simulated WebGPU. The [host regressions](../apps/gallery/test/input.test.mjs)
+also cover lost capture and zero-size recovery independently of the lesson.
 
-**010 package compatibility passed** · The isolated native and Wasm
+**010 package compatibility passed in the library block** · The isolated native and Wasm
 consumers built from the packaged crate. The installed npm tarball passed
 strict type checking, the production build and four smoke tests. A direct
 check of the installed package also confirmed that blur clears Shift and
 the primary button in the new input API.
 
-**010 lesson and manual verification pending** · The lesson and its three
-client paths belong to a separate implementation block. Visual acceptance
-and real window and browser input delivery are pending that lesson.
+**010 manual verification pending** · Follow the
+[Input recovery checklist](../demos/README.md#input-recovery) to verify actual
+focus loss, release outside and the first free drag after scroll, density
+changes and resize. Record the results for native Rust, both browser clients
+and standalone Rust/Wasm before advancing the last verified step.
 
-**Implementation complete through 009** · Local and world axes runs in native Rust, Rust/Wasm and TypeScript. Move or turn the rectangle, show either pair of axes and adjust axis length or the spacing of the fixed white grid. See the [009 launch and interaction checklist](../demos/README.md#local-and-world-axes).
+**009 Local and world axes** · Runs in native Rust, Rust/Wasm and TypeScript. Move or turn the rectangle, show either pair of axes and adjust axis length or the spacing of the fixed white grid. See the [009 launch and interaction checklist](../demos/README.md#local-and-world-axes).
 
 **Refactor implementation complete** · [Demo hosts and gallery refactor](planning/demo-hosts-and-gallery.md) through [step 6](planning/demo-hosts-and-gallery.md#6-document-the-new-authoring-path-and-close-the-refactor). The [authoring checklist](../demos/README.md#add-a-lesson) walks through Planar primitives across all three clients. The [architecture decision](decisions/README.md#adr-010--shared-demo-hosts-and-lesson-owned-controls) records the shared host and lesson boundaries.
 

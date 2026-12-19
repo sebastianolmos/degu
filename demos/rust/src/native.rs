@@ -38,6 +38,11 @@ pub(crate) trait NativeLesson {
         None
     }
 
+    /// Report a title change caused by the input processed during this frame.
+    fn frame_title(&mut self) -> Option<String> {
+        None
+    }
+
     fn frame_mode(&self) -> FrameMode {
         FrameMode::OnDemand
     }
@@ -246,6 +251,9 @@ impl NativeDemo {
             [self.drawable_size.width, self.drawable_size.height]
         };
         self.lesson.prepare_frame(&mut self.view, size, seconds)?;
+        if let Some(title) = self.lesson.frame_title() {
+            self.window.set_title(&title);
+        }
         self.view.draw(|| self.window.pre_present_notify())?;
         if continue_drawing {
             self.window.request_redraw();
