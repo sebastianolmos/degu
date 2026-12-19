@@ -216,12 +216,11 @@ standalone URLs, and the catalog. Adjust source-relative asset references
 such as `include_str!` for the new directory depth. Keep shared lesson
 data and WGSL in their existing shared location.
 
-[Pivot](../../demos/rust/src/scenes/pivot.rs) currently imports `QuadData`
-from [Indexed quad](../../demos/rust/src/scenes/indexed_quad.rs). Move the
-reusable quad data loader and mesh construction it exposes into a neutral
-module under the Rust demo crate. Have both lessons import it there. Keep
-each lesson's setup, controls, validation exercises and behavior in its own
-module. Keep the existing shared quad JSON for both languages.
+Before this step, Pivot imported `QuadData` from Indexed quad. Move the
+reusable quad data loader and mesh construction into a neutral module under
+the Rust demo crate. Have both lessons import it there. Keep each lesson's
+setup, controls, validation exercises and behavior in its own module. Keep
+the existing shared quad JSON for both languages.
 
 **Optional Cargo pilot** · If a separate source entry is useful, add one
 thin Cargo example for Planar primitives. It should call the existing
@@ -238,6 +237,14 @@ retain their original controls and indexed drawing. Check that the moved
 Rust modules can load their shared assets in both targets. Use the existing
 [lesson checklists](../../demos/README.md#scene-keys-and-checklists) for
 interactive regression.
+
+**Result** ? The seven scene directories now contain both `mod.rs` and
+`browser.rs`. [Pivot](../../demos/rust/src/scenes/pivot/mod.rs) and
+[Indexed quad](../../demos/rust/src/scenes/indexed_quad/mod.rs) use the
+[shared Rust quad helper](../../demos/rust/src/quad_geometry.rs).
+The standard launcher remains the sole native command entry. The optional
+Cargo example was omitted because the existing launcher already selects
+Planar primitives by its catalog key.
 
 ### 6. Document the new authoring path and close the refactor
 

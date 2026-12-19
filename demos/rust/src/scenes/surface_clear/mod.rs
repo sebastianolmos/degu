@@ -17,7 +17,7 @@ pub(crate) struct ClearDemo {
 impl ClearDemo {
     pub(crate) fn new(view: &mut View) -> Result<Self, ViewError> {
         let colors: [[f64; 4]; 2] =
-            serde_json::from_str(include_str!("../../../shared/surface-colors.json"))
+            serde_json::from_str(include_str!("../../../../shared/surface-colors.json"))
                 .expect("the surface demo palette has two RGBA colors");
         view.set_clear_color(colors[0])?;
         Ok(Self {

@@ -6,7 +6,7 @@ pub(crate) mod browser;
 
 use degu_gfx::{IndexedMesh, Transform2d, TriangleDisplay, TriangleVertex, View, ViewError};
 
-use super::indexed_quad::QuadData;
+use crate::quad_geometry::QuadData;
 
 pub(crate) struct PivotDemo {
     offset: [f32; 2],
@@ -34,7 +34,8 @@ impl PivotDemo {
     }
 
     fn data() -> serde_json::Value {
-        serde_json::from_str(include_str!("../../../shared/pivot.json")).expect("valid pivot JSON")
+        serde_json::from_str(include_str!("../../../../shared/pivot.json"))
+            .expect("valid pivot JSON")
     }
 
     fn scalar(data: &serde_json::Value, key: &str) -> f32 {

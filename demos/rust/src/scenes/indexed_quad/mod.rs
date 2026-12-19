@@ -5,47 +5,9 @@
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod browser;
 
-use degu_gfx::{IndexedMesh, QuadDiagonal, TriangleDisplay, TriangleVertex, View, ViewError};
+use degu_gfx::{IndexedMesh, TriangleDisplay, View, ViewError};
 
-pub(super) struct QuadData {
-    positions: [[f32; 2]; 4],
-    colors: [[f32; 3]; 4],
-    indices: [[u32; 6]; 2],
-}
-
-impl QuadData {
-    pub(super) fn load() -> Self {
-        let mut data: serde_json::Value =
-            serde_json::from_str(include_str!("../../../shared/indexed-quad.json"))
-                .expect("valid quad demo JSON");
-        Self {
-            positions: serde_json::from_value(data["positions"].take()).expect("four XY positions"),
-            colors: serde_json::from_value(data["colors"].take()).expect("four RGB colors"),
-            indices: serde_json::from_value(data["indices"].take())
-                .expect("two lists of six indices"),
-        }
-    }
-
-    fn vertices(&self) -> [TriangleVertex; 4] {
-        std::array::from_fn(|i| TriangleVertex {
-            position: self.positions[i],
-            color: self.colors[i],
-        })
-    }
-
-    pub(super) fn mesh(&self, explicit: bool, alternate: bool) -> Result<IndexedMesh, ViewError> {
-        if explicit {
-            IndexedMesh::from_parts(self.vertices(), self.indices[usize::from(alternate)])
-        } else {
-            let diagonal = if alternate {
-                QuadDiagonal::BottomLeftToTopRight
-            } else {
-                QuadDiagonal::TopLeftToBottomRight
-            };
-            IndexedMesh::quad(self.colors, diagonal)
-        }
-    }
-}
+use crate::quad_geometry::QuadData;
 
 pub(crate) struct QuadDemo {
     data: QuadData,
@@ -85,8 +47,7 @@ impl QuadDemo {
     }
 
     pub(crate) fn try_invalid_index(&self, view: &mut View) -> Result<String, ViewError> {
-        let vertices = self.data.vertices();
-        let mut indices = self.data.indices[usize::from(self.alternate)];
+        let (vertices, mut indices) = self.data.parts(self.alternate);
         indices[5] = vertices.len() as u32;
         match IndexedMesh::from_parts(vertices, indices) {
             Err(error @ ViewError::IndexOutOfBounds { .. }) => Ok(error.to_string()),

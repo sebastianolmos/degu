@@ -15,7 +15,7 @@ type Point = [f32; 2];
 type Color = [f32; 3];
 
 fn data() -> Value {
-    serde_json::from_str(include_str!("../../../shared/four-clocks.json"))
+    serde_json::from_str(include_str!("../../../../shared/four-clocks.json"))
         .expect("valid clock data")
 }
 

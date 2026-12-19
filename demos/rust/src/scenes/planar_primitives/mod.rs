@@ -7,7 +7,7 @@ use degu_gfx::{
     IndexedMesh, QuadDiagonal, Transform2d, Triangle, TriangleDisplay, View, ViewError,
 };
 
-pub(crate) const DATA: &str = include_str!("../../../shared/planar-primitives.json");
+pub(crate) const DATA: &str = include_str!("../../../../shared/planar-primitives.json");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shape {

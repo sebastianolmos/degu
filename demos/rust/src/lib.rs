@@ -1,3 +1,4 @@
+mod quad_geometry;
 mod scenes;
 
 #[cfg(target_arch = "wasm32")]

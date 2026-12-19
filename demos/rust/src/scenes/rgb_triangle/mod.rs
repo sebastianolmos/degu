@@ -17,7 +17,7 @@ impl TriangleDemo {
     pub(crate) fn new(view: &mut View) -> Result<Self, ViewError> {
         view.set_clear_color([0.02, 0.02, 0.02, 1.0])?;
         let demo = Self {
-            palette: serde_json::from_str(include_str!("../../../shared/triangle-colors.json"))
+            palette: serde_json::from_str(include_str!("../../../../shared/triangle-colors.json"))
                 .expect("the triangle demo palette has two sets of three RGB colors"),
             alternate: [false; 3],
             explicit: false,

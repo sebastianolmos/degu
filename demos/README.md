@@ -80,7 +80,7 @@ Start at the [gallery index](http://127.0.0.1:5173/) after launching Vite.
    [Surface clear size controls](#surface-clear) to change a color during each
    zero-size pause and check its value on recovery.
 
-Readback `renders_interpolated_triangle`. [Rust scene](rust/src/scenes/rgb_triangle.rs) · [TypeScript scene](typescript/src/scenes/rgb-triangle.ts)
+Readback `renders_interpolated_triangle`. [Rust scene](rust/src/scenes/rgb_triangle/mod.rs) · [TypeScript scene](typescript/src/scenes/rgb-triangle.ts)
 
 ## Indexed quad
 
@@ -94,7 +94,7 @@ Readback `renders_interpolated_triangle`. [Rust scene](rust/src/scenes/rgb_trian
    zero height. Change the diagonal or geometry and check the new selection
    after restoring the surface.
 
-Readback `renders_both_quad_diagonals_and_preserves_the_frame_on_invalid_input`. [Rust scene](rust/src/scenes/indexed_quad.rs) · [TypeScript scene](typescript/src/scenes/indexed-quad.ts) · [Web regressions](../apps/gallery/test/indexed-mesh.test.mjs)
+Readback `renders_both_quad_diagonals_and_preserves_the_frame_on_invalid_input`. [Rust scene](rust/src/scenes/indexed_quad/mod.rs) · [TypeScript scene](typescript/src/scenes/indexed-quad.ts) · [Web regressions](../apps/gallery/test/indexed-mesh.test.mjs)
 
 ## Triangle edges
 
@@ -122,7 +122,7 @@ Readback `renders_triangle_edges_in_lines_and_overlay`. The lesson reuses the In
 
 Readbacks `renders_both_pivot_orders_and_preserves_the_frame_on_invalid_transform`
 and `draws_filled_guides_independently_of_the_geometry_transform_and_display`.
-[Rust scene](rust/src/scenes/pivot.rs) · [TypeScript scene](typescript/src/scenes/pivot.ts) · [Web rendering](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/pivot-controls.test.mjs)
+[Rust scene](rust/src/scenes/pivot/mod.rs) · [TypeScript scene](typescript/src/scenes/pivot.ts) · [Web rendering](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/pivot-controls.test.mjs)
 
 ## Four clocks
 
@@ -136,7 +136,7 @@ and `draws_filled_guides_independently_of_the_geometry_transform_and_display`.
    Resize or hide and restore the view. The square composition stays centered
    and the clocks resume without catching up. A fresh mount starts them all.
 
-Readback `renders_four_placements_with_independent_transforms`. [Rust scene](rust/src/scenes/four_clocks.rs) · [TypeScript scene](typescript/src/scenes/four-clocks.ts) · [Web rendering and shared meshes](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/four-clocks-controls.test.mjs)
+Readback `renders_four_placements_with_independent_transforms`. [Rust scene](rust/src/scenes/four_clocks/mod.rs) · [TypeScript scene](typescript/src/scenes/four-clocks.ts) · [Web rendering and shared meshes](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/four-clocks-controls.test.mjs)
 
 ## Planar primitives
 
@@ -156,7 +156,7 @@ Readback `renders_four_placements_with_independent_transforms`. [Rust scene](rus
 Readback `renders_the_planar_ring_closing_sector_and_preserves_its_hole`.
 For generator validation, run `cargo test --locked -p degu-gfx rectangle`
 and filter the web regressions by `public rectangle primitive`.
-[Rust scene](rust/src/scenes/planar_primitives.rs) · [TypeScript scene](typescript/src/scenes/planar-primitives.ts) · [Web rendering and generator](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/planar-primitives-controls.test.mjs)
+[Rust scene](rust/src/scenes/planar_primitives/mod.rs) · [TypeScript scene](typescript/src/scenes/planar-primitives.ts) · [Web rendering and generator](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/planar-primitives-controls.test.mjs)
 
 ## Local and world axes
 
@@ -186,4 +186,4 @@ accepts `?scene=local-world-axes`.
    confirm that the selected lesson reopens at the same initial pose.
 
 Readback `renders_fixed_world_inspection_and_axes_attached_to_the_main_geometry`.
-[Rust scene](rust/src/scenes/local_world_axes.rs) · [TypeScript scene](typescript/src/scenes/local-world-axes.ts) · [Web rendering](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/local-world-axes-controls.test.mjs)
+[Rust scene](rust/src/scenes/local_world_axes/mod.rs) · [TypeScript scene](typescript/src/scenes/local-world-axes.ts) · [Web rendering](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/local-world-axes-controls.test.mjs)

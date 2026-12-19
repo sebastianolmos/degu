@@ -30,7 +30,7 @@ Shared hosts may initialize windows, canvases and WebAssembly, handle platform i
 
 ## 6. Example layout and semantic keys
 
-Place Rust examples in `demos/rust/src/scenes/` and TypeScript examples in `demos/typescript/src/scenes/`. Start simple examples in one file per language. Use semantically equivalent `snake_case` Rust module names and `kebab-case` TypeScript file names. Use stable roadmap and catalog keys when defined. Keep numeric step IDs in the roadmap and catalog. For example, `indexed-quad` maps to `scenes/indexed_quad.rs` and `scenes/indexed-quad.ts`.
+Place Rust examples in `demos/rust/src/scenes/` and TypeScript examples in `demos/typescript/src/scenes/`. Start simple examples in one file per language. Use semantically equivalent `snake_case` Rust module names and `kebab-case` TypeScript file names. Use stable roadmap and catalog keys when defined. Keep numeric step IDs in the roadmap and catalog. For example, `indexed-quad` maps to `scenes/indexed_quad/mod.rs` and `scenes/indexed-quad.ts`.
 
 Give an example its own directory when it has distinct, cohesive responsibilities or when splitting the file helps readers follow the graphics concept. Prefer `scenes/example_name/mod.rs` and `scenes/example_name/<supporting_module>.rs` in Rust, and `scenes/example-name/index.ts` and `scenes/example-name/<supporting-module>.ts` in TypeScript. Let clarity guide the split, independent of line count. Internal files can differ across languages while the behavior and lesson stay equivalent.
 

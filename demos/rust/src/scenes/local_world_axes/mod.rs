@@ -5,7 +5,7 @@ use degu_gfx::{Grid2d, IndexedMesh, Inspection2d, QuadDiagonal, Transform2d, Vie
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod browser;
 
-pub(crate) const DATA: &str = include_str!("../../../shared/local-world-axes.json");
+pub(crate) const DATA: &str = include_str!("../../../../shared/local-world-axes.json");
 
 pub(crate) struct AxesDemo {
     position: [f32; 2],
