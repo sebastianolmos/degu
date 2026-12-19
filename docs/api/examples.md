@@ -6,7 +6,7 @@ See [API design sketches](design-sketches.md) when discussing planned features.
 
 ## RGB triangle
 
-The [Rust scene](../../demos/rust/src/scenes/rgb_triangle.rs) uses
+The [Rust scene](../../demos/rust/src/scenes/rgb_triangle/mod.rs) uses
 `Triangle::primitive` or `Triangle::from_vertices` followed by
 `View::set_triangle`. It serves both desktop and Wasm. The
 [TypeScript scene](../../demos/typescript/src/scenes/rgb-triangle.ts) mounts

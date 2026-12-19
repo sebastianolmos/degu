@@ -2,7 +2,10 @@
 
 use degu_gfx::{Grid2d, IndexedMesh, Inspection2d, QuadDiagonal, Transform2d, View, ViewError};
 
-pub(crate) const DATA: &str = include_str!("../../../shared/local-world-axes.json");
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod browser;
+
+pub(crate) const DATA: &str = include_str!("../../../../shared/local-world-axes.json");
 
 pub(crate) struct AxesDemo {
     position: [f32; 2],
@@ -11,8 +14,8 @@ pub(crate) struct AxesDemo {
     move_limit: f32,
     turn_step: i32,
     grid_half_extent: f32,
-    pub(crate) local: bool,
-    pub(crate) world: bool,
+    local: bool,
+    world: bool,
     length: u32,
     spacing: u32,
     length_range: [u32; 4],
@@ -146,6 +149,67 @@ fn step(value: u32, [min, _, max, step]: [u32; 4], increase: bool) -> u32 {
         (value + step).min(max)
     } else {
         (value - step).max(min)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use native::ENTRY as NATIVE;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use super::*;
+    use crate::native::{NativeEntry, NativeLesson, Redraw};
+    use winit::keyboard::{Key, NamedKey};
+
+    pub(crate) const ENTRY: NativeEntry = NativeEntry {
+        key: "local-world-axes",
+        title: "DEGU 009 - Local and world axes",
+        size: [640, 640],
+        mount: |view| {
+            let demo = AxesDemo::new(view)?;
+            println!(
+                "Arrows: move | Q/E: turn left/right | L/W: toggle local/world axes | J/K: shorten/lengthen axes | U/I: decrease/increase grid spacing"
+            );
+            Ok(Box::new(demo))
+        },
+    };
+
+    impl NativeLesson for AxesDemo {
+        fn initial_title(&self) -> Option<String> {
+            Some(self.title())
+        }
+
+        fn key_pressed(
+            &mut self,
+            key: Key<&str>,
+            _: &mut View,
+        ) -> Result<Option<Redraw>, ViewError> {
+            match key {
+                Key::Named(NamedKey::ArrowLeft) => self.move_by(-1, 0),
+                Key::Named(NamedKey::ArrowRight) => self.move_by(1, 0),
+                Key::Named(NamedKey::ArrowUp) => self.move_by(0, 1),
+                Key::Named(NamedKey::ArrowDown) => self.move_by(0, -1),
+                Key::Character("q" | "Q") => self.turn(1),
+                Key::Character("e" | "E") => self.turn(-1),
+                Key::Character("l" | "L") => self.local = !self.local,
+                Key::Character("w" | "W") => self.world = !self.world,
+                Key::Character("j" | "J") => self.change_length(false),
+                Key::Character("k" | "K") => self.change_length(true),
+                Key::Character("u" | "U") => self.change_spacing(false),
+                Key::Character("i" | "I") => self.change_spacing(true),
+                _ => return Ok(None),
+            }
+            Ok(Some(Redraw::Title(self.title())))
+        }
+
+        fn prepare_frame(
+            &mut self,
+            view: &mut View,
+            [width, height]: [u32; 2],
+            _: f32,
+        ) -> Result<(), ViewError> {
+            self.apply(view, width, height)
+        }
     }
 }
 

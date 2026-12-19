@@ -8,6 +8,7 @@ test("Local and world axes routes focused keys and controls, redraws on demand a
     setAttribute(name, value) { this.attributes.set(name, value); }
   }
   const canvas = new Element();
+  canvas.parentElement = {};
   let size = { width: 320, height: 240 };
   canvas.getBoundingClientRect = () => size;
   const elements = new Map([["#surface", canvas]]);
@@ -18,10 +19,11 @@ test("Local and world axes routes focused keys and controls, redraws on demand a
   const buttons = (values) => values.map((value) => Object.assign(new Element(), { value }));
   const move = buttons(["left", "up", "down", "right"]);
   const turn = buttons(["1", "-1"]);
-  globalThis.document = {
+  const lesson = Object.assign(element("#lesson-controls"), {
     querySelector: element,
     querySelectorAll: (selector) => selector === "[data-axes-move]" ? move : turn,
-  };
+  });
+  globalThis.document = { querySelector: element };
   globalThis.window = Object.assign(new EventTarget(), { devicePixelRatio: 2 });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: {} } });
   const frames = new Map();
@@ -39,8 +41,8 @@ test("Local and world axes routes focused keys and controls, redraws on demand a
   const actions = [];
   const draws = [];
   let disposals = 0;
-  const { mountSurfaceControls } = await import("../../../demos/rust/web/surface-controls.mjs");
-  await mountSurfaceControls(async () => ({
+  const { mountDemoPage } = await import("../../../demos/rust/web/demo-page.mjs");
+  await mountDemoPage(async () => ({
     axesControls: { local: true, world: true, length: [20, 45, 70, 5], spacing: [10, 25, 50, 5] },
     move: (...direction) => actions.push(direction),
     turn: (direction) => actions.push(["turn", direction]),
@@ -68,8 +70,8 @@ test("Local and world axes routes focused keys and controls, redraws on demand a
   };
 
   assert.equal(canvas.attributes.get("tabindex"), "0");
-  assert.equal(element("#axes-controls").hidden, false);
-  assert.equal(element("#extent-control").hidden, true);
+  assert.match(lesson.innerHTML, /id="axes-controls"/);
+  assert.doesNotMatch(lesson.innerHTML, /id="extent"/);
   assert.equal(element("#axes-local").checked, true);
   assert.equal(element("#axes-world").checked, true);
   assert.equal(element("#axes-length-value").value, "0.45");

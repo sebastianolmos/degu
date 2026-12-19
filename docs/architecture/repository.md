@@ -1,6 +1,7 @@
 # Repository boundaries
 
-The following layout is the target through 005. Add files when their first use arrives. The repository starts with documentation.
+The workspace contains the reusable renderer, its web bridge and facade, and
+three ways to run the same set of teaching demos.
 
 ## 1. One repository
 
@@ -24,17 +25,34 @@ Keep the root, demos/typescript and apps/gallery private. packages/core owns the
 
 ## 5. Dependency boundaries
 
-The core owns validation and rendering. The bridge owns conversion. The public facade owns JS ergonomics. Each example is self-contained in the graphics concept it teaches and calls DEGU's public APIs directly. Keep geometry, materials, scene setup, parameters, animation, action interpretation and example-specific controls with the lesson where applicable. Keep the API calls that teach the concept visible in the scene code.
+The core owns validation and rendering. The bridge owns conversion. The public facade owns JS ergonomics. Each lesson calls DEGU's public APIs directly. Keep geometry, materials, scene setup, parameters, animation and action interpretation with the scene. Keep browser instructions, control markup and input binding with the lesson panel.
 
-Shared hosts may initialize windows, canvases and WebAssembly, handle platform integration and event loops, receive and dispatch events, select and mount examples, and manage their lifecycle. A change in gallery layout must leave the library installable on its own.
+The [native window host](../../demos/rust/src/native.rs) owns window creation,
+event dispatch, resize, frame timing, presentation and shutdown. Native
+lessons translate keys into actions and choose their redraw policy. The
+[browser canvas host](../../demos/rust/web/canvas-host.mjs) owns mount, resize,
+frame scheduling and disposal. The panel translates browser input into
+lesson calls, updates lesson-specific feedback and requests frames.
 
 ## 6. Example layout and semantic keys
 
-Place Rust examples in `demos/rust/src/scenes/` and TypeScript examples in `demos/typescript/src/scenes/`. Start simple examples in one file per language. Use semantically equivalent `snake_case` Rust module names and `kebab-case` TypeScript file names. Use stable roadmap and catalog keys when defined. Keep numeric step IDs in the roadmap and catalog. For example, `indexed-quad` maps to `scenes/indexed_quad.rs` and `scenes/indexed-quad.ts`.
+Use a stable `kebab-case` key in the catalog and at launch. For
+`planar-primitives`, the Rust `snake_case` directory
+[`scenes/planar_primitives/`](../../demos/rust/src/scenes/planar_primitives/)
+contains `mod.rs` for the shared scene and native entry and `browser.rs` for
+the Wasm bindings. A small Rust lesson can use `scenes/<snake_case>.rs` when
+its scene and adapters are readable together. The independent TypeScript
+scene is [`planar-primitives.ts`](../../demos/typescript/src/scenes/planar-primitives.ts).
+Both web clients use the [same lesson panel](../../demos/rust/web/lessons/planar-primitives.mjs).
 
-Give an example its own directory when it has distinct, cohesive responsibilities or when splitting the file helps readers follow the graphics concept. Prefer `scenes/example_name/mod.rs` and `scenes/example_name/<supporting_module>.rs` in Rust, and `scenes/example-name/index.ts` and `scenes/example-name/<supporting-module>.ts` in TypeScript. Let clarity guide the split, independent of line count. Internal files can differ across languages while the behavior and lesson stay equivalent.
+Share lesson-only Rust code through private modules under
+`demos/rust/src/`. [The quad helper](../../demos/rust/src/quad_geometry.rs)
+loads shared data and constructs the mesh for Pivot and Indexed quad.
 
-When the runtime catalog arrives, keep key, step, title, tags and shared criteria in `demos/shared/catalog.json`, verified against the [plan](../planning/README.md). Use explicit Rust function and TS module registries. Derive selection from key, independent of ordering.
+The [catalog](../../demos/shared/catalog.json) owns lesson metadata and
+gallery navigation order. Executable mounts live in explicit client
+registries. Follow the [authoring checklist](../../demos/README.md#add-a-lesson)
+to register the scene, panel and tests.
 
 ## 7. Asset ownership
 
@@ -58,6 +76,12 @@ Check the dependency tree and isolated package contents at 005. Add automated bo
 
 ## 9. Launching
 
-From the repository root, aim to launch native examples through one Cargo runner and web examples through one npm-managed gallery. Select examples by key and web client in the gallery. Unknown keys should enumerate valid choices. Use a simple page reload to switch web modes initially.
+From the repository root, `cargo run --locked -p degu-demos -- <key>`
+selects a lesson from the [native registry](../../demos/rust/src/native/registry.rs).
+An omitted or unknown key falls back to Surface clear.
 
-Select host code using target configuration. Use additive Cargo features for optional capabilities and allow a consumer to disable the runner. Build each package for its own target so workspace feature unification cannot hide missing declarations. Build the demo library alone for Wasm.
+The gallery starts with a lesson index. Direct gallery URLs accept
+`?mode=rust&scene=<key>` or `?mode=typescript&scene=<key>`. The standalone
+Rust/Wasm page accepts `?scene=<key>`. Build the Rust demo library and the
+private bridge for Wasm before starting the gallery. See the
+[setup guide](../development/setup.md) for commands and URLs.

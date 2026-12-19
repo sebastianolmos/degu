@@ -1,4 +1,8 @@
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "../branding/window.rs"]
+mod branding;
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use degu_gfx::View;
     use isolated_degu_consumer::set_quad;
@@ -23,7 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<(), Box<dyn Error>> {
             let window = Arc::new(
                 event_loop.create_window(
-                    Window::default_attributes()
+                    branding::window_attributes("isolated-degu-native")
                         .with_title("DEGU 005 — Isolated Rust consumer | D: switch diagonal")
                         .with_inner_size(LogicalSize::new(480, 480)),
                 )?,

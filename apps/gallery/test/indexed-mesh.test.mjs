@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createCircle, createRectangle, createView, DeguError } from "@degu-gfx/core";
 import { build } from "vite";
+import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
 import { mountRustDemo } from "../../../demos/rust/web/rust-demo.mjs";
+import { lessonDom } from "./lesson-dom.mjs";
 
 function recordWebGpu(canvasFormat = "rgba8unorm") {
   const uploads = [];
@@ -17,6 +21,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
   const drawBindings = [];
   const configurations = [];
   const attachmentFormats = [];
+  const clearColors = [];
   const pipelineFormats = [];
   let topology;
   let boundVertex;
@@ -88,6 +93,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
       label: "",
       beginRenderPass({ colorAttachments: [attachment] }) {
         attachmentFormats.push(attachment.view.format);
+        clearColors.push(attachment.clearValue);
         return pass;
       },
       finish: () => ({}),
@@ -113,7 +119,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
     headers: { "Content-Type": "application/wasm" },
   });
   return { canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
-    configurations, attachmentFormats, pipelineFormats };
+    configurations, attachmentFormats, pipelineFormats, clearColors };
 }
 
 test("2D inspection keeps world lines fixed while local axes share the main pose", async (t) => {
@@ -371,7 +377,10 @@ async function loadTypeScriptScene(key) {
     logLevel: "silent",
     build: {
       write: false,
-      lib: { entry: fileURLToPath(import.meta.resolve(`@degu-gfx/demo-typescript/${key}`)), formats: ["es"] },
+      lib: {
+        entry: fileURLToPath(import.meta.resolve(key ? `@degu-gfx/demo-typescript/${key}` : "@degu-gfx/demo-typescript")),
+        formats: ["es"],
+      },
       rollupOptions: {
         external: ["@degu-gfx/core"],
         output: { paths: { "@degu-gfx/core": import.meta.resolve("@degu-gfx/core") } },
@@ -380,6 +389,126 @@ async function loadTypeScriptScene(key) {
   });
   return import(`data:text/javascript,${encodeURIComponent(output[0].code)}`);
 }
+
+test("every browser lesson draws through its direct links and reopens with its initial state", async (t) => {
+  const rustDemo = new URL("../../../demos/rust/web/rust-demo.mjs", import.meta.url);
+  const [{ output }] = await build({
+    configFile: false,
+    logLevel: "silent",
+    build: {
+      write: false,
+      lib: { entry: fileURLToPath(new URL("../main.mjs", import.meta.url)), formats: ["es"] },
+      rollupOptions: {
+        external: (id) => id === "@degu-gfx/core" || id.endsWith("/rust-demo.mjs"),
+        makeAbsoluteExternalsRelative: false,
+        output: {
+          entryFileNames: "gallery.mjs",
+          chunkFileNames: "[name]-[hash].mjs",
+          paths: (id) => id === "@degu-gfx/core" ? import.meta.resolve(id) : rustDemo.href,
+        },
+      },
+    },
+  });
+  const directory = await mkdtemp(join(tmpdir(), "degu-gallery-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await Promise.all(output.filter(({ type }) => type === "chunk")
+    .map(({ fileName, code }) => writeFile(join(directory, fileName), code)));
+  const gallery = pathToFileURL(join(directory, "gallery.mjs")).href;
+  const standalone = new URL("../../../demos/rust/web/main.mjs", import.meta.url).href;
+  const gpu = recordWebGpu();
+  for (const { key, title, clients } of catalog) {
+    for (const [mode, client, entry] of [
+      ["rust", "rust-wasm", gallery],
+      ["typescript", "typescript", gallery],
+      [null, "rust-wasm", standalone],
+    ]) {
+      if (!clients.includes(client)) continue;
+      const { before, after, status, frames } = lessonDom(gpu.canvas);
+      const search = new URLSearchParams({ scene: key });
+      if (mode) search.set("mode", mode);
+      window.location = { search: `?${search}` };
+      const open = (visit) => import(`${entry}#${search}&visit=${visit}`);
+      const frame = (time, message = "") => {
+        assert.equal(frames.size, 1, `${search}: ${status.textContent}`);
+        const [[id, draw]] = frames;
+        frames.delete(id);
+        draw(time);
+        assert.equal(status.textContent, message, String(search));
+      };
+
+      await open(1);
+      assert.equal(document.title, `DEGU | ${title}`);
+      const firstPass = gpu.clearColors.length;
+      const firstDraw = gpu.drawTransforms.length;
+      frame(100);
+      assert.equal(gpu.clearColors.length, firstPass + 1, String(search));
+      const animated = key === "pivot" || key === "four-clocks";
+      assert.equal(frames.size, animated ? 1 : 0);
+      const hasExtent = ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"].includes(key);
+      const extent = before.querySelector("#extent");
+      assert.equal(Boolean(extent), hasExtent);
+      assert.equal(Boolean(before.querySelector("#triangle-display")), key === "triangle-edges");
+
+      if (extent) {
+        if (key === "rgb-triangle") {
+          const original = gpu.vertexUploads.at(-1);
+          before.querySelectorAll("[data-vertex]")[0].dispatchEvent(new Event("click"));
+          frame(120);
+          assert.notDeepEqual(gpu.vertexUploads.at(-1), original, String(search));
+        }
+        const passes = gpu.clearColors.length;
+        extent.value = "width";
+        extent.dispatchEvent(new Event("change"));
+        frame(150, "Rendering paused at zero size.");
+        assert.equal(gpu.clearColors.length, passes, String(search));
+        window.dispatchEvent(new Event("pagehide"));
+        await open(2);
+        assert.equal(before.querySelector("#extent").value, "canvas");
+        frame(10_000);
+        assert.equal(gpu.clearColors.length, passes + 1, String(search));
+      } else if (animated) {
+        const initialPose = structuredClone(gpu.drawTransforms.slice(firstDraw));
+        frame(150);
+        const pause = before.querySelector("#pivot-pause") ?? after.querySelectorAll("[data-clock-pause]")[0];
+        pause.dispatchEvent(new Event("click"));
+        assert.match(pause.textContent, /^Resume/);
+        window.dispatchEvent(new Event("pagehide"));
+        assert.equal(frames.size, 0);
+        assert.equal(pause.disabled, true);
+        await open(2);
+        const freshPause = before.querySelector("#pivot-pause") ?? after.querySelectorAll("[data-clock-pause]")[0];
+        assert.match(freshPause.textContent, /^(Pause|Freeze)/);
+        const reopenedDraw = gpu.drawTransforms.length;
+        frame(10_000);
+        assert.deepEqual(gpu.drawTransforms.slice(reopenedDraw), initialPose);
+        assert.equal(frames.size, 1);
+      }
+      window.dispatchEvent(new Event("pagehide"));
+      assert.equal(frames.size, 0);
+    }
+  }
+});
+
+test("Surface clear submits the same colors after zero-size suspension in both clients", async () => {
+  const { mountSurfaceClear } = await loadTypeScriptScene();
+  const expected = [{ r: 0, g: 0, b: 1, a: 1 }, { r: 1, g: 0.52, b: 0, a: 1 }];
+  for (const mount of [mountSurfaceClear, (canvas) => mountRustDemo(canvas, "surface-clear")]) {
+    const { canvas, clearColors, draws } = recordWebGpu();
+    const demo = await mount(canvas);
+    try {
+      demo.draw(64, 64);
+      demo.draw(0, 64);
+      demo.toggleColor();
+      demo.draw(0, 64);
+      assert.equal(clearColors.length, 1);
+      demo.draw(64, 64);
+      assert.deepEqual(clearColors, expected);
+      assert.deepEqual(draws, []);
+    } finally {
+      demo.dispose();
+    }
+  }
+});
 
 test("both web clients render clear and geometry through an sRGB canvas view", async () => {
   const { mountPlanarPrimitives } = await loadTypeScriptScene("planar-primitives");

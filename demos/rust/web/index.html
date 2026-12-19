@@ -3,144 +3,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DEGU | Surface clear</title>
+<link rel="icon" href="./degu.ico?v=3" sizes="any">
+<link rel="icon" href="./degu-favicon.svg?v=3" type="image/svg+xml">
 <link rel="stylesheet" href="./surface.css">
 <main>
-  <h1>Surface clear</h1>
+  <h1 class="degu-heading"><img src="./degu-white.svg?v=3" alt="" width="36" height="36"><span id="lesson-title">Surface clear</span></h1>
   <p>Drag the bottom-right corner to resize the canvas.</p>
-  <p id="quad-lesson" hidden>Six indices form two triangles from four shared corners. Change the diagonal to see how the center color changes.</p>
-  <p id="edges-lesson" hidden>Each triangle contributes three line segments. Switch to Lines or Overlay, then change the diagonal to see which corners the indices connect.</p>
-  <p id="pivot-lesson" hidden>The ring marks the fixed origin and the cross marks the movable pivot. Focus the canvas to use the arrow keys. Pause and change the order to compare spinning in place and orbiting.</p>
-  <p id="four-clocks-lesson" hidden>Each row shares one clock face. Freeze a clock and watch its neighbor keep moving. The controls follow reading order, starting at the top left.</p>
-  <p id="planar-lesson" hidden>Lower the segment count to see the disk fan or the ring's two triangles per sector. Switch to Lines and follow the closing sector back to the first vertices.</p>
-  <p id="axes-lesson" hidden>X is red and Y is green. Move or turn the rectangle to see which axes follow it. Focus the canvas to use the arrow keys.</p>
-  <div class="controls">
-    <button id="toggle" disabled>Toggle color</button>
-    <span id="triangle-controls" hidden>
-      <button data-vertex disabled>Change top color</button>
-      <button data-vertex disabled>Change bottom-left color</button>
-      <button data-vertex disabled>Change bottom-right color</button>
-      <label>Geometry
-        <select id="geometry" disabled>
-          <option value="primitive">Primitive</option>
-          <option value="vertices">Explicit vertices</option>
-        </select>
-      </label>
-    </span>
-    <span id="quad-controls" hidden>
-      <label id="display-control" hidden>Display
-        <select id="triangle-display" disabled>
-          <option value="fill">Fill</option>
-          <option value="lines">Lines</option>
-          <option value="overlay">Overlay</option>
-        </select>
-      </label>
-      <label>Geometry
-        <select id="quad-geometry" disabled>
-          <option value="primitive">Primitive</option>
-          <option value="vertices">Explicit mesh</option>
-        </select>
-      </label>
-      <label>Diagonal
-        <select id="diagonal" disabled>
-          <option value="tl-br">Top-left to bottom-right</option>
-          <option value="bl-tr">Bottom-left to top-right</option>
-        </select>
-      </label>
-      <button id="invalid-index" disabled>Try invalid index</button>
-    </span>
-    <span id="pivot-controls" hidden>
-      <button data-pivot-move value="left" aria-label="Move left" disabled>←</button>
-      <button data-pivot-move value="up" aria-label="Move up" disabled>↑</button>
-      <button data-pivot-move value="down" aria-label="Move down" disabled>↓</button>
-      <button data-pivot-move value="right" aria-label="Move right" disabled>→</button>
-      <button id="pivot-pause" disabled>Pause rotation</button>
-      <label>Operation order
-        <select id="pivot-order" disabled>
-          <option value="rotate-first">Rotate → Shift</option>
-          <option value="translate-first">Shift → Rotate</option>
-        </select>
-      </label>
-      <label>Display
-        <select id="pivot-display" disabled>
-          <option value="fill">Fill</option>
-          <option value="lines">Lines</option>
-        </select>
-      </label>
-    </span>
-    <label id="extent-control" for="extent">Render size
-      <select id="extent" disabled>
-        <option value="canvas">Canvas size</option>
-        <option value="width">Zero width</option>
-        <option value="height">Zero height</option>
-      </select>
-    </label>
-  </div>
-  <div id="axes-controls" class="controls" hidden>
-    <span class="controls" role="group" aria-label="Move figure">
-      <button data-axes-move value="left" aria-label="Move left" disabled>←</button>
-      <button data-axes-move value="up" aria-label="Move up" disabled>↑</button>
-      <button data-axes-move value="down" aria-label="Move down" disabled>↓</button>
-      <button data-axes-move value="right" aria-label="Move right" disabled>→</button>
-    </span>
-    <span class="controls" role="group" aria-label="Turn figure">
-      <button data-axes-turn value="1" disabled>Turn left</button>
-      <button data-axes-turn value="-1" disabled>Turn right</button>
-    </span>
-    <label><input id="axes-local" type="checkbox" disabled> Local axes</label>
-    <label><input id="axes-world" type="checkbox" disabled> World axes</label>
-    <span>
-      <label for="axes-length">Axis length</label>
-      <output id="axes-length-value" for="axes-length"></output>
-      <input id="axes-length" type="range" disabled>
-    </span>
-    <span>
-      <label for="axes-spacing">Grid spacing</label>
-      <output id="axes-spacing-value" for="axes-spacing"></output>
-      <input id="axes-spacing" type="range" disabled>
-    </span>
-  </div>
-  <div class="surface"><canvas id="surface" aria-label="WebGPU clear color"></canvas></div>
-  <div id="four-clocks-controls" class="controls" hidden>
-    <button data-clock-pause disabled>Freeze clock 1</button>
-    <button data-clock-pause disabled>Freeze clock 2</button>
-    <button data-clock-pause disabled>Freeze clock 3</button>
-    <button data-clock-pause disabled>Freeze clock 4</button>
-    <label>Display
-      <select id="clock-display" disabled>
-        <option value="fill">Fill</option>
-        <option value="lines">Lines</option>
-      </select>
-    </label>
-  </div>
-  <div id="planar-controls" class="controls" hidden>
-    <label>Shape
-      <select id="planar-shape" disabled>
-        <option value="triangle">Triangle</option>
-        <option value="rectangle">Rectangle</option>
-        <option value="circle" selected>Circle</option>
-        <option value="ring">Ring</option>
-      </select>
-    </label>
-    <label for="planar-size">Size <output id="planar-size-value" for="planar-size"></output></label>
-    <input id="planar-size" type="range" disabled>
-    <label for="planar-segments">Segments <output id="planar-segments-value" for="planar-segments"></output></label>
-    <input id="planar-segments" type="range" disabled>
-    <label>Color
-      <select id="planar-color" disabled>
-        <option value="solid">Solid</option>
-        <option value="vertex">Vertex colors</option>
-      </select>
-    </label>
-    <label>Display
-      <select id="planar-display" disabled>
-        <option value="fill">Fill</option>
-        <option value="lines">Lines</option>
-        <option value="overlay">Overlay</option>
-      </select>
-    </label>
-  </div>
-  <output id="planar-winding" aria-live="polite"></output>
-  <output id="index-feedback"></output>
+  <div id="lesson-controls"></div>
+  <div class="surface"><canvas id="surface" aria-label="WebGPU canvas"></canvas></div>
+  <div id="lesson-controls-after"></div>
   <p id="status" role="status">Starting WebGPU…</p>
 </main>
 <script type="module" src="./main.mjs"></script>

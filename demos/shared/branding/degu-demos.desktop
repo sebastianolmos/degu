@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DEGU Lessons
+Exec=degu-demos
+Icon=degu
+Terminal=false
+Categories=Education;Graphics;
+StartupWMClass=degu-demos

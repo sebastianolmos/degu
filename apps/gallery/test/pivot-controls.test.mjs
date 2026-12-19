@@ -5,6 +5,7 @@ test("Pivot controls schedule one clock, pause at zero size and clean up on navi
   class Element extends EventTarget {
     disabled = true;
     setAttribute() {}
+    removeAttribute() {}
   }
   const canvas = new Element();
   canvas.parentElement = { classList: new Set() };
@@ -20,6 +21,9 @@ test("Pivot controls schedule one clock, pause at zero size and clean up on navi
     },
     querySelectorAll: () => move,
   });
+  const slot = document.querySelector("#lesson-controls");
+  slot.querySelector = (selector) => document.querySelector(selector);
+  slot.querySelectorAll = () => move;
   globalThis.window = Object.assign(new EventTarget(), { devicePixelRatio: 2 });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: {} } });
   const frames = new Map();
@@ -50,8 +54,8 @@ test("Pivot controls schedule one clock, pause at zero size and clean up on navi
   }
 
   const calls = [];
-  const { mountSurfaceControls } = await import("../../../demos/rust/web/surface-controls.mjs");
-  await mountSurfaceControls(async () => ({
+  const { mountDemoPage } = await import("../../../demos/rust/web/demo-page.mjs");
+  await mountDemoPage(async () => ({
     move: (...direction) => calls.push(direction),
     setPaused: (paused) => calls.push(paused),
     setTranslateFirst: (first) => calls.push(first),
@@ -60,7 +64,7 @@ test("Pivot controls schedule one clock, pause at zero size and clean up on navi
     dispose: () => calls.push("disposed"),
   }), "pivot");
 
-  assert.equal(elements.get("#extent-control").hidden, true);
+  assert.doesNotMatch(slot.innerHTML, /id="extent"/);
   assert.deepEqual(frame(100), [128, 128, 0]);
   assert.deepEqual(frame(150), [128, 128, 0.05]);
   assert.equal(fire(canvas, "keydown", { key: "ArrowUp" }).defaultPrevented, true);

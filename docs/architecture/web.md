@@ -29,6 +29,19 @@ Each web artifact includes its own compiled core. Load only the selected mode. D
 
 Send typed arrays in bulk. State when the source may be reused. Avoid JS calls per vertex and persistent views into growable Wasm memory. Measure before adding shared memory or command batching. Deliver callbacks outside active Rust borrows. On dispose cancel animation requests and unregister input, UI and callbacks. Leave the canvas with the page.
 
+The gallery and standalone Rust/Wasm page share a
+[browser page entry](../../demos/rust/web/demo-page.mjs) and a
+[canvas host](../../demos/rust/web/canvas-host.mjs). A lesson panel supplies
+controls and its frame policy. The host mounts the selected client, converts
+canvas dimensions to physical pixels, schedules frames and releases the
+mounted lesson and its event listeners on page departure.
+
+The demo Wasm module resolves the scene key through
+[`mount_lesson`](../../demos/rust/src/browser.rs). The two pilot lessons keep
+their bindings beside the scene and share one browser panel per lesson with
+TypeScript. A temporary panel adapter serves the remaining lessons during
+the [migration](../planning/demo-hosts-and-gallery.md).
+
 ## 2. Errors and recovery
 
 Use domain Result values in Rust. Translate once in degu-web and normalize into DeguError extending Error. Synchronous failures throw. Async failures reject. Signal later loop failures through a view channel. Preserve user callback causes and redact credentials. Codes and documented detail fields are stable. Message text can evolve. Reserve panic for internal defects.

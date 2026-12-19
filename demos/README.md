@@ -1,4 +1,4 @@
-# Example verification
+# Demo authoring and verification
 
 Use the [launch guide](../docs/development/setup.md) and open the relevant
 checklist below. Compare native Rust, Rust/Wasm, and TypeScript. For any
@@ -11,6 +11,80 @@ Use the [shared test commands](../docs/development/testing.md#local-automated-ch
 for the full suites. For targeted regressions, pass the named readback to
 `cargo test --locked -p degu-gfx <test-name> -- --ignored` or run the linked
 Node test file after the web setup.
+
+## Add a lesson
+
+Use Planar primitives as the reference for a lesson that runs in all three
+clients. During authoring, use one public key for the command, URLs and
+registries. For this lesson the key is `planar-primitives`.
+
+1. Add the roadmap entry and add the lesson's key, step, title, tags,
+   supported clients and description to the [shared catalog](shared/catalog.json).
+   The gallery derives its index, navigation order and client links from
+   that entry.
+2. Declare the Rust module in [`scenes/mod.rs`](rust/src/scenes/mod.rs).
+   Put the shared scene and native entry in
+   [`scenes/planar_primitives/mod.rs`](rust/src/scenes/planar_primitives/mod.rs)
+   and the Wasm bindings in
+   [`scenes/planar_primitives/browser.rs`](rust/src/scenes/planar_primitives/browser.rs).
+   A simple lesson whose scene and target-specific code are easy to follow
+   together can use a single `scenes/<snake_case>.rs`.
+3. Declare the native `NativeEntry` in the scene and register it in
+   [`native/registry.rs`](rust/src/native/registry.rs). In
+   [`browser.rs`](rust/src/browser.rs), add the key and browser adapter to
+   the `mount_lesson` dispatch. For Planar primitives these entries select
+   `planar_primitives::NATIVE` and `BrowserPlanar`.
+4. Implement the independent TypeScript scene using `@degu-gfx/core`.
+   Export the mount through the demo workspace's
+   [package exports](typescript/package.json) and register its lazy loader in
+   the [gallery's TypeScript registry](../apps/gallery/typescript-scenes.mjs).
+   Planar primitives exports
+   [`mountPlanarPrimitives`](typescript/src/scenes/planar-primitives.ts).
+5. Write the lesson's [browser panel](rust/web/lessons/planar-primitives.mjs)
+   and register its loader in [`demo-page.mjs`](rust/web/demo-page.mjs).
+   Both gallery clients and the standalone Rust/Wasm page use this panel.
+   Keep its instructions, accessible labels, input handlers and Rust adapter
+   together. The gallery and standalone HTML pages supply the page shell.
+6. Put data and teaching WGSL used by both languages in [`demos/shared/`](shared/).
+   Planar primitives reads [one JSON file](shared/planar-primitives.json) from
+   both scenes. Put reusable Rust demo code in a private module under
+   `demos/rust/src/`. For example, Pivot and Indexed quad both import
+   [`quad_geometry.rs`](rust/src/quad_geometry.rs), which loads the demo quad
+   and constructs its mesh.
+7. Add the lesson key and interaction checklist to this index. Keep native
+   scene tests beside the Rust code and browser panel or rendering regressions
+   in [`apps/gallery/test/`](../apps/gallery/test/). Use the
+   [shared verification guide](../docs/development/testing.md#verify-a-demo-registration)
+   to check launch, controls and rendering for each supported client.
+
+### Trace the launch and a control
+
+- **Native Rust.** From the repository root, run
+  `cargo run --locked -p degu-demos -- planar-primitives`. The native registry
+  resolves the key to the scene's entry and the window host mounts it.
+  The scene maps **Down/Up** to a segment change and requests a redraw.
+- **Rust/Wasm.** Open
+  [the gallery's Rust/Wasm link](http://127.0.0.1:5173/?mode=rust&scene=planar-primitives)
+  or the [standalone link](http://127.0.0.1:8000/?scene=planar-primitives) after
+  [starting the corresponding server](../docs/development/setup.md#run-the-gallery).
+  The panel loader receives the key, and `mountRustDemo` passes it to
+  `mount_lesson`. The panel adapts `setPlanar` to `BrowserPlanar.set_planar`,
+  which validates the input and calls `PlanarDemo::update`.
+- **TypeScript.** Open
+  [the gallery's TypeScript link](http://127.0.0.1:5173/?mode=typescript&scene=planar-primitives).
+  The gallery resolves the same key to `mountPlanarPrimitives`. Its returned
+  `setPlanar` validates the input and updates the mesh through the public facade.
+
+To walk through adding a control, consider a **Reset segments** button for
+the disk and ring. Put it in the shared panel and bind its listener in
+`connect` with the supplied listener options. Read the initial value from
+the same controls data as the slider, set the slider to that value and call
+the existing change handler. The handler submits the settings to
+the selected client's `setPlanar`, updates the winding readout and schedules
+a redraw. A native keyboard equivalent would update the same segment setting
+in `NativeLesson::key_pressed`. Check the reset value and readout in both
+browser clients, then verify the native shortcut and the rendered segment
+count. Existing host lifecycle and registration cover this control.
 
 ## Scene keys and checklists
 
@@ -25,6 +99,42 @@ Node test file after the web setup.
 | 007 | `four-clocks` | [Four clocks](#four-clocks) |
 | 008 | `planar-primitives` | [Planar primitives](#planar-primitives) |
 | 009 | `local-world-axes` | [Local and world axes](#local-and-world-axes) |
+
+## Browser host regression
+
+Use the [gallery and standalone launch commands](../docs/development/setup.md#run-the-gallery)
+with a WebGPU-capable browser. Open each key above that has a browser lesson
+through a direct link in both gallery modes and on the standalone Rust/Wasm
+page. Switch clients in the gallery and confirm the same lesson opens.
+
+- In RGB triangle, Indexed quad and Triangle edges, use both zero-size
+  options and restore Canvas size. The selected colors, diagonal or display
+  should reappear. Try the invalid index and confirm the drawn mesh stays visible.
+- In Pivot, focus the canvas, move the pivot with the arrow keys and pause
+  the rotation. In Four clocks, freeze one clock and check its neighbor
+  keeps moving. Leave each lesson while it is animating, then reopen it
+  using its scene link. The controls and initial pose should reset.
+- In Planar primitives, select Ring and Lines, then lower the segment
+  count. The closing sector and winding readout should follow the new mesh.
+
+## Gallery navigation regression
+
+Start at the [gallery index](http://127.0.0.1:5173/) after launching Vite.
+
+1. Search for `RGB triangle`, `007` and `mesh`. Choose a topic, search for a
+   term with no results, and clear the search to see that topic's lessons again.
+2. Open a result, switch clients and use Previous, Next and All lessons.
+   Use the browser's Back and Forward buttons. The search or lesson should
+   match each URL. Open a direct scene link in a new tab.
+3. Tab through the links and controls. Check visible focus on the canvas
+   in Pivot or Local and world axes. On a wide window the controls should sit
+   beside the canvas. On a narrow window they should appear below it.
+   Use the controls and resize the canvas to confirm it still redraws.
+4. To check production paths, run `npm run build` from the repository root
+   and serve the parent directory with
+   `python -m http.server 8000 --bind 127.0.0.1 --directory apps/gallery`.
+   Open the [gallery at /dist/](http://127.0.0.1:8000/dist/) and open the
+   same lesson in both clients.
 
 ## Surface clear
 
@@ -44,7 +154,7 @@ Node test file after the web setup.
    [Surface clear size controls](#surface-clear) to change a color during each
    zero-size pause and check its value on recovery.
 
-Readback `renders_interpolated_triangle`. [Rust scene](rust/src/scenes/rgb_triangle.rs) · [TypeScript scene](typescript/src/scenes/rgb-triangle.ts)
+Readback `renders_interpolated_triangle`. [Rust scene](rust/src/scenes/rgb_triangle/mod.rs) · [TypeScript scene](typescript/src/scenes/rgb-triangle.ts)
 
 ## Indexed quad
 
@@ -58,7 +168,7 @@ Readback `renders_interpolated_triangle`. [Rust scene](rust/src/scenes/rgb_trian
    zero height. Change the diagonal or geometry and check the new selection
    after restoring the surface.
 
-Readback `renders_both_quad_diagonals_and_preserves_the_frame_on_invalid_input`. [Rust scene](rust/src/scenes/indexed_quad.rs) · [TypeScript scene](typescript/src/scenes/indexed-quad.ts) · [Web regressions](../apps/gallery/test/indexed-mesh.test.mjs)
+Readback `renders_both_quad_diagonals_and_preserves_the_frame_on_invalid_input`. [Rust scene](rust/src/scenes/indexed_quad/mod.rs) · [TypeScript scene](typescript/src/scenes/indexed-quad.ts) · [Web regressions](../apps/gallery/test/indexed-mesh.test.mjs)
 
 ## Triangle edges
 
@@ -86,7 +196,7 @@ Readback `renders_triangle_edges_in_lines_and_overlay`. The lesson reuses the In
 
 Readbacks `renders_both_pivot_orders_and_preserves_the_frame_on_invalid_transform`
 and `draws_filled_guides_independently_of_the_geometry_transform_and_display`.
-[Rust scene](rust/src/scenes/pivot.rs) · [TypeScript scene](typescript/src/scenes/pivot.ts) · [Web rendering](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/pivot-controls.test.mjs)
+[Rust scene](rust/src/scenes/pivot/mod.rs) · [TypeScript scene](typescript/src/scenes/pivot.ts) · [Web rendering](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/pivot-controls.test.mjs)
 
 ## Four clocks
 
@@ -100,7 +210,7 @@ and `draws_filled_guides_independently_of_the_geometry_transform_and_display`.
    Resize or hide and restore the view. The square composition stays centered
    and the clocks resume without catching up. A fresh mount starts them all.
 
-Readback `renders_four_placements_with_independent_transforms`. [Rust scene](rust/src/scenes/four_clocks.rs) · [TypeScript scene](typescript/src/scenes/four-clocks.ts) · [Web rendering and shared meshes](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/four-clocks-controls.test.mjs)
+Readback `renders_four_placements_with_independent_transforms`. [Rust scene](rust/src/scenes/four_clocks/mod.rs) · [TypeScript scene](typescript/src/scenes/four-clocks.ts) · [Web rendering and shared meshes](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/four-clocks-controls.test.mjs)
 
 ## Planar primitives
 
@@ -120,7 +230,7 @@ Readback `renders_four_placements_with_independent_transforms`. [Rust scene](rus
 Readback `renders_the_planar_ring_closing_sector_and_preserves_its_hole`.
 For generator validation, run `cargo test --locked -p degu-gfx rectangle`
 and filter the web regressions by `public rectangle primitive`.
-[Rust scene](rust/src/scenes/planar_primitives.rs) · [TypeScript scene](typescript/src/scenes/planar-primitives.ts) · [Web rendering and generator](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/planar-primitives-controls.test.mjs)
+[Rust scene](rust/src/scenes/planar_primitives/mod.rs) · [TypeScript scene](typescript/src/scenes/planar-primitives.ts) · [Web rendering and generator](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/planar-primitives-controls.test.mjs)
 
 ## Local and world axes
 
@@ -150,4 +260,4 @@ accepts `?scene=local-world-axes`.
    confirm that the selected lesson reopens at the same initial pose.
 
 Readback `renders_fixed_world_inspection_and_axes_attached_to_the_main_geometry`.
-[Rust scene](rust/src/scenes/local_world_axes.rs) · [TypeScript scene](typescript/src/scenes/local-world-axes.ts) · [Web rendering](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/local-world-axes-controls.test.mjs)
+[Rust scene](rust/src/scenes/local_world_axes/mod.rs) · [TypeScript scene](typescript/src/scenes/local-world-axes.ts) · [Web rendering](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/local-world-axes-controls.test.mjs)

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DEGU Isolated Consumer
+Exec=isolated-degu-native
+Icon=degu
+Terminal=false
+Categories=Education;Graphics;
+StartupWMClass=isolated-degu-native

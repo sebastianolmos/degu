@@ -1,0 +1,66 @@
+[
+  {
+    "key": "surface-clear",
+    "step": "001",
+    "title": "Surface clear",
+    "tags": ["window", "web"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Change the clear color and see how it survives resize and a paused surface."
+  },
+  {
+    "key": "rgb-triangle",
+    "step": "002",
+    "title": "RGB triangle",
+    "tags": ["2D", "color"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Change the vertex colors and watch them blend across a triangle."
+  },
+  {
+    "key": "indexed-quad",
+    "step": "003",
+    "title": "Indexed quad",
+    "tags": ["2D", "mesh"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Switch the diagonal of two triangles that share four vertices."
+  },
+  {
+    "key": "triangle-edges",
+    "step": "004",
+    "title": "Triangle edges",
+    "tags": ["2D", "debug"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Inspect the edges implied by the indices in fill, lines and overlay modes."
+  },
+  {
+    "key": "pivot",
+    "step": "006",
+    "title": "Pivot",
+    "tags": ["2D", "scene"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Reverse the order of rotation and translation to compare spinning and orbiting."
+  },
+  {
+    "key": "four-clocks",
+    "step": "007",
+    "title": "Four clocks",
+    "tags": ["2D", "scene"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Freeze individual clocks to see how shared meshes can have independent poses."
+  },
+  {
+    "key": "planar-primitives",
+    "step": "008",
+    "title": "Planar primitives",
+    "tags": ["2D", "mesh"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Compare triangles, rectangles, disks and rings while changing size and tessellation."
+  },
+  {
+    "key": "local-world-axes",
+    "step": "009",
+    "title": "Local and world axes",
+    "tags": ["2D", "debug"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Move and turn a rectangle to compare its local axes with the fixed world grid."
+  }
+]

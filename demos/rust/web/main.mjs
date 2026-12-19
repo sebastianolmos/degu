@@ -1,5 +1,5 @@
 import { mountRustDemo } from "./rust-demo.mjs";
-import { mountSurfaceControls } from "./surface-controls.mjs";
+import { mountDemoPage } from "./demo-page.mjs";
 
 const scene = new URLSearchParams(window.location.search).get("scene") ?? "surface-clear";
-await mountSurfaceControls((canvas) => mountRustDemo(canvas, scene), scene);
+await mountDemoPage(mountRustDemo, scene);

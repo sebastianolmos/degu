@@ -1,6 +1,9 @@
 //! Two indexed clock faces supply four placements. Each clock's phase belongs to
 //! the demo, and each placement sends its own affine transform to the renderer.
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod browser;
+
 use std::f32::consts::TAU;
 
 use degu_gfx::{
@@ -12,7 +15,7 @@ type Point = [f32; 2];
 type Color = [f32; 3];
 
 fn data() -> Value {
-    serde_json::from_str(include_str!("../../../shared/four-clocks.json"))
+    serde_json::from_str(include_str!("../../../../shared/four-clocks.json"))
         .expect("valid clock data")
 }
 
@@ -218,6 +221,62 @@ impl FourClocksDemo {
         let paused = if paused.is_empty() { "none" } else { &paused };
         let display = if self.lines { "Lines" } else { "Fill" };
         format!("DEGU 007 - Four clocks | 1-4: pause / resume | M: {display} | Paused: {paused}")
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use native::ENTRY as NATIVE;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use super::*;
+    use crate::native::{FrameMode, NativeEntry, NativeLesson, Redraw};
+    use winit::keyboard::Key;
+
+    pub(crate) const ENTRY: NativeEntry = NativeEntry {
+        key: "four-clocks",
+        title: "DEGU 007 - Four clocks",
+        size: [720, 720],
+        mount: |view| Ok(Box::new(FourClocksDemo::new(view)?)),
+    };
+
+    impl NativeLesson for FourClocksDemo {
+        fn initial_title(&self) -> Option<String> {
+            Some(self.title())
+        }
+
+        fn key_pressed(
+            &mut self,
+            key: Key<&str>,
+            _: &mut View,
+        ) -> Result<Option<Redraw>, ViewError> {
+            match key {
+                Key::Character("1") => self.toggle_pause(0),
+                Key::Character("2") => self.toggle_pause(1),
+                Key::Character("3") => self.toggle_pause(2),
+                Key::Character("4") => self.toggle_pause(3),
+                Key::Character("m" | "M") => self.lines = !self.lines,
+                _ => return Ok(None),
+            }
+            Ok(Some(Redraw::Title(self.title())))
+        }
+
+        fn frame_mode(&self) -> FrameMode {
+            if self.is_animating() {
+                FrameMode::Running
+            } else {
+                FrameMode::Paused
+            }
+        }
+
+        fn prepare_frame(
+            &mut self,
+            view: &mut View,
+            [width, height]: [u32; 2],
+            seconds: f32,
+        ) -> Result<(), ViewError> {
+            self.apply(view, width, height, seconds)
+        }
     }
 }
 

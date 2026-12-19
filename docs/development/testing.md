@@ -35,6 +35,28 @@ node --test apps/gallery/test
 npm run build
 ```
 
+## Verify a demo registration
+
+Use the [authoring checklist](../../demos/README.md#add-a-lesson) to trace
+the same key from the catalog to each supported client. Generate both Wasm
+modules and build the gallery before running the Node suite to check the
+current production bundle as well as source entry points.
+
+- The native workspace tests check every advertised native key against the
+  [native registry](../../demos/rust/src/native/registry.rs).
+- The [catalog tests](../../apps/gallery/test/catalog.test.mjs) compare
+  catalog data with the roadmap and cover client links, TypeScript mounts
+  and deployment-subpath assets.
+- The [direct-link and rendering tests](../../apps/gallery/test/indexed-mesh.test.mjs)
+  mount every advertised browser lesson through both gallery modes and
+  standalone Rust/Wasm where applicable. They run real Wasm with simulated
+  WebGPU. Keep scene-specific control and lifecycle tests in
+  [the gallery test suite](../../apps/gallery/test/).
+
+Use the [lesson checklists](../../demos/README.md#scene-keys-and-checklists)
+for separate native, Rust/Wasm and TypeScript visual runs. Use windowless GPU
+readbacks for changes that affect submitted geometry or rendered output.
+
 ## sRGB presentation
 
 From the repository root, run the native adapter readback below. It renders

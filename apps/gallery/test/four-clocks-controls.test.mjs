@@ -5,11 +5,11 @@ test("Four clocks keeps one frame loop and routes independent pause and display 
   class Element extends EventTarget {
     disabled = true;
     setAttribute() {}
+    removeAttribute() {}
   }
 
   const canvas = new Element();
-  const classes = new Set();
-  canvas.parentElement = { classList: { add: (...names) => names.forEach((name) => classes.add(name)) } };
+  canvas.parentElement = {};
   let size = { width: 720, height: 720 };
   canvas.getBoundingClientRect = () => size;
   const elements = new Map([["#surface", canvas]]);
@@ -25,6 +25,9 @@ test("Four clocks keeps one frame loop and routes independent pause and display 
       return buttons;
     },
   });
+  const slot = document.querySelector("#lesson-controls-after");
+  slot.querySelector = (selector) => document.querySelector(selector);
+  slot.querySelectorAll = (selector) => document.querySelectorAll(selector);
   globalThis.window = Object.assign(new EventTarget(), { devicePixelRatio: 2 });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: {} } });
 
@@ -41,8 +44,8 @@ test("Four clocks keeps one frame loop and routes independent pause and display 
     disconnect() { observerDisconnected = true; }
   };
   const calls = [];
-  const { mountSurfaceControls } = await import("../../../demos/rust/web/surface-controls.mjs");
-  await mountSurfaceControls(async () => ({
+  const { mountDemoPage } = await import("../../../demos/rust/web/demo-page.mjs");
+  await mountDemoPage(async () => ({
     setPaused: (...args) => calls.push(["paused", ...args]),
     setLines: (value) => calls.push(["lines", value]),
     draw: (...args) => calls.push(["draw", ...args]),
@@ -59,10 +62,9 @@ test("Four clocks keeps one frame loop and routes independent pause and display 
 
   const click = (button) => button.dispatchEvent(new Event("click"));
   const display = elements.get("#clock-display");
-  assert.equal(elements.get("#extent-control").hidden, true);
-  assert.equal(elements.get("#extent").disabled, true);
-  assert.ok(classes.has("square-surface"));
-  assert.ok(classes.has("four-clocks-surface"));
+  assert.doesNotMatch(slot.innerHTML, /id="extent"/);
+  assert.equal(elements.has("#extent"), false);
+  assert.equal(canvas.parentElement.className, "surface square-surface four-clocks-surface");
   assert.ok(buttons.every((button) => !button.disabled));
   draw(100, 1440, 1440, 0);
   draw(150, 1440, 1440, 0.05);

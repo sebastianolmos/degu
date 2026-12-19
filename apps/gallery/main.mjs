@@ -1,59 +1,41 @@
 import "../../demos/rust/web/surface.css";
-import { mountSurfaceControls } from "../../demos/rust/web/surface-controls.mjs";
+import "./gallery.css";
+import logoUrl from "../../assets/branding/degu-transparente.svg?url&no-inline";
+import faviconUrl from "../../demos/rust/web/degu-favicon.svg?url&no-inline";
+import fallbackIconUrl from "../../demos/rust/web/degu.ico?url&no-inline";
+import { mountDemoPage } from "../../demos/rust/web/demo-page.mjs";
+import { mountIndex } from "./lesson-index.mjs";
+import { configureNavigation } from "./navigation.mjs";
+import { typescriptScenes } from "./typescript-scenes.mjs";
 
-const params = new URLSearchParams(window.location.search);
-const mode = params.get("mode") ?? "rust";
-const scenes = ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges", "pivot", "four-clocks", "planar-primitives", "local-world-axes"];
-const requestedScene = params.get("scene");
-const scene = scenes.includes(requestedScene) ? requestedScene : "surface-clear";
-const sceneQuery = (key) => key === "surface-clear" ? "" : `&scene=${key}`;
+document.querySelector("#catalog-logo").src = logoUrl;
+document.querySelector("#lesson-logo").src = logoUrl;
+document.querySelector("#favicon").href = faviconUrl;
+document.querySelector("#fallback-icon").href = fallbackIconUrl;
 
-for (const client of ["rust", "typescript"]) {
-  document.querySelector(`#${client}-mode`).href = `?mode=${client}${sceneQuery(scene)}`;
-}
-const sceneMode = mode === "typescript" ? "typescript" : "rust";
-for (const key of scenes) {
-  const link = document.querySelector(`#${key}-scene`);
-  link.href = `?mode=${sceneMode}${sceneQuery(key)}`;
-  if (key === scene) link.setAttribute("aria-current", "page");
-}
-
-if (mode === "rust") {
-  document.querySelector("#rust-mode").setAttribute("aria-current", "page");
-  await mountSurfaceControls(async (canvas) => {
-    const { mountRustDemo } = await import("../../demos/rust/web/rust-demo.mjs");
-    return mountRustDemo(canvas, scene);
-  }, scene);
-} else if (mode === "typescript") {
-  document.querySelector("#typescript-mode").setAttribute("aria-current", "page");
-  await mountSurfaceControls(async (canvas) => {
-    if (scene === "local-world-axes") {
-      const { mountLocalWorldAxes } = await import("@degu-gfx/demo-typescript/local-world-axes");
-      return mountLocalWorldAxes(canvas);
-    }
-    if (scene === "planar-primitives") {
-      const { mountPlanarPrimitives } = await import("@degu-gfx/demo-typescript/planar-primitives");
-      return mountPlanarPrimitives(canvas);
-    }
-    if (scene === "four-clocks") {
-      const { mountFourClocks } = await import("@degu-gfx/demo-typescript/four-clocks");
-      return mountFourClocks(canvas);
-    }
-    if (scene === "pivot") {
-      const { mountPivot } = await import("@degu-gfx/demo-typescript/pivot");
-      return mountPivot(canvas);
-    }
-    if (scene === "rgb-triangle") {
-      const { mountRgbTriangle } = await import("@degu-gfx/demo-typescript/rgb-triangle");
-      return mountRgbTriangle(canvas);
-    }
-    if (scene === "indexed-quad" || scene === "triangle-edges") {
-      const { mountIndexedQuad } = await import("@degu-gfx/demo-typescript/indexed-quad");
-      return mountIndexedQuad(canvas);
-    }
-    const { mountSurfaceClear } = await import("@degu-gfx/demo-typescript");
-    return mountSurfaceClear(canvas);
-  }, scene);
+const route = configureNavigation(document, window.location.search);
+if (route.view === "index") {
+  mountIndex(document, window.history, route);
 } else {
-  document.querySelector("#status").textContent = "Choose Rust/Wasm or TypeScript to start the demo.";
+  const { mode, scene } = route;
+  const status = document.querySelector("#status");
+  const mounts = {
+    rust: async (canvas, key, lesson) => {
+      const { mountRustDemo } = await import("../../demos/rust/web/rust-demo.mjs");
+      return mountRustDemo(canvas, key, lesson);
+    },
+    typescript: async (canvas, key) => {
+      const mount = await typescriptScenes[key]();
+      return mount(canvas);
+    },
+  };
+  if (Object.hasOwn(mounts, mode)) {
+    try {
+      await mountDemoPage(mounts[mode], scene);
+    } catch (error) {
+      status.textContent = `Could not load the lesson. ${error?.message ?? error}`;
+    }
+  } else {
+    status.textContent = "Choose Rust/Wasm or TypeScript to start the demo.";
+  }
 }
