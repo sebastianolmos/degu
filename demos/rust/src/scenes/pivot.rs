@@ -160,6 +160,71 @@ impl PivotDemo {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use native::ENTRY as NATIVE;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use super::*;
+    use crate::native::{FrameMode, NativeEntry, NativeLesson, Redraw};
+    use winit::keyboard::{Key, NamedKey};
+
+    pub(crate) const ENTRY: NativeEntry = NativeEntry {
+        key: "pivot",
+        title: "DEGU 006 - Pivot",
+        size: [640, 640],
+        mount: |view| Ok(Box::new(PivotDemo::new(view)?)),
+    };
+
+    impl NativeLesson for PivotDemo {
+        fn initial_title(&self) -> Option<String> {
+            Some(self.title())
+        }
+
+        fn key_pressed(
+            &mut self,
+            key: Key<&str>,
+            _: &mut View,
+        ) -> Result<Option<Redraw>, ViewError> {
+            match key {
+                Key::Named(NamedKey::ArrowLeft) => self.move_by(-1, 0),
+                Key::Named(NamedKey::ArrowRight) => self.move_by(1, 0),
+                Key::Named(NamedKey::ArrowUp) => self.move_by(0, 1),
+                Key::Named(NamedKey::ArrowDown) => self.move_by(0, -1),
+                Key::Named(NamedKey::Space) => self.paused = !self.paused,
+                Key::Character("o" | "O") => self.translate_first = !self.translate_first,
+                Key::Character("m" | "M") => {
+                    self.display = if self.display == TriangleDisplay::Fill {
+                        TriangleDisplay::Lines
+                    } else {
+                        TriangleDisplay::Fill
+                    };
+                }
+                _ => return Ok(None),
+            }
+            Ok(Some(Redraw::Title(self.title())))
+        }
+
+        fn frame_mode(&self) -> FrameMode {
+            if self.paused {
+                FrameMode::Paused
+            } else {
+                FrameMode::Running
+            }
+        }
+
+        fn prepare_frame(
+            &mut self,
+            view: &mut View,
+            _: [u32; 2],
+            seconds: f32,
+        ) -> Result<(), ViewError> {
+            self.advance(seconds);
+            self.apply(view)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

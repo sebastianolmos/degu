@@ -61,3 +61,11 @@ Check the dependency tree and isolated package contents at 005. Add automated bo
 From the repository root, aim to launch native examples through one Cargo runner and web examples through one npm-managed gallery. Select examples by key and web client in the gallery. Unknown keys should enumerate valid choices. Use a simple page reload to switch web modes initially.
 
 Select host code using target configuration. Use additive Cargo features for optional capabilities and allow a consumer to disable the runner. Build each package for its own target so workspace feature unification cannot hide missing declarations. Build the demo library alone for Wasm.
+
+Native lessons declare their entry and implement input and frame policy in
+their scene modules. Register the entry in the
+[native registry](../../demos/rust/src/native/registry.rs).
+`cargo run --locked -p degu-demos -- <key>` resolves the entry there.
+Surface clear is the current fallback for an omitted or unknown key.
+The [native host](../../demos/rust/src/native.rs) applies window changes
+requested by the lesson and owns timing, resize and presentation.

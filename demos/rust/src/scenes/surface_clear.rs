@@ -30,3 +30,34 @@ impl ClearDemo {
         Ok(())
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use native::ENTRY as NATIVE;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use super::*;
+    use crate::native::{NativeEntry, NativeLesson, Redraw};
+    use winit::keyboard::{Key, NamedKey};
+
+    pub(crate) const ENTRY: NativeEntry = NativeEntry {
+        key: "surface-clear",
+        title: "DEGU 001 - Surface Clear",
+        size: [640, 480],
+        mount: |view| Ok(Box::new(ClearDemo::new(view)?)),
+    };
+
+    impl NativeLesson for ClearDemo {
+        fn key_pressed(
+            &mut self,
+            key: Key<&str>,
+            view: &mut View,
+        ) -> Result<Option<Redraw>, ViewError> {
+            if key == Key::Named(NamedKey::Space) {
+                self.toggle_color(view)?;
+                return Ok(Some(Redraw::Frame));
+            }
+            Ok(crate::scenes::extent_shortcut(&key))
+        }
+    }
+}

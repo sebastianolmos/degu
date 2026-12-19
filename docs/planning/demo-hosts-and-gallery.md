@@ -1,6 +1,6 @@
 # Demo hosts and gallery refactor
 
-**Status** · Step 1 implemented after 009 Local and world axes. Steps 2–6 are
+**Status** · Steps 1 and 2 implemented after 009 Local and world axes. Steps 3–6 are
 pending and can proceed one numbered step at a time. See the
 [current state](../status.md) for verification evidence.
 Suggested branch `refactor/demo-hosts-and-gallery`.
@@ -88,6 +88,19 @@ that the interface covers the existing timing needs.
 startup settings, input routing, resize and minimize or restore with the
 existing checklists. Static lessons draw on demand. Animated lessons retain
 pause and resume behavior and recover cleanly from a suspended surface.
+
+**Result** · The [native host](../../demos/rust/src/native.rs) dispatches
+keys to the mounted lesson and handles window lifetime, resize and frame
+timing. Lesson modules declare their entry and decide whether to draw on
+demand, keep animating or hold a paused frame. The
+[native registry](../../demos/rust/src/native/registry.rs) resolves all
+catalog entries advertised for native Rust. Omitted and unknown keys retain
+the Surface clear fallback. Automated checks cover catalog coverage, extent
+overrides and animation recovery. For the manual regression, use the
+[existing lesson checklists](../../demos/README.md#scene-keys-and-checklists)
+with the native launcher. Include the size controls in Surface clear,
+the arrows and axis toggles in Local and world axes, and pause, minimize
+and restore in Pivot and Four clocks.
 
 ### 3. Browser host and two pilot lessons
 

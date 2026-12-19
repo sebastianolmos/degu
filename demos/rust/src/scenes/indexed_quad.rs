@@ -113,6 +113,67 @@ impl QuadDemo {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use native::{ENTRY as NATIVE, TRIANGLE_EDGES as TRIANGLE_EDGES_NATIVE};
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use super::*;
+    use crate::native::{NativeEntry, NativeLesson, Redraw};
+    use winit::keyboard::{Key, NamedKey};
+
+    pub(crate) const ENTRY: NativeEntry = NativeEntry {
+        key: "indexed-quad",
+        title: "DEGU 003 - Indexed Quad",
+        size: [640, 640],
+        mount: |view| Ok(Box::new(QuadDemo::new(view, false)?)),
+    };
+
+    pub(crate) const TRIANGLE_EDGES: NativeEntry = NativeEntry {
+        key: "triangle-edges",
+        title: "DEGU 004 - Triangle Edges",
+        size: [640, 640],
+        mount: |view| Ok(Box::new(QuadDemo::new(view, true)?)),
+    };
+
+    impl NativeLesson for QuadDemo {
+        fn initial_title(&self) -> Option<String> {
+            Some(self.title())
+        }
+
+        fn key_pressed(
+            &mut self,
+            key: Key<&str>,
+            view: &mut View,
+        ) -> Result<Option<Redraw>, ViewError> {
+            match key {
+                Key::Named(NamedKey::Space) => {
+                    self.set_geometry(view, !self.explicit, self.alternate)?
+                }
+                Key::Character("d" | "D") => {
+                    self.set_geometry(view, self.explicit, !self.alternate)?
+                }
+                Key::Character("m" | "M") => {
+                    let display = match self.display {
+                        Some(TriangleDisplay::Fill) => TriangleDisplay::Lines,
+                        Some(TriangleDisplay::Lines) => TriangleDisplay::Overlay,
+                        Some(TriangleDisplay::Overlay) => TriangleDisplay::Fill,
+                        None => return Ok(None),
+                    };
+                    self.set_display(view, display);
+                }
+                Key::Character("i" | "I") => {
+                    let message = self.try_invalid_index(view)?;
+                    println!("{message}");
+                    return Ok(Some(Redraw::Title(format!("{message} | {}", self.title()))));
+                }
+                _ => return Ok(crate::scenes::extent_shortcut(&key)),
+            }
+            Ok(Some(Redraw::Title(self.title())))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

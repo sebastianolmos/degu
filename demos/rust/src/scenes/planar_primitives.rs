@@ -253,6 +253,89 @@ fn color(value: &serde_json::Value) -> [f32; 3] {
     serde_json::from_value(value.clone()).expect("RGB color")
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use native::ENTRY as NATIVE;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use super::*;
+    use crate::native::{NativeEntry, NativeLesson, Redraw};
+    use winit::keyboard::{Key, NamedKey};
+
+    pub(crate) const ENTRY: NativeEntry = NativeEntry {
+        key: "planar-primitives",
+        title: "DEGU 008 - Planar primitives",
+        size: [640, 640],
+        mount: |view| {
+            let demo = PlanarDemo::new(view)?;
+            println!(
+                "1–4: Triangle, Rectangle, Circle, Ring | Left/Right: size | Down/Up: segments | C: color | M: display"
+            );
+            Ok(Box::new(demo))
+        },
+    };
+
+    impl NativeLesson for PlanarDemo {
+        fn initial_title(&self) -> Option<String> {
+            Some(self.title())
+        }
+
+        fn key_pressed(
+            &mut self,
+            key: Key<&str>,
+            view: &mut View,
+        ) -> Result<Option<Redraw>, ViewError> {
+            let before = self.settings;
+            let mut settings = before;
+            match key {
+                Key::Character("1") => settings.shape = Shape::Triangle,
+                Key::Character("2") => settings.shape = Shape::Rectangle,
+                Key::Character("3") => settings.shape = Shape::Circle,
+                Key::Character("4") => settings.shape = Shape::Ring,
+                Key::Named(NamedKey::ArrowLeft) => {
+                    settings.size = (settings.size - self.size_step()).max(self.size_bounds()[0]);
+                }
+                Key::Named(NamedKey::ArrowRight) => {
+                    settings.size = (settings.size + self.size_step()).min(self.size_bounds()[1]);
+                }
+                Key::Named(NamedKey::ArrowDown) if settings.shape.is_round() => {
+                    settings.segments = (settings.segments - 1).max(self.segment_bounds()[0]);
+                }
+                Key::Named(NamedKey::ArrowUp) if settings.shape.is_round() => {
+                    settings.segments = (settings.segments + 1).min(self.segment_bounds()[1]);
+                }
+                Key::Character("c" | "C") => settings.vertex_colors = !settings.vertex_colors,
+                Key::Character("m" | "M") => {
+                    settings.display = match settings.display {
+                        TriangleDisplay::Fill => TriangleDisplay::Lines,
+                        TriangleDisplay::Lines => TriangleDisplay::Overlay,
+                        TriangleDisplay::Overlay => TriangleDisplay::Fill,
+                    };
+                }
+                _ => return Ok(None),
+            }
+            self.update(view, settings)?;
+            if !self.readout().is_empty()
+                && (before.display == TriangleDisplay::Fill
+                    || before.shape != settings.shape
+                    || before.segments != settings.segments)
+            {
+                println!("{}", self.readout());
+            }
+            Ok(Some(Redraw::Title(self.title())))
+        }
+
+        fn prepare_frame(
+            &mut self,
+            view: &mut View,
+            [width, height]: [u32; 2],
+            _: f32,
+        ) -> Result<(), ViewError> {
+            self.fit(view, width, height)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

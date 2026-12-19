@@ -65,6 +65,50 @@ fn triangle([top, left, right]: [[f32; 3]; 3], explicit: bool) -> Result<Triangl
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use native::ENTRY as NATIVE;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use super::*;
+    use crate::native::{NativeEntry, NativeLesson, Redraw};
+    use winit::keyboard::{Key, NamedKey};
+
+    pub(crate) const ENTRY: NativeEntry = NativeEntry {
+        key: "rgb-triangle",
+        title: "DEGU 002 - RGB Triangle | Primitive | R/G/B: colors | Space: geometry",
+        size: [640, 640],
+        mount: |view| Ok(Box::new(TriangleDemo::new(view)?)),
+    };
+
+    impl NativeLesson for TriangleDemo {
+        fn key_pressed(
+            &mut self,
+            key: Key<&str>,
+            view: &mut View,
+        ) -> Result<Option<Redraw>, ViewError> {
+            match key {
+                Key::Named(NamedKey::Space) => {
+                    self.set_explicit(view, !self.explicit)?;
+                    let source = if self.explicit {
+                        "Explicit vertices"
+                    } else {
+                        "Primitive"
+                    };
+                    return Ok(Some(Redraw::Title(format!(
+                        "DEGU 002 - RGB Triangle | {source} | R/G/B: colors | Space: geometry"
+                    ))));
+                }
+                Key::Character("r" | "R") => self.toggle_vertex(view, 0)?,
+                Key::Character("g" | "G") => self.toggle_vertex(view, 1)?,
+                Key::Character("b" | "B") => self.toggle_vertex(view, 2)?,
+                _ => return Ok(crate::scenes::extent_shortcut(&key)),
+            }
+            Ok(Some(Redraw::Frame))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
