@@ -43,6 +43,25 @@ page. Switch clients in the gallery and confirm the same lesson opens.
 - In Planar primitives, select Ring and Lines, then lower the segment
   count. The closing sector and winding readout should follow the new mesh.
 
+## Gallery navigation regression
+
+Start at the [gallery index](http://127.0.0.1:5173/) after launching Vite.
+
+1. Search for `RGB triangle`, `007` and `mesh`. Choose a topic, search for a
+   term with no results, and clear the search to see that topic's lessons again.
+2. Open a result, switch clients and use Previous, Next and All lessons.
+   Use the browser's Back and Forward buttons. The search or lesson should
+   match each URL. Open a direct scene link in a new tab.
+3. Tab through the links and controls. Check visible focus on the canvas
+   in Pivot or Local and world axes. On a wide window the controls should sit
+   beside the canvas. On a narrow window they should appear below it.
+   Use the controls and resize the canvas to confirm it still redraws.
+4. To check production paths, run `npm run build` from the repository root
+   and serve the parent directory with
+   `python -m http.server 8000 --bind 127.0.0.1 --directory apps/gallery`.
+   Open the [gallery at /dist/](http://127.0.0.1:8000/dist/) and open the
+   same lesson in both clients.
+
 ## Surface clear
 
 1. Press **Space** or click **Toggle color**. The surface starts blue and

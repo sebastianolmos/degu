@@ -52,11 +52,12 @@ Generate [both Wasm modules](#build-the-webassembly-modules) before starting Vit
 npm run dev
 ```
 
-Open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or
-[TypeScript](http://127.0.0.1:5173/?mode=typescript) and choose a lesson.
-For a direct link, append `&scene=` followed by its
+Open the [lesson index](http://127.0.0.1:5173/), choose a lesson and switch
+between Rust/Wasm and TypeScript in the lesson header. Direct links take
+`mode=rust` or `mode=typescript` and a
 [scene key](../../demos/README.md#scene-keys-and-checklists), as in
-[Planar primitives in TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=planar-primitives).
+[Planar primitives in Rust/Wasm](http://127.0.0.1:5173/?mode=rust&scene=planar-primitives)
+and [Planar primitives in TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=planar-primitives).
 Press **Ctrl+C** in the terminal to stop the server.
 
 ### Standalone Rust/Wasm

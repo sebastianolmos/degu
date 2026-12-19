@@ -1,8 +1,22 @@
-class Element extends EventTarget {
+export class Element extends EventTarget {
   attributes = new Map();
+  children = [];
   textContent = "";
   setAttribute(name, value) { this.attributes.set(name, value); }
   removeAttribute(name) { this.attributes.delete(name); }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+}
+
+export function galleryDom() {
+  const elements = new Map();
+  return {
+    querySelector(selector) {
+      if (!elements.has(selector)) elements.set(selector, new Element());
+      return elements.get(selector);
+    },
+    createElement: () => new Element(),
+  };
 }
 
 // Model only the attributes and selectors used by the lesson panels.
@@ -42,15 +56,14 @@ export function lessonDom(gpuCanvas) {
   const before = new Slot();
   const after = new Slot();
   const status = new Element();
-  const sceneNav = { replaceChildren(...links) { this.links = links; } };
+  const gallery = galleryDom();
   const elements = {
     "#surface": canvas, "#lesson-controls": before, "#lesson-controls-after": after,
-    "#status": status, "#scene-nav": sceneNav,
-    "#rust-mode": new Element(), "#typescript-mode": new Element(), h1: new Element(),
+    "#status": status,
   };
   globalThis.document = Object.assign(new EventTarget(), {
-    querySelector: (selector) => elements[selector],
-    createElement: () => new Element(),
+    querySelector: (selector) => elements[selector] ?? gallery.querySelector(selector),
+    createElement: gallery.createElement,
     hidden: false,
   });
   globalThis.Window = class Window extends EventTarget {};

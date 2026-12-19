@@ -121,7 +121,7 @@ test("standalone direct links select the pilot panels even when WebGPU is missin
     entry.search = new URLSearchParams({ case: search });
     await import(entry);
     assert.match(element("#lesson-controls").innerHTML, panel);
-    assert.match(status.textContent, /Could not start the demo.*WebGPU-capable browser/);
+    assert.match(status.textContent, /^WebGPU unavailable\..*WebGPU-capable browser/);
     assert.equal(frames.size, 0);
   }
 });

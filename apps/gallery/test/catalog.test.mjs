@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
 import { configureNavigation } from "../navigation.mjs";
+import { mountIndex } from "../lesson-index.mjs";
+import { galleryDom } from "./lesson-dom.mjs";
 
 test("catalog entries have distinct scene keys and match their roadmap steps", async () => {
   const { steps } = JSON.parse(await readFile(new URL("../../../docs/planning/plan.json", import.meta.url), "utf8"));
@@ -28,48 +30,85 @@ test("catalog entries have distinct scene keys and match their roadmap steps", a
   assert.ok(!catalog.some(({ step }) => step === "005"), "Isolated consumers has a separate launch path");
 });
 
-test("catalog scene links preserve direct URLs, order, active state and default selection", () => {
-  class Link {
-    attributes = new Map();
-    setAttribute(name, value) { this.attributes.set(name, value); }
+test("direct links preserve the client, scene and roadmap order for adjacent lessons", () => {
+  const navigate = (search) => {
+    const document = galleryDom();
+    return [configureNavigation(document, search), (id) => document.querySelector("#" + id)];
+  };
+  for (const mode of ["rust", "typescript"]) {
+    catalog.forEach(({ key, title }, index) => {
+      const [route, element] = navigate(`?mode=${mode}&scene=${key}`);
+      assert.deepEqual(route, { view: "lesson", mode, scene: key });
+      assert.equal(element("catalog-view").hidden, true);
+      assert.equal(element("lesson-view").hidden, false);
+      assert.equal(element("lesson-title").textContent, title);
+      for (const client of ["rust", "typescript"]) {
+        const link = element(`${client}-mode`);
+        assert.equal(link.href, key === "surface-clear" ? `?mode=${client}` : `?mode=${client}&scene=${key}`);
+        assert.equal(link.attributes.has("aria-current"), mode === client);
+        assert.equal(navigate(link.href)[0].scene, key);
+      }
+      assert.equal(navigate(element("back-to-index").href)[0].view, "index");
+      for (const [direction, offset] of [["previous", -1], ["next", 1]]) {
+        const link = element(`${direction}-lesson`);
+        const neighbor = catalog[index + offset];
+        assert.equal(link.hidden, !neighbor);
+        if (neighbor) assert.deepEqual(navigate(link.href)[0], { view: "lesson", mode, scene: neighbor.key });
+      }
+    });
   }
-  function navigate(search) {
-    const sceneNav = { replaceChildren(...links) { this.links = links; } };
-    const rust = new Link();
-    const typescript = new Link();
-    const elements = { "#scene-nav": sceneNav, "#rust-mode": rust, "#typescript-mode": typescript };
-    const document = { querySelector: (selector) => elements[selector], createElement: () => new Link() };
-    const selection = configureNavigation(document, search);
-    return { ...selection, links: sceneNav.links, rust, typescript };
+  assert.equal(navigate("")[0].view, "index");
+  assert.equal(navigate("?mode=rust")[0].scene, "surface-clear");
+  assert.equal(navigate("?scene=pivot")[0].scene, "pivot");
+  assert.equal(navigate("?mode=typescript")[0].scene, "surface-clear");
+  assert.equal(navigate("?mode=typescript&scene=unknown")[0].scene, "surface-clear");
+  assert.equal(navigate("?mode=unknown&scene=pivot")[0].mode, "unknown");
+});
+
+test("the index groups catalog lessons and searches title, roadmap ID and topic", () => {
+  function open(search) {
+    const document = galleryDom();
+    const route = configureNavigation(document, search);
+    const history = { replaceState(_state, _title, url) { this.url = url; } };
+    mountIndex(document, history, route);
+    assert.equal(document.querySelector("#catalog-view").hidden, false);
+    assert.equal(document.querySelector("#lesson-view").hidden, true);
+    const searchInput = document.querySelector("#lesson-search");
+    return {
+      history,
+      query(value) {
+        searchInput.value = value;
+        searchInput.dispatchEvent(new Event("input"));
+      },
+      topics: document.querySelector("#topic-nav").children,
+      feedback: () => document.querySelector("#search-feedback").textContent,
+      groups: () => document.querySelector("#lesson-results").children,
+      cards() { return this.groups().flatMap((section) => section.children[1].children); },
+    };
   }
 
-  const sceneKeys = [
-    "surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges",
-    "pivot", "four-clocks", "planar-primitives", "local-world-axes",
-  ];
-  for (const [mode, client] of [["rust", "rust-wasm"], ["typescript", "typescript"]]) {
-    for (const key of sceneKeys) {
-      const result = navigate(`?mode=${mode}&scene=${key}`);
-      const query = key === "surface-clear" ? "" : `&scene=${key}`;
-      assert.equal(result.mode, mode);
-      assert.equal(result.scene, key);
-      assert.equal(result.rust.href, `?mode=rust${query}`);
-      assert.equal(result.typescript.href, `?mode=typescript${query}`);
-      assert.equal(result[mode].attributes.get("aria-current"), "page");
-      assert.deepEqual(result.links.filter((link) => link.attributes.has("aria-current")).map((link) => link.id),
-        [`${key}-scene`]);
-      assert.deepEqual(result.links.map((link) => [link.id, link.href, link.textContent]),
-        catalog.filter(({ clients }) => clients.includes(client)).map(({ key, title }) => [
-          `${key}-scene`, key === "surface-clear" ? `?mode=${mode}` : `?mode=${mode}&scene=${key}`, title,
-        ]));
-    }
+  const index = open("?view=index&mode=typescript");
+  assert.equal(index.cards().length, catalog.length);
+  assert.equal(index.groups().length, 5);
+  for (const { step, title, description } of catalog) {
+    const [, summary] = index.cards().find(({ children }) => children[0].textContent === `${step} · ${title}`).children;
+    assert.equal(summary.textContent, description);
   }
-  assert.equal(navigate("").mode, "rust");
-  assert.equal(navigate("").scene, "surface-clear");
-  assert.equal(navigate("?scene=pivot").scene, "pivot");
-  assert.equal(navigate("?mode=typescript").scene, "surface-clear");
-  assert.equal(navigate("?mode=typescript&scene=unknown").scene, "surface-clear");
-  assert.equal(navigate("?mode=unknown&scene=pivot").mode, "unknown");
+  index.query("RGB TRIANGLE");
+  assert.equal(index.feedback(), "1 lesson");
+  assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=rgb-triangle");
+  index.query("#007");
+  assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=four-clocks");
+  assert.equal(open(index.history.url).cards()[0].children[0].href, "?mode=typescript&scene=four-clocks");
+  index.query("animation");
+  assert.equal(index.feedback(), "2 lessons");
+  const topic = index.topics.find((link) => link.textContent === "Transforms and animation");
+  const filtered = open(topic.href);
+  assert.equal(filtered.groups().length, 1);
+  assert.equal(filtered.topics.find((link) => link.href === topic.href).attributes.get("aria-current"), "page");
+  filtered.query("triangle");
+  assert.equal(filtered.cards().length, 0);
+  assert.match(filtered.feedback(), /No lessons match/);
 });
 
 test("the gallery registry loads a real TypeScript mount for each advertised lesson", async () => {
@@ -98,4 +137,41 @@ test("the gallery registry loads a real TypeScript mount for each advertised les
     assert.equal((await typescriptScenes[key]()).name, mountName);
   }
   assert.equal(typescriptScenes["triangle-edges"], typescriptScenes["indexed-quad"]);
+});
+
+test("production gallery keeps its navigation and assets under a deployment subpath", async () => {
+  const { output } = await build({
+    configFile: false,
+    root: fileURLToPath(new URL("..", import.meta.url)),
+    base: "./",
+    logLevel: "silent",
+    build: { write: false },
+  });
+  const base = new URL("https://example.test/degu/gallery/");
+  const names = new Set(output.map(({ fileName }) => fileName));
+  const checkAsset = (path, location = base) => {
+    const url = new URL(path, location);
+    assert.ok(url.href.startsWith(base.href), url.href);
+    assert.ok(names.has(url.href.slice(base.href.length)), url.href);
+  };
+  const html = String(output.find(({ fileName }) => fileName === "index.html").source);
+  for (const [, path] of html.matchAll(/(?:src|href)="([^"?][^"]*)"/g)) checkAsset(path);
+
+  const wasm = new Set();
+  for (const { type, fileName, imports, dynamicImports, code } of output) {
+    if (type !== "chunk") continue;
+    for (const dependency of [...imports, ...dynamicImports]) checkAsset(dependency);
+    for (const [, path] of code.matchAll(/new URL\("([^"]+\.wasm)",\s*import\.meta\.url\)/g)) {
+      checkAsset(path, new URL(fileName, base));
+      wasm.add(path);
+    }
+  }
+  assert.equal(wasm.size, 2);
+
+  const document = galleryDom();
+  configureNavigation(document, "?mode=rust&scene=planar-primitives");
+  for (const id of ["back-to-index", "typescript-mode", "previous-lesson", "next-lesson"]) {
+    const url = new URL(document.querySelector(`#${id}`).href, base);
+    assert.equal(url.pathname, base.pathname);
+  }
 });

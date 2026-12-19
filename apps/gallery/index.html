@@ -2,19 +2,50 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DEGU | Surface clear</title>
-<main>
-  <h1>Surface clear</h1>
-  <nav id="scene-nav" aria-label="Scene" class="controls"></nav>
-  <nav aria-label="Demo client" class="controls">
-    <a href="?mode=rust" id="rust-mode">Rust/Wasm</a>
-    <a href="?mode=typescript" id="typescript-mode">TypeScript</a>
-  </nav>
-  <p>Drag the bottom-right corner to resize the canvas.</p>
-  <div id="lesson-controls"></div>
-  <div class="surface"><canvas id="surface" aria-label="WebGPU canvas"></canvas></div>
-  <div id="lesson-controls-after"></div>
-  <p id="status" role="status">Starting WebGPU…</p>
-</main>
-<script type="module" src="./main.mjs"></script>
+<title>DEGU | Lesson gallery</title>
+<body class="gallery">
+  <main>
+    <div id="catalog-view" hidden>
+      <header class="gallery-header">
+        <h1>DEGU lesson gallery</h1>
+      </header>
+      <div class="lesson-search" role="search">
+        <label for="lesson-search">Search lessons</label>
+        <input id="lesson-search" type="search" placeholder="Title, roadmap number or topic">
+      </div>
+      <nav id="topic-nav" class="gallery-links" aria-label="Lesson topics"></nav>
+      <p id="search-feedback" role="status"></p>
+      <div id="lesson-results"></div>
+    </div>
+
+    <div id="lesson-view" hidden>
+      <header class="gallery-header">
+        <a id="back-to-index" href="?view=index">← All lessons</a>
+        <p id="lesson-step" class="lesson-step"></p>
+        <h1 id="lesson-title">Lesson</h1>
+        <nav class="gallery-links" aria-label="Demo client">
+          <a href="?mode=rust" id="rust-mode">Rust/Wasm</a>
+          <a href="?mode=typescript" id="typescript-mode">TypeScript</a>
+        </nav>
+      </header>
+      <div class="lesson-layout">
+        <div class="lesson-canvas">
+          <div class="surface"><canvas id="surface" aria-label="WebGPU canvas"></canvas></div>
+          <p class="resize-hint">Drag the bottom-right corner to resize the canvas.</p>
+          <p id="status" role="status">Loading lesson…</p>
+        </div>
+        <div class="lesson-panel">
+          <div id="lesson-controls"></div>
+          <div id="lesson-controls-after"></div>
+        </div>
+      </div>
+      <nav class="lesson-neighbors" aria-label="Adjacent lessons">
+        <a id="previous-lesson" rel="prev" hidden></a>
+        <a id="next-lesson" rel="next" hidden></a>
+      </nav>
+    </div>
+    <noscript>Enable JavaScript to use the DEGU lesson gallery.</noscript>
+  </main>
+  <script type="module" src="./main.mjs"></script>
+</body>
 </html>

@@ -7,7 +7,7 @@ Use DEGU from native Rust on the desktop, Rust compiled to WebAssembly in the br
 ## Quick start
 
 - **Desktop:** [prepare the native toolchain](docs/development/setup.md#initial-tools), then run `cargo run --locked -p degu-demos` from the repository root.
-- **Browser:** [prepare the web toolchain and generate both Wasm modules](docs/development/setup.md#build-the-webassembly-modules) before running `npm run dev` from the repository root. Choose [Rust/Wasm](http://127.0.0.1:5173/?mode=rust) or [TypeScript](http://127.0.0.1:5173/?mode=typescript) in the gallery.
+- **Browser:** [prepare the web toolchain and generate both Wasm modules](docs/development/setup.md#build-the-webassembly-modules) before running `npm run dev` from the repository root. Open the [gallery index](http://127.0.0.1:5173/), choose a lesson and select Rust/Wasm or TypeScript.
 
 Browse the [Rust examples](demos/rust/src/scenes/) and [TypeScript examples](demos/typescript/src/scenes/).
 See the [scene keys, controls, and checklists](demos/README.md#scene-keys-and-checklists).

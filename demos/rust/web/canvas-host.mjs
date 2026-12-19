@@ -81,8 +81,13 @@ export async function mountCanvasDemo({ canvas, status, mount, connect }) {
     scheduleDraw();
   }, options);
 
+  if (!navigator.gpu) {
+    stop();
+    status.textContent = "WebGPU unavailable. Use a WebGPU-capable browser on localhost or HTTPS.";
+    return;
+  }
+
   try {
-    if (!navigator.gpu) throw new Error("Use a WebGPU-capable browser on localhost or HTTPS.");
     const mounted = await mount(canvas);
     if (signal.aborted) {
       mounted.dispose();

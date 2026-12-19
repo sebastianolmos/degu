@@ -8,7 +8,7 @@ export function prepareLessonPanel({
   root.innerHTML = before;
   below.innerHTML = after;
   document.title = `DEGU | ${title}`;
-  document.querySelector("h1").textContent = title;
+  document.querySelector("#lesson-title").textContent = title;
   canvas.parentElement.className = ["surface", surfaceClass].filter(Boolean).join(" ");
   canvas.setAttribute("aria-label", label);
   canvas.setAttribute("aria-describedby", description);

@@ -3,33 +3,55 @@ import catalog from "../../demos/shared/catalog.json" with { type: "json" };
 const defaultScene = "surface-clear";
 const browserClients = new Map([["rust", "rust-wasm"], ["typescript", "typescript"]]);
 
-function galleryHref(mode, scene) {
-  return scene === defaultScene ? `?mode=${mode}` : `?mode=${mode}&scene=${scene}`;
+export function lessonHref(mode, scene) {
+  const params = new URLSearchParams({ mode });
+  if (scene !== defaultScene) params.set("scene", scene);
+  return `?${params}`;
+}
+
+export function indexHref(mode, topic = "", query = "") {
+  const params = new URLSearchParams({ view: "index" });
+  if (mode !== "rust") params.set("mode", mode);
+  if (topic) params.set("topic", topic);
+  if (query) params.set("q", query);
+  return `?${params}`;
 }
 
 export function configureNavigation(document, search) {
   const params = new URLSearchParams(search);
   const mode = params.get("mode") ?? "rust";
-  const sceneMode = browserClients.has(mode) ? mode : "rust";
-  const lessons = catalog.filter(({ clients }) => clients.includes(browserClients.get(sceneMode)));
-  const requestedScene = params.get("scene");
-  const scene = lessons.find(({ key }) => key === requestedScene)?.key ?? defaultScene;
-
-  for (const [clientMode, client] of browserClients) {
-    const link = document.querySelector(`#${clientMode}-mode`);
-    const supportsScene = catalog.some(({ key, clients }) => key === scene && clients.includes(client));
-    link.href = galleryHref(clientMode, supportsScene ? scene : defaultScene);
-    if (clientMode === mode) link.setAttribute("aria-current", "page");
+  const client = browserClients.get(mode);
+  const lessons = catalog.filter((lesson) => lesson.clients.includes(client ?? "rust-wasm"));
+  const isIndex = params.get("view") === "index" || !(params.has("mode") || params.has("scene"));
+  document.querySelector("#catalog-view").hidden = !isIndex;
+  document.querySelector("#lesson-view").hidden = isIndex;
+  if (isIndex) {
+    return { view: "index", mode: client ? mode : "rust", lessons, topic: params.get("topic"), query: params.get("q") };
   }
 
-  document.querySelector("#scene-nav").replaceChildren(...lessons.map(({ key, title }) => {
-    const link = document.createElement("a");
-    link.id = `${key}-scene`;
-    link.href = galleryHref(sceneMode, key);
-    link.textContent = title;
-    if (key === scene) link.setAttribute("aria-current", "page");
-    return link;
-  }));
+  const lesson = lessons.find(({ key }) => key === params.get("scene")) ?? lessons.find(({ key }) => key === defaultScene);
+  const { key: scene, title, step } = lesson;
+  document.title = `DEGU | ${title}`;
+  document.querySelector("#lesson-title").textContent = title;
+  document.querySelector("#lesson-step").textContent = `Lesson ${step}`;
+  document.querySelector("#back-to-index").href = indexHref(client ? mode : "rust");
+  for (const [otherMode, otherClient] of browserClients) {
+    const link = document.querySelector(`#${otherMode}-mode`);
+    link.href = lessonHref(otherMode, lesson.clients.includes(otherClient) ? scene : defaultScene);
+    if (otherMode === mode) link.setAttribute("aria-current", "page");
+  }
 
-  return { mode, scene };
+  const index = lessons.indexOf(lesson);
+  for (const [direction, neighbor, label] of [
+    ["previous", lessons[index - 1], "Previous"],
+    ["next", lessons[index + 1], "Next"],
+  ]) {
+    const link = document.querySelector(`#${direction}-lesson`);
+    link.hidden = !neighbor;
+    if (neighbor) {
+      link.href = lessonHref(client ? mode : "rust", neighbor.key);
+      link.textContent = `${label}: ${neighbor.title}`;
+    }
+  }
+  return { view: "lesson", mode, scene };
 }
