@@ -24,6 +24,8 @@ Default to one roadmap increment per implementation request. State the observabl
 
 Use one Rust example for native and Rust/Wasm, plus an independent TypeScript example using the public facade. Share data and WGSL. Preserve old examples. Add abstractions only for a demonstrated need. Use English for repository content. Follow the user's language in conversation.
 
+When adding or relocating a demo, follow the [lesson authoring checklist](demos/README.md#add-a-lesson).
+
 ## Finish honestly
 
 The agent runs automated checks. The developer runs interactive demos and performs manual visual checks by default. Follow the [verification policy](docs/development/testing.md#verification-responsibilities).

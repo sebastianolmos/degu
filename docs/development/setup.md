@@ -21,12 +21,13 @@ npm ci
 ```sh
 cargo build --locked -p degu-demos
 cargo run --locked -p degu-demos
-cargo run --locked -p degu-demos -- rgb-triangle
+cargo run --locked -p degu-demos -- planar-primitives
 ```
 
-The runner opens Surface clear by default. Replace `rgb-triangle` with a key
-from the [example index](../../demos/README.md#scene-keys-and-checklists) to
-open another lesson. `cargo run` also builds the runner when needed.
+The runner opens Surface clear by default. Replace `planar-primitives` with a
+key from the [example index](../../demos/README.md#scene-keys-and-checklists)
+to open another lesson. All native lessons use this single Cargo binary
+target. `cargo run` builds the runner when needed.
 
 ## Build the WebAssembly modules
 
@@ -71,6 +72,8 @@ python -m http.server 8000 --bind 127.0.0.1 --directory demos/rust/web
 Open the [standalone page](http://127.0.0.1:8000/) for Surface clear or add
 `?scene=` followed by a scene key, as in
 [Planar primitives](http://127.0.0.1:8000/?scene=planar-primitives).
+The Rust demo bindings are sufficient for this page. It shares the browser
+panels and canvas host with the gallery.
 
 ## Rebuild after Rust changes
 

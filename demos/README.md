@@ -1,4 +1,4 @@
-# Example verification
+# Demo authoring and verification
 
 Use the [launch guide](../docs/development/setup.md) and open the relevant
 checklist below. Compare native Rust, Rust/Wasm, and TypeScript. For any
@@ -11,6 +11,80 @@ Use the [shared test commands](../docs/development/testing.md#local-automated-ch
 for the full suites. For targeted regressions, pass the named readback to
 `cargo test --locked -p degu-gfx <test-name> -- --ignored` or run the linked
 Node test file after the web setup.
+
+## Add a lesson
+
+Use Planar primitives as the reference for a lesson that runs in all three
+clients. During authoring, use one public key for the command, URLs and
+registries. For this lesson the key is `planar-primitives`.
+
+1. Add the roadmap entry and add the lesson's key, step, title, tags,
+   supported clients and description to the [shared catalog](shared/catalog.json).
+   The gallery derives its index, navigation order and client links from
+   that entry.
+2. Declare the Rust module in [`scenes/mod.rs`](rust/src/scenes/mod.rs).
+   Put the shared scene and native entry in
+   [`scenes/planar_primitives/mod.rs`](rust/src/scenes/planar_primitives/mod.rs)
+   and the Wasm bindings in
+   [`scenes/planar_primitives/browser.rs`](rust/src/scenes/planar_primitives/browser.rs).
+   A simple lesson whose scene and target-specific code are easy to follow
+   together can use a single `scenes/<snake_case>.rs`.
+3. Declare the native `NativeEntry` in the scene and register it in
+   [`native/registry.rs`](rust/src/native/registry.rs). In
+   [`browser.rs`](rust/src/browser.rs), add the key and browser adapter to
+   the `mount_lesson` dispatch. For Planar primitives these entries select
+   `planar_primitives::NATIVE` and `BrowserPlanar`.
+4. Implement the independent TypeScript scene using `@degu-gfx/core`.
+   Export the mount through the demo workspace's
+   [package exports](typescript/package.json) and register its lazy loader in
+   the [gallery's TypeScript registry](../apps/gallery/typescript-scenes.mjs).
+   Planar primitives exports
+   [`mountPlanarPrimitives`](typescript/src/scenes/planar-primitives.ts).
+5. Write the lesson's [browser panel](rust/web/lessons/planar-primitives.mjs)
+   and register its loader in [`demo-page.mjs`](rust/web/demo-page.mjs).
+   Both gallery clients and the standalone Rust/Wasm page use this panel.
+   Keep its instructions, accessible labels, input handlers and Rust adapter
+   together. The gallery and standalone HTML pages supply the page shell.
+6. Put data and teaching WGSL used by both languages in [`demos/shared/`](shared/).
+   Planar primitives reads [one JSON file](shared/planar-primitives.json) from
+   both scenes. Put reusable Rust demo code in a private module under
+   `demos/rust/src/`. For example, Pivot and Indexed quad both import
+   [`quad_geometry.rs`](rust/src/quad_geometry.rs), which loads the demo quad
+   and constructs its mesh.
+7. Add the lesson key and interaction checklist to this index. Keep native
+   scene tests beside the Rust code and browser panel or rendering regressions
+   in [`apps/gallery/test/`](../apps/gallery/test/). Use the
+   [shared verification guide](../docs/development/testing.md#verify-a-demo-registration)
+   to check launch, controls and rendering for each supported client.
+
+### Trace the launch and a control
+
+- **Native Rust.** From the repository root, run
+  `cargo run --locked -p degu-demos -- planar-primitives`. The native registry
+  resolves the key to the scene's entry and the window host mounts it.
+  The scene maps **Down/Up** to a segment change and requests a redraw.
+- **Rust/Wasm.** Open
+  [the gallery's Rust/Wasm link](http://127.0.0.1:5173/?mode=rust&scene=planar-primitives)
+  or the [standalone link](http://127.0.0.1:8000/?scene=planar-primitives) after
+  [starting the corresponding server](../docs/development/setup.md#run-the-gallery).
+  The panel loader receives the key, and `mountRustDemo` passes it to
+  `mount_lesson`. The panel adapts `setPlanar` to `BrowserPlanar.set_planar`,
+  which validates the input and calls `PlanarDemo::update`.
+- **TypeScript.** Open
+  [the gallery's TypeScript link](http://127.0.0.1:5173/?mode=typescript&scene=planar-primitives).
+  The gallery resolves the same key to `mountPlanarPrimitives`. Its returned
+  `setPlanar` validates the input and updates the mesh through the public facade.
+
+To walk through adding a control, consider a **Reset segments** button for
+the disk and ring. Put it in the shared panel and bind its listener in
+`connect` with the supplied listener options. Read the initial value from
+the same controls data as the slider, set the slider to that value and call
+the existing change handler. The handler submits the settings to
+the selected client's `setPlanar`, updates the winding readout and schedules
+a redraw. A native keyboard equivalent would update the same segment setting
+in `NativeLesson::key_pressed`. Check the reset value and readout in both
+browser clients, then verify the native shortcut and the rendered segment
+count. Existing host lifecycle and registration cover this control.
 
 ## Scene keys and checklists
 

@@ -37,3 +37,23 @@ All records below are accepted design decisions. Their status records intent. Im
 ## ADR-009 · Version public behavior across languages
 
 **Context.** Updated gallery code can mask a broken consumer. **Decision.** Keep historic fixtures, coordinate public versions and version shader contracts explicitly. **Alternative.** Independent version lines save occasional releases but complicate cross-client diagnostics. **Consequence.** Validate both artifacts, handle partial publication and preserve migration instructions. See [distribution](../development/release.md) and 005.
+
+## ADR-010 · Shared demo hosts and lesson-owned controls
+
+**Context.** The desktop runner, gallery and standalone browser page need
+stable lesson links and consistent lifecycle handling. Lesson code needs
+to show the graphics operations and how controls affect them.
+
+**Decision.** Use one catalog for lesson metadata and explicit registries
+for executable mounts. Group shared Rust scenes, native entries and Wasm
+bindings by lesson, with a single Rust file where the lesson fits. Keep the
+TypeScript implementation independent through the public facade. Share
+teaching data and browser panels across the web clients. The native window
+and browser canvas hosts own platform lifecycle. Scenes and panels own
+lesson state, input interpretation and frame requests.
+
+**Consequence.** Adding a lesson updates the catalog, its applicable
+registries, scene code and panel. The shared hosts dispatch through their
+existing interfaces. Contract checks cover catalog keys and direct links.
+See the [authoring checklist](../../demos/README.md#add-a-lesson) and
+[refactor record](../planning/demo-hosts-and-gallery.md).

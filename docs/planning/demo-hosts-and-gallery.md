@@ -279,6 +279,15 @@ tests, formatting and Clippy, TypeScript checks, web regressions and the
 production gallery build. Run GPU readbacks where draw behavior is affected.
 Hand off interactive verification for all three clients separately.
 
+**Result** · The [authoring checklist](../../demos/README.md#add-a-lesson)
+follows Planar primitives from the catalog and launch keys to the native
+entry, Wasm adapter and TypeScript mount. The control walkthrough uses the
+shared panel and the existing scene update methods. The
+[architecture decision](../decisions/README.md#adr-010--shared-demo-hosts-and-lesson-owned-controls)
+records the host and lesson boundaries. The
+[status record](../status.md) tracks automated evidence and pending
+interactive checks.
+
 The planned order is **1 → 2 → 3 → 4 → 5 → 5.5 → 6**. Steps 2 and 3 both use
 the catalog and can be reviewed independently. Step 5 uses the catalog and
 the common browser host. Step 6 documents the layout and launch paths that
