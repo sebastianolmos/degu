@@ -1,3 +1,5 @@
+import { bindCanvasInput } from "./canvas-input.mjs";
+
 // A lesson supplies its controls and frame policy. The host owns the canvas lifecycle.
 export async function mountCanvasDemo({ canvas, status, mount, connect }) {
   const listeners = new AbortController();
@@ -5,6 +7,7 @@ export async function mountCanvasDemo({ canvas, status, mount, connect }) {
   const options = { signal };
   let demo;
   let panel;
+  let input;
   let observer;
   let frame = null;
   let previousTime = null;
@@ -21,11 +24,7 @@ export async function mountCanvasDemo({ canvas, status, mount, connect }) {
     frame = null;
     if (signal.aborted || pageHidden) return;
     try {
-      const { width, height } = canvas.getBoundingClientRect();
-      const scale = window.devicePixelRatio;
-      const extent = panel.extent?.();
-      const pixelWidth = extent === "width" ? 0 : Math.round(width * scale);
-      const pixelHeight = extent === "height" ? 0 : Math.round(height * scale);
+      const [pixelWidth, pixelHeight] = input ? input.sync().drawableSize : measure().requested;
       const hasArea = pixelWidth > 0 && pixelHeight > 0;
       const animate = hasArea && panel.isAnimating?.();
       const seconds = animate && previousTime !== null ? (timestamp - previousTime) / 1000 : 0;
@@ -37,6 +36,19 @@ export async function mountCanvasDemo({ canvas, status, mount, connect }) {
     } catch (error) {
       fail(error);
     }
+  }
+
+  function measure() {
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    const scale = window.devicePixelRatio;
+    const extent = panel.extent?.();
+    return {
+      origin: [left, top], cssSize: [width, height], scale,
+      requested: [
+        extent === "width" ? 0 : Math.round(width * scale),
+        extent === "height" ? 0 : Math.round(height * scale),
+      ],
+    };
   }
 
   function resetClock() {
@@ -51,7 +63,11 @@ export async function mountCanvasDemo({ canvas, status, mount, connect }) {
     resetClock();
     observer?.disconnect();
     for (const control of panel?.controls ?? []) control.disabled = true;
-    demo?.dispose();
+    try {
+      input?.blur();
+    } finally {
+      demo?.dispose();
+    }
   }
 
   function fail(error) {
@@ -60,7 +76,7 @@ export async function mountCanvasDemo({ canvas, status, mount, connect }) {
   }
 
   function update(action) {
-    if (signal.aborted) return;
+    if (signal.aborted || pageHidden) return;
     try {
       action();
       scheduleDraw();
@@ -72,13 +88,14 @@ export async function mountCanvasDemo({ canvas, status, mount, connect }) {
   window.addEventListener("pagehide", (event) => {
     if (!event.persisted) stop();
     else {
+      update(() => input?.blur());
       pageHidden = true;
       resetClock();
     }
   }, options);
   window.addEventListener("pageshow", () => {
     pageHidden = false;
-    scheduleDraw();
+    update(() => input?.syncFocus());
   }, options);
 
   if (!navigator.gpu) {
@@ -95,14 +112,19 @@ export async function mountCanvasDemo({ canvas, status, mount, connect }) {
     }
     demo = mounted;
     panel = connect(demo, { options, update, scheduleDraw, resetClock, fail });
+    if (panel.input) {
+      input = bindCanvasInput(canvas, panel.input, measure, { options, update });
+      input.syncFocus();
+    }
     if (panel.isAnimating) {
       document.addEventListener("visibilitychange", () => {
         resetClock();
         scheduleDraw();
       }, options);
     }
-    window.addEventListener("resize", scheduleDraw, options);
-    observer = new ResizeObserver(scheduleDraw);
+    const resize = input ? () => update(() => input.sync()) : scheduleDraw;
+    window.addEventListener("resize", resize, options);
+    observer = new ResizeObserver(resize);
     observer.observe(canvas);
     for (const control of panel.controls) control.disabled = false;
     scheduleDraw();

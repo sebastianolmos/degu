@@ -9,4 +9,5 @@ export const typescriptScenes = {
   "four-clocks": () => import("@degu-gfx/demo-typescript/four-clocks").then((scene) => scene.mountFourClocks),
   "planar-primitives": () => import("@degu-gfx/demo-typescript/planar-primitives").then((scene) => scene.mountPlanarPrimitives),
   "local-world-axes": () => import("@degu-gfx/demo-typescript/local-world-axes").then((scene) => scene.mountLocalWorldAxes),
+  "input-recovery": () => import("@degu-gfx/demo-typescript/input-recovery").then((scene) => scene.mountInputRecovery),
 };

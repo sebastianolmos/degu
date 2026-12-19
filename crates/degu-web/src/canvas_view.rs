@@ -153,6 +153,14 @@ impl CanvasView {
         self.view.resize(width, height);
     }
 
+    pub fn drawable_size(&self) -> js_sys::Array {
+        self.view
+            .drawable_size()
+            .into_iter()
+            .map(JsValue::from)
+            .collect()
+    }
+
     pub fn set_triangle(
         &mut self,
         colors: &[f32],

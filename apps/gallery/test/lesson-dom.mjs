@@ -49,9 +49,17 @@ class Slot {
 }
 
 export function lessonDom(gpuCanvas) {
+  let capture;
   const canvas = Object.assign(new Element(), gpuCanvas, {
     parentElement: {},
-    getBoundingClientRect: () => ({ width: 128, height: 128 }),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 128, height: 128 }),
+    focus() {
+      document.activeElement = canvas;
+      canvas.dispatchEvent(new Event("focus"));
+    },
+    setPointerCapture(pointer) { capture = pointer; },
+    hasPointerCapture: (pointer) => capture === pointer,
+    releasePointerCapture() { capture = undefined; },
   });
   const before = new Slot();
   const after = new Slot();
@@ -65,6 +73,8 @@ export function lessonDom(gpuCanvas) {
     querySelector: (selector) => elements[selector] ?? gallery.querySelector(selector),
     createElement: gallery.createElement,
     hidden: false,
+    activeElement: null,
+    hasFocus: () => true,
   });
   globalThis.Window = class Window extends EventTarget {};
   globalThis.window = Object.assign(new Window(), { Window, navigator, devicePixelRatio: 1 });

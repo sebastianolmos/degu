@@ -7,13 +7,13 @@ mod branding;
 
 use std::{error::Error, sync::Arc, time::Instant};
 
-use degu_gfx::{View, ViewError};
+use degu_gfx::{CanvasMetrics, InputEvent, InputState, View, ViewError};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalSize},
-    event::{ElementState, WindowEvent},
+    event::{ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop},
-    keyboard::Key,
+    keyboard::{Key, KeyCode, PhysicalKey},
     window::{Window, WindowId},
 };
 
@@ -30,7 +30,16 @@ pub(crate) trait NativeLesson {
     fn key_pressed(&mut self, key: Key<&str>, view: &mut View)
     -> Result<Option<Redraw>, ViewError>;
 
+    fn input_state(&mut self) -> Option<&mut InputState> {
+        None
+    }
+
     fn initial_title(&self) -> Option<String> {
+        None
+    }
+
+    /// Report a title change caused by the input processed during this frame.
+    fn frame_title(&mut self) -> Option<String> {
         None
     }
 
@@ -91,6 +100,7 @@ struct NativeDemo {
     window: Arc<Window>,
     extent_override: ExtentOverride,
     drawable_size: PhysicalSize<u32>,
+    cursor: Option<[f64; 2]>,
     occluded: bool,
     previous_frame: Option<Instant>,
 }
@@ -119,21 +129,90 @@ impl NativeDemo {
             window,
             extent_override: ExtentOverride::default(),
             drawable_size: PhysicalSize::new(0, 0),
+            cursor: None,
             occluded: false,
             previous_frame: None,
         };
         demo.resize(demo.window.inner_size());
+        demo.set_input_focus(demo.window.has_focus());
         Ok(demo)
     }
 
     fn resize(&mut self, size: PhysicalSize<u32>) {
         let size = self.extent_override.drawable_size(size);
+        if size != self.drawable_size {
+            self.reset_input_geometry();
+        }
         self.view.resize(size.width, size.height);
         self.drawable_size = size;
         if size.width == 0 || size.height == 0 {
             self.previous_frame = None;
         }
         self.window.request_redraw();
+    }
+
+    fn input(&mut self, event: InputEvent) {
+        if let Some(input) = self.lesson.input_state()
+            && input.push(event)
+        {
+            self.window.request_redraw();
+        }
+    }
+
+    fn set_input_focus(&mut self, focused: bool) {
+        self.input(InputEvent::Focus(focused));
+    }
+
+    fn reset_input_geometry(&mut self) {
+        self.cursor = None;
+        if let Some(input) = self.lesson.input_state() {
+            input.reset_pointer();
+        }
+    }
+
+    fn pointer_position(&self, cursor: [f64; 2]) -> Option<[f64; 2]> {
+        let [width, height] = self.view.drawable_size();
+        let position = CanvasMetrics {
+            origin: [0.0; 2],
+            css_size: [
+                self.drawable_size.width.into(),
+                self.drawable_size.height.into(),
+            ],
+            drawable_size: [width, height],
+        }
+        .position(cursor)?;
+        (position[0] >= 0.0
+            && position[0] < f64::from(width)
+            && position[1] >= 0.0
+            && position[1] < f64::from(height))
+        .then_some(position)
+    }
+
+    fn move_pointer(&mut self, cursor: [f64; 2]) {
+        self.cursor = Some(cursor);
+        self.input(
+            self.pointer_position(cursor)
+                .map_or(InputEvent::PointerLeft, InputEvent::PointerMoved),
+        );
+    }
+
+    fn primary(&mut self, down: bool) {
+        let position = self.cursor.and_then(|cursor| self.pointer_position(cursor));
+        match position {
+            Some(position) => self.input(InputEvent::Primary { down, position }),
+            None => self.input(InputEvent::PointerLeft),
+        }
+    }
+
+    fn physical_key(&mut self, key: PhysicalKey, down: bool, repeat: bool) {
+        if let PhysicalKey::Code(code) = key {
+            let code = match code {
+                KeyCode::SuperLeft => "MetaLeft".into(),
+                KeyCode::SuperRight => "MetaRight".into(),
+                _ => format!("{code:?}"),
+            };
+            self.input(InputEvent::Key { code, down, repeat });
+        }
     }
 
     fn key_pressed(&mut self, key: Key<&str>) -> Result<(), ViewError> {
@@ -166,9 +245,15 @@ impl NativeDemo {
         ) else {
             return Ok(());
         };
-        let PhysicalSize { width, height } = self.drawable_size;
-        self.lesson
-            .prepare_frame(&mut self.view, [width, height], seconds)?;
+        let size = if self.lesson.input_state().is_some() {
+            self.view.drawable_size()
+        } else {
+            [self.drawable_size.width, self.drawable_size.height]
+        };
+        self.lesson.prepare_frame(&mut self.view, size, seconds)?;
+        if let Some(title) = self.lesson.frame_title() {
+            self.window.set_title(&title);
+        }
         self.view.draw(|| self.window.pre_present_notify())?;
         if continue_drawing {
             self.window.request_redraw();
@@ -208,6 +293,7 @@ impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if let Some(demo) = &mut self.demo {
             demo.resize(demo.window.inner_size());
+            demo.set_input_focus(demo.window.has_focus());
             return;
         }
         match NativeDemo::open(event_loop, self.entry) {
@@ -219,6 +305,7 @@ impl ApplicationHandler for App {
     fn suspended(&mut self, _: &ActiveEventLoop) {
         if let Some(demo) = &mut self.demo {
             demo.previous_frame = None;
+            demo.set_input_focus(false);
         }
     }
 
@@ -233,17 +320,46 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => demo.resize(size),
+            WindowEvent::ScaleFactorChanged { .. } => {
+                demo.reset_input_geometry();
+                demo.resize(demo.window.inner_size());
+            }
+            WindowEvent::Focused(focused) => demo.set_input_focus(focused),
             WindowEvent::Occluded(occluded) => {
                 demo.occluded = occluded;
                 demo.previous_frame = None;
                 if !occluded {
                     demo.resize(demo.window.inner_size());
                 }
+                demo.set_input_focus(!occluded && demo.window.has_focus());
             }
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed && !event.repeat =>
-            {
-                if let Err(error) = demo.key_pressed(event.logical_key.as_ref()) {
+            WindowEvent::CursorMoved { position, .. } => {
+                demo.move_pointer([position.x, position.y])
+            }
+            WindowEvent::CursorLeft { .. } => {
+                demo.cursor = None;
+                demo.input(InputEvent::PointerLeft);
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => {
+                demo.primary(state == ElementState::Pressed);
+            }
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                let down = event.state == ElementState::Pressed;
+                if !is_synthetic {
+                    demo.physical_key(event.physical_key, down, event.repeat);
+                }
+                if down
+                    && !event.repeat
+                    && let Err(error) = demo.key_pressed(event.logical_key.as_ref())
+                {
                     self.fail(event_loop, error.into());
                 }
             }

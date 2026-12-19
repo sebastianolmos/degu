@@ -29,8 +29,12 @@ The core owns validation and rendering. The bridge owns conversion. The public f
 
 The [native window host](../../demos/rust/src/native.rs) owns window creation,
 event dispatch, resize, frame timing, presentation and shutdown. Native
-lessons translate keys into actions and choose their redraw policy. The
-[browser canvas host](../../demos/rust/web/canvas-host.mjs) owns mount, resize,
+lessons translate keys into actions and choose their redraw policy. A lesson
+can supply an `InputState` for normalized input and drain its changes while
+preparing a frame. Winit mouse buttons carry no position, so the host uses
+the last cursor position and waits for a fresh one after invalidating it.
+
+The [browser canvas host](../../demos/rust/web/canvas-host.mjs) owns mount, resize,
 frame scheduling and disposal. The panel translates browser input into
 lesson calls, updates lesson-specific feedback and requests frames.
 

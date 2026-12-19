@@ -241,6 +241,12 @@ impl View {
         self.size.resize(width.min(limit), height.min(limit));
     }
 
+    /// Physical extent for the next draw, including the device's size limit.
+    pub fn drawable_size(&self) -> [u32; 2] {
+        let (width, height) = self.size.requested;
+        [width, height]
+    }
+
     /// Set the linear RGBA clear color used by the next draw.
     pub fn set_clear_color(&mut self, [r, g, b, a]: [f64; 4]) -> Result<(), ViewError> {
         if [r, g, b, a]

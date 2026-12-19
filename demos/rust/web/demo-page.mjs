@@ -9,6 +9,7 @@ export const lessonPanels = new Map([
   ["four-clocks", () => import("./lessons/four-clocks.mjs")],
   ["planar-primitives", () => import("./lessons/planar-primitives.mjs")],
   ["local-world-axes", () => import("./lessons/local-world-axes.mjs")],
+  ["input-recovery", () => import("./lessons/input-recovery.mjs")],
 ]);
 
 export function loadLessonPanel(scene) {

@@ -1,0 +1,9 @@
+{
+  "background": [0.018, 0.022, 0.028, 1],
+  "gridColor": [0.07, 0.08, 0.09],
+  "squareColor": [0.055, 0.66, 0.55],
+  "gridHalfExtent": 0.875,
+  "gridLines": 9,
+  "lineWidth": 0.008,
+  "squareHalfExtent": 0.1875
+}

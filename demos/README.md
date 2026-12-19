@@ -99,6 +99,7 @@ count. Existing host lifecycle and registration cover this control.
 | 007 | `four-clocks` | [Four clocks](#four-clocks) |
 | 008 | `planar-primitives` | [Planar primitives](#planar-primitives) |
 | 009 | `local-world-axes` | [Local and world axes](#local-and-world-axes) |
+| 010 | `input-recovery` | [Input recovery](#input-recovery) |
 
 ## Browser host regression
 
@@ -261,3 +262,48 @@ accepts `?scene=local-world-axes`.
 
 Readback `renders_fixed_world_inspection_and_axes_attached_to_the_main_geometry`.
 [Rust scene](rust/src/scenes/local_world_axes/mod.rs) · [TypeScript scene](typescript/src/scenes/local-world-axes.ts) · [Web rendering](../apps/gallery/test/indexed-mesh.test.mjs) · [Web controls](../apps/gallery/test/local-world-axes-controls.test.mjs)
+
+## Input recovery
+
+Run `cargo run --locked -p degu-demos -- input-recovery` from the repository
+root. For the browser, [generate the bindings and start the gallery](../docs/development/setup.md#run-the-gallery)
+and open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust&scene=input-recovery) or
+[TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=input-recovery).
+The [standalone Rust/Wasm page](../docs/development/setup.md#standalone-rustwasm)
+accepts [the same scene key](http://127.0.0.1:8000/?scene=input-recovery).
+
+1. Check that a centered turquoise square sits over a fixed gray grid on a
+   dark background. The title bar (native) or the readout above the canvas
+   (web) shows **Waiting · Shift off**. In the browser, click the canvas or
+   focus it with **Tab** before pressing Shift.
+2. Press the primary mouse button just off the center of the square. Drag
+   diagonally and check that the point you grabbed stays under the pointer.
+   A press on the grid alone leaves the square in place. At the edge of the
+   grid, the square stays inside.
+3. During a drag, hold either **Shift** and move diagonally. The square moves
+   only horizontally at its current height, and the readout shows
+   **Dragging · Shift on**. Release Shift and move vertically. The square
+   resumes free movement without jumping. Release inside to leave it in
+   place and return to **Waiting**.
+4. Start another drag with Shift held, then switch to another window (or
+   another tab in the browser). Release the button and Shift outside the
+   lesson. Return and move without pressing. The square stays at the last
+   valid position and the readout shows **Drag cancelled · Shift off**. Drag
+   again without Shift and verify vertical and horizontal movement. Repeat
+   by releasing outside while the lesson still has focus.
+5. Resize the window or canvas to wide and tall sizes. Check that the
+   square and grid cells stay square, the pose survives, and the hit area
+   follows the drawing. In the browser, shorten the browser window if
+   needed to scroll the page and repeat the drag after scrolling and after
+   changing browser zoom or monitor density. In native Rust, minimize and
+   restore, and repeat after moving between monitors with different scale
+   factors if available. After a native resize, move the mouse over the
+   drawable to supply a fresh position.
+6. Reopen the lesson and switch gallery clients. Each mount starts with the
+   centered square and **Waiting · Shift off**.
+
+The [browser direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs)
+checks drawing and the recovery sequence with both Wasm modules and simulated
+WebGPU. The [host input regressions](../apps/gallery/test/input.test.mjs)
+cover capture and drawable coordinate conversion independently.
+[Rust scene](rust/src/scenes/input_recovery/mod.rs) · [TypeScript scene](typescript/src/scenes/input-recovery.ts)

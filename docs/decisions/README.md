@@ -57,3 +57,23 @@ registries, scene code and panel. The shared hosts dispatch through their
 existing interfaces. Contract checks cover catalog keys and direct links.
 See the [authoring checklist](../../demos/README.md#add-a-lesson) and
 [refactor record](../planning/demo-hosts-and-gallery.md).
+
+## ADR-011 · Host-fed input per view
+
+**Context.** A drag can lose focus or capture before its releases reach DEGU.
+Window and canvas consumers may already own event routing.
+
+**Decision.** The consumer owns one opt-in, normalized input state per view.
+The host delivers platform events and owns capture and cleanup. Core input
+tracks physical keys, the primary button, position, focus and ordered
+changes. Geometry changes discard positions in the old mapping and cancel
+an active press. Web input maps the current CSS drawing area to the actual
+drawable extent.
+
+**Alternatives.** Implicit listeners would impose a routing policy on every
+view. Delivering raw events alone would repeat recovery rules in consumers.
+
+**Consequence.** The host must explicitly signal focus and cancellation.
+Lessons own gesture interpretation and scene state. The
+[input contract](../api/contract.md#9-time-and-interaction) and host regressions
+cover recovery and mapping.
