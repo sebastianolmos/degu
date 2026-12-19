@@ -1,9 +1,17 @@
 import "../../demos/rust/web/surface.css";
 import "./gallery.css";
+import logoUrl from "../../assets/branding/degu-transparente.svg?url&no-inline";
+import faviconUrl from "../../demos/rust/web/degu-favicon.svg?url&no-inline";
+import fallbackIconUrl from "../../demos/rust/web/degu.ico?url&no-inline";
 import { mountDemoPage } from "../../demos/rust/web/demo-page.mjs";
 import { mountIndex } from "./lesson-index.mjs";
 import { configureNavigation } from "./navigation.mjs";
 import { typescriptScenes } from "./typescript-scenes.mjs";
+
+document.querySelector("#catalog-logo").src = logoUrl;
+document.querySelector("#lesson-logo").src = logoUrl;
+document.querySelector("#favicon").href = faviconUrl;
+document.querySelector("#fallback-icon").href = fallbackIconUrl;
 
 const route = configureNavigation(document, window.location.search);
 if (route.view === "index") {

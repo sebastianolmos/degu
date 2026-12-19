@@ -12,6 +12,14 @@ body {
   align-items: center;
 }
 
+.degu-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+}
+
+.degu-heading img { width: 1.1em; height: 1.1em; flex: none; }
+
 button, select { font: inherit; }
 nav [aria-current="page"] { font-weight: 700; }
 

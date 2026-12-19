@@ -4,11 +4,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>DEGU | Lesson gallery</title>
+<link id="fallback-icon" rel="icon" sizes="any">
+<link id="favicon" rel="icon" type="image/svg+xml">
 <body class="gallery">
   <main>
     <div id="catalog-view" hidden>
       <header class="gallery-header">
-        <h1>DEGU lesson gallery</h1>
+        <h1 class="degu-heading"><img id="catalog-logo" alt="" width="56" height="56">DEGU lesson gallery</h1>
       </header>
       <div class="lesson-search" role="search">
         <label for="lesson-search">Search lessons</label>
@@ -23,7 +25,7 @@
       <header class="gallery-header">
         <a id="back-to-index" href="?view=index">← All lessons</a>
         <p id="lesson-step" class="lesson-step"></p>
-        <h1 id="lesson-title">Lesson</h1>
+        <h1 class="degu-heading"><img id="lesson-logo" alt="" width="56" height="56"><span id="lesson-title">Lesson</span></h1>
         <nav class="gallery-links" aria-label="Demo client">
           <a href="?mode=rust" id="rust-mode">Rust/Wasm</a>
           <a href="?mode=typescript" id="typescript-mode">TypeScript</a>

@@ -10,6 +10,8 @@
 
 **Manual verification pending** · Run the [gallery navigation regression](../demos/README.md#gallery-navigation-regression) for step 5, including browser history, keyboard focus and narrow layout. The [native host regression](planning/demo-hosts-and-gallery.md#2-native-host-and-lesson-ownership) from step 2 is still pending.
 
+**Project icons** · The supplied white and transparent SVGs supply the browser headings and README. The favicon and native icons use the transparent silhouette over charcoal. See the [icon guide](../demos/shared/branding/README.md) for packaging and visual checks.
+
 **Package compatibility** · The 009 library block passed the isolated consumer rehearsal. The existing Rust native and Wasm consumers built from the packaged crate. The installed npm tarball passed strict type checking, the production build and four smoke tests.
 
 **Previous work** · 008 Planar primitives implementation and automated verification are complete. See the [008 lesson checks](../demos/README.md#planar-primitives). The [007 implementation and verification record](https://github.com/sebastianolmos/degu/blob/1dd30cc3690b98e102243896e8766305fe7d09a8/docs/status.md) includes the isolated consumer rehearsal from the shared mesh API block.

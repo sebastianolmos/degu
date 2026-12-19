@@ -2,6 +2,9 @@
 
 pub(crate) mod registry;
 
+#[path = "../../shared/branding/window.rs"]
+mod branding;
+
 use std::{error::Error, sync::Arc, time::Instant};
 
 use degu_gfx::{View, ViewError};
@@ -97,7 +100,7 @@ impl NativeDemo {
         let [width, height] = entry.size;
         let window = Arc::new(
             event_loop.create_window(
-                Window::default_attributes()
+                branding::window_attributes("degu-demos")
                     .with_title(entry.title)
                     .with_inner_size(LogicalSize::new(width, height)),
             )?,

@@ -44,6 +44,12 @@ def main():
     data = ROOT / "demos" / "shared" / "indexed-quad.json"
     shutil.copyfile(data, rust / data.name)
     shutil.copyfile(data, web / "src" / data.name)
+    branding = ROOT / "demos" / "shared" / "branding"
+    (rust / "branding").mkdir()
+    for filename in ("window.rs", "windows.rs", "degu.rgba", "degu.res"):
+        shutil.copyfile(branding / filename, rust / "branding" / filename)
+    for filename in ("degu-white.svg", "degu-favicon.svg", "degu.ico"):
+        shutil.copyfile(ROOT / "demos" / "rust" / "web" / filename, web / filename)
 
     run("cargo", "package", "--locked", "--allow-dirty", "--list", "-p", "degu-gfx")
     run("cargo", "package", "--locked", "--allow-dirty", "-p", "degu-gfx",
