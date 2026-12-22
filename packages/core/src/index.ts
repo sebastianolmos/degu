@@ -1,4 +1,4 @@
-import type { CanvasView, MeshHandle, PlacementHandle } from "#degu-web";
+import type { BrowserCameraFrame, CanvasView, MeshHandle, PlacementHandle } from "#degu-web";
 import type { Input } from "./input.js";
 import { wrapInput } from "./wrap-input.js";
 export type { CanvasMetrics, Input, InputEvent, InputFrame, InputPoint } from "./input.js";
@@ -37,6 +37,32 @@ export type Transform2d = readonly [
   y: readonly [number, number],
   origin: readonly [number, number],
 ];
+/** A half-open rectangle in drawable pixels, measured from the top left. */
+export interface PixelRect {
+  readonly origin: readonly [number, number];
+  readonly size: readonly [number, number];
+}
+
+export interface CameraPose2d {
+  readonly center: readonly [number, number];
+  readonly zoom: number;
+}
+
+/** Projection, inverse projection and clip rectangle for one drawable extent. */
+export interface CameraFrame2d {
+  readonly worldToClip: Transform2d;
+  readonly clipRect: PixelRect;
+  worldToPixel(world: readonly [number, number]): readonly [number, number];
+  pixelToWorld(pixel: readonly [number, number]): readonly [number, number];
+  /** Return a pose at an absolute zoom, with the anchor fixed in drawable pixels. */
+  zoomAt(pixel: readonly [number, number], zoom: number): CameraPose2d;
+  dispose(): void;
+}
+
+export interface Camera2d {
+  /** Resolve a projection for the actual drawable size. The caller owns the returned frame. */
+  frame(drawableSize: readonly [number, number], pose: CameraPose2d): CameraFrame2d | undefined;
+}
 /** A white XY grid centered at the world origin. Both distances are in world units. */
 export interface Grid2d {
   readonly halfExtent: number;
@@ -82,6 +108,9 @@ export type DeguErrorCode =
   | "INVALID_INDEXED_MESH"
   | "INVALID_TRIANGLE_DISPLAY"
   | "INVALID_TRANSFORM_2D"
+  | "INVALID_CAMERA_2D"
+  | "INVALID_SCENE_CLIP"
+  | "CAMERA_FRAME_DISPOSED"
   | "INVALID_INSPECTION_2D"
   | "INVALID_MESH_ID"
   | "INVALID_PLACEMENT_ID"
@@ -164,6 +193,11 @@ export interface MountedView extends Inspection2dView {
   drawableSize(): readonly [number, number];
 }
 
+export interface SceneClipView extends MountedView {
+  /** Clip world draws to drawable pixels. Pass null to restore full drawable drawing. */
+  setSceneClip(rect: PixelRect | null): void;
+}
+
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
 
 function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
@@ -178,6 +212,8 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
     case "INVALID_TRIANGLE":
     case "INVALID_INDEXED_MESH":
     case "INVALID_TRANSFORM_2D":
+    case "INVALID_CAMERA_2D":
+    case "INVALID_SCENE_CLIP":
     case "INVALID_INSPECTION_2D":
     case "INVALID_MESH_ID":
     case "INVALID_PLACEMENT_ID":
@@ -205,6 +241,73 @@ function loadBridge() {
 export async function createInput(): Promise<Input> {
   const bridge = await loadBridge();
   return wrapInput(bridge.BrowserInput.create(), bridge.canvas_position);
+}
+
+/** Make a GPU-independent camera with the given visible world size at zoom 1. */
+export async function createCamera2d(logicalSize: readonly [number, number]): Promise<Camera2d> {
+  if (!isPair(logicalSize, (axis) => Number.isFinite(axis) && axis > 0)) {
+    throw new DeguError("INVALID_CAMERA_2D", "Provide a positive finite XY logical size.");
+  }
+  const logical = Float64Array.from(logicalSize);
+  const bridge = await loadBridge();
+  return {
+    frame(drawableSize, pose) {
+      if (!isPair(drawableSize, isExtent) || !pose || !isPair(pose.center, Number.isFinite) ||
+          !Number.isFinite(pose.zoom) || pose.zoom <= 0) {
+        throw new DeguError("INVALID_CAMERA_2D", "Provide a drawable extent, a finite center and a positive finite zoom.");
+      }
+      try {
+        const frame = bridge.frame_camera_2d(logical, Uint32Array.from(drawableSize),
+          Float64Array.from(pose.center), pose.zoom);
+        return frame ? wrapCameraFrame(frame) : undefined;
+      } catch (cause) {
+        throw normalizeError(cause, "INVALID_CAMERA_2D");
+      }
+    },
+  };
+}
+
+function isPair(pair: unknown, valid: (component: number) => boolean): pair is readonly [number, number] {
+  return Array.isArray(pair) && pair.length === 2 && valid(pair[0]) && valid(pair[1]);
+}
+
+function wrapCameraFrame(frame: BrowserCameraFrame): CameraFrame2d {
+  let active: BrowserCameraFrame | undefined = frame;
+  const [x, y, width, height] = frame.clip_rect();
+  const [a, b, c, d, tx, ty] = frame.world_to_clip();
+
+  function convert(
+    point: readonly [number, number],
+    operation: (active: BrowserCameraFrame, x: number, y: number) => Float64Array,
+  ): readonly [number, number] {
+    if (!active) throw new DeguError("CAMERA_FRAME_DISPOSED", "The camera frame was disposed.");
+    if (!isPair(point, Number.isFinite)) {
+      throw new DeguError("INVALID_CAMERA_2D", "Provide a finite XY point.");
+    }
+    try {
+      const [x, y] = operation(active, ...point);
+      return [x, y];
+    } catch (cause) {
+      throw normalizeError(cause, "INVALID_CAMERA_2D");
+    }
+  }
+
+  return {
+    clipRect: { origin: [x, y], size: [width, height] },
+    worldToClip: [[a, b], [c, d], [tx, ty]],
+    worldToPixel: (point) => convert(point, (frame, x, y) => frame.world_to_pixel(x, y)),
+    pixelToWorld: (point) => convert(point, (frame, x, y) => frame.pixel_to_world(x, y)),
+    zoomAt(point, zoom) {
+      if (!Number.isFinite(zoom) || zoom <= 0) {
+        throw new DeguError("INVALID_CAMERA_2D", "Provide a positive finite zoom.");
+      }
+      return { center: convert(point, (frame, x, y) => frame.zoom_at(x, y, zoom)), zoom };
+    },
+    dispose() {
+      active?.free();
+      active = undefined;
+    },
+  };
 }
 
 function validateColor(color: ClearColor): void {
@@ -352,7 +455,7 @@ export async function createRectangle(options: RectangleOptions): Promise<Indexe
 }
 
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<MountedView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<SceneClipView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -382,6 +485,15 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
   }
 
   return {
+    setSceneClip(rect) {
+      withView((mounted) => {
+        if (rect === null) return mounted.clear_scene_clip();
+        if (!rect || !isPair(rect.origin, isExtent) || !isPair(rect.size, isExtent)) {
+          throw new DeguError("INVALID_SCENE_CLIP", "Provide a drawable-pixel origin and size.");
+        }
+        mounted.set_scene_clip(...rect.origin, ...rect.size);
+      });
+    },
     setTransform2d(transform) {
       withView((mounted) => mounted.set_transform_2d(encodeTransform2d(transform)));
     },

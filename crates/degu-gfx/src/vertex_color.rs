@@ -513,8 +513,8 @@ fn vertex_color_pipeline(
 mod tests {
     use super::*;
     use crate::{
-        Grid2d, Inspection2d, QuadDiagonal, inspection_2d::InspectionDraw,
-        shared_draws::SharedDraws,
+        Camera2d, Grid2d, Inspection2d, PixelRect, QuadDiagonal, inspection_2d::InspectionDraw,
+        shared_draws::SharedDraws, view::clip_scene,
     };
 
     #[derive(Default)]
@@ -522,6 +522,7 @@ mod tests {
         guides: Option<&'a mut VertexColorDraw>,
         shared: Option<&'a mut SharedDraws>,
         inspection: Option<&'a mut InspectionDraw>,
+        clip: Option<PixelRect>,
     }
 
     fn test_device() -> (wgpu::Device, wgpu::Queue) {
@@ -584,6 +585,7 @@ mod tests {
             mut guides,
             mut shared,
             mut inspection,
+            clip,
         }: Layers<'_>,
         format: wgpu::TextureFormat,
         clear: wgpu::Color,
@@ -643,15 +645,21 @@ mod tests {
                 })],
                 ..Default::default()
             });
-            if let Some(inspection) = &inspection {
-                inspection.draw_grid(&mut pass, &pipelines);
-            }
-            draw.draw(&mut pass, &pipelines);
-            if let Some(shared) = shared {
-                shared.draw(&mut pass, &pipelines, TriangleDisplay::Fill);
-            }
-            if let Some(inspection) = inspection {
-                inspection.draw_axes(&mut pass, &pipelines, draw);
+            let drawable = [size.width, size.height];
+            if clip_scene(&mut pass, clip, drawable) {
+                if let Some(inspection) = &inspection {
+                    inspection.draw_grid(&mut pass, &pipelines);
+                }
+                draw.draw(&mut pass, &pipelines);
+                if let Some(shared) = shared {
+                    shared.draw(&mut pass, &pipelines, TriangleDisplay::Fill);
+                }
+                if let Some(inspection) = inspection {
+                    inspection.draw_axes(&mut pass, &pipelines, draw);
+                }
+                if clip.is_some() && guides.is_some() {
+                    pass.set_scissor_rect(0, 0, size.width, size.height);
+                }
             }
             if let Some(guides) = guides {
                 guides.draw(&mut pass, &pipelines);
@@ -684,6 +692,54 @@ mod tests {
     fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 4] {
         let start = y * 256 + x * 4;
         pixels[start..start + 4].try_into().unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn orthographic_fit_keeps_a_circle_round_and_clips_the_scene() {
+        let (device, queue) = test_device();
+        let frame = Camera2d::new([600.0, 900.0], [0.0; 2], 1.0)
+            .unwrap()
+            .frame([64, 64])
+            .unwrap()
+            .unwrap();
+        let mut draw = VertexColorDraw::default();
+        draw.set_indexed_mesh(IndexedMesh::circle(112.5, 0.0, 64, [1.0, 0.0, 0.0]).unwrap());
+        let mut render = |x| {
+            draw.set_transform_2d(
+                Transform2d::from_translation([x, 0.0]).then(frame.world_to_clip()),
+            )
+            .unwrap();
+            read_target_pixels(
+                &device,
+                &queue,
+                &mut draw,
+                Layers {
+                    clip: Some(frame.clip_rect()),
+                    ..Default::default()
+                },
+                wgpu::TextureFormat::Rgba8Unorm,
+                wgpu::Color::BLACK,
+            )
+        };
+
+        let red = [255, 0, 0, 255];
+        let black = [0, 0, 0, 255];
+        let centered = render(0.0);
+        let horizontal: Vec<_> = (0..64)
+            .filter(|&x| pixel(&centered, x, 32) == red)
+            .collect();
+        let vertical: Vec<_> = (0..64)
+            .filter(|&y| pixel(&centered, 32, y) == red)
+            .collect();
+        assert_eq!(horizontal, (24..40).collect::<Vec<_>>());
+        assert_eq!(vertical, horizontal);
+        let crossed = render(-300.0);
+        assert_eq!(pixel(&crossed, 10, 32), black);
+        assert_eq!(pixel(&crossed, 11, 32), red);
+        assert_eq!(pixel(&crossed, 18, 32), red);
+        assert_eq!(pixel(&crossed, 19, 32), black);
+        assert_eq!(pixel(&crossed, 53, 32), black);
     }
 
     #[test]

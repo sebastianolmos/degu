@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createCircle, createRectangle, createView, DeguError } from "@degu-gfx/core";
+import { createCamera2d, createCircle, createRectangle, createView, DeguError } from "@degu-gfx/core";
 import { build } from "vite";
 import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
 import { mountRustDemo } from "../../../demos/rust/web/rust-demo.mjs";
@@ -23,6 +23,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
   const attachmentFormats = [];
   const clearColors = [];
   const pipelineFormats = [];
+  const scissors = [];
   let topology;
   let boundVertex;
   let boundIndex;
@@ -49,6 +50,9 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
     submit() {},
   };
   const pass = {
+    setScissorRect(...rect) {
+      scissors.push(rect);
+    },
     setPipeline(pipeline) {
       topology = pipeline.topology;
     },
@@ -119,8 +123,74 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
     headers: { "Content-Type": "application/wasm" },
   });
   return { canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
-    configurations, attachmentFormats, pipelineFormats, clearColors };
+    configurations, attachmentFormats, pipelineFormats, clearColors, scissors };
 }
+
+test("the public camera and clip keep cursor zoom and world draws aligned", async (t) => {
+  const { canvas, draws, scissors } = recordWebGpu();
+  const camera = await createCamera2d([600, 900]);
+  const pose = { center: [75, -40], zoom: 1 };
+  const view = await createView(canvas, [0, 0, 0, 1]);
+  t.after(() => view.dispose());
+  view.resize(961, 600);
+  assert.equal(camera.frame([0, 600], pose), undefined);
+  const frame = camera.frame(view.drawableSize(), pose);
+  t.after(() => frame.dispose());
+  assert.deepEqual(frame.clipRect, { origin: [280, 0], size: [400, 600] });
+  const anchor = [600.5, 150];
+  const world = frame.pixelToWorld(anchor);
+  assert.deepEqual(world, [255, 185]);
+  const next = camera.frame(view.drawableSize(), frame.zoomAt(anchor, 2));
+  t.after(() => next.dispose());
+  assert.deepEqual(next.worldToPixel(world), anchor);
+  assert.deepEqual(next.clipRect, frame.clipRect);
+
+  const invalidCamera = (error) => error instanceof DeguError && error.code === "INVALID_CAMERA_2D";
+  assert.throws(() => next.pixelToWorld([NaN, 2]), invalidCamera);
+  assert.throws(() => next.zoomAt(anchor, Number.MIN_VALUE), invalidCamera);
+  assert.throws(() => camera.frame([-1, 600], pose), invalidCamera);
+  assert.throws(() => camera.frame([961, 600], { center: [1e100, 0], zoom: 1 }), invalidCamera);
+  next.dispose();
+  assert.throws(() => next.worldToPixel(world), { code: "CAMERA_FRAME_DISPOSED" });
+
+  view.setTriangle({ colors: [[1, 0, 0], [1, 0, 0], [1, 0, 0]] });
+  view.setTransform2d(frame.worldToClip);
+  view.draw();
+  assert.deepEqual(scissors, []);
+  view.setSceneClip(frame.clipRect);
+  view.draw();
+  assert.deepEqual(scissors.at(-1), [280, 0, 400, 600]);
+  for (const invalid of [
+    { origin: [0, 0], size: [0, 1] },
+    { origin: [0xffffffff, 0], size: [1, 1] },
+    { origin: [0.5, 0], size: [1, 1] },
+  ]) {
+    assert.throws(() => view.setSceneClip(invalid), { code: "INVALID_SCENE_CLIP" });
+  }
+  view.resize(320, 100);
+  view.draw();
+  assert.deepEqual(scissors.at(-1), [280, 0, 40, 100]);
+  view.resize(256, 100);
+  const before = draws.length;
+  view.draw();
+  assert.equal(draws.length, before);
+  view.setSceneClip(null);
+  view.draw();
+  assert.equal(draws.length, before + 1);
+
+  view.setGuideMesh({
+    vertices: [[-1, -1], [1, -1], [0, 1]].map((position) => ({ position, color: [1, 1, 1] })),
+    indices: [0, 1, 2],
+  });
+  view.resize(961, 600);
+  view.setSceneClip(frame.clipRect);
+  view.draw();
+  assert.deepEqual(scissors.slice(-2), [[280, 0, 400, 600], [0, 0, 961, 600]]);
+  view.resize(256, 100);
+  const beforeGuideOnly = draws.length;
+  view.draw();
+  assert.equal(draws.length, beforeGuideOnly + 1);
+});
 
 test("2D inspection keeps world lines fixed while local axes share the main pose", async (t) => {
   const { canvas, draws, drawTransforms, inspectionUploads } = recordWebGpu();

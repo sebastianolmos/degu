@@ -7,7 +7,8 @@ use std::sync::{
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
-    IndexedMesh, Inspection2d, MeshId, PlacementId, Transform2d, Triangle, TriangleDisplay,
+    IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, Transform2d, Triangle,
+    TriangleDisplay,
     inspection_2d::InspectionDraw,
     shared_draws::SharedDraws,
     vertex_color::{VertexColorDraw, VertexColorPipelines},
@@ -24,6 +25,12 @@ pub enum ViewError {
     InvalidClearColor,
     #[error("2D transform coefficients must be finite")]
     InvalidTransform2d,
+    #[error(
+        "A 2D camera requires finite coordinates, positive logical size and zoom, and a finite, nondegenerate float32 projection"
+    )]
+    InvalidCamera2d,
+    #[error("The scene clip rectangle requires positive dimensions and u32 pixel edges")]
+    InvalidSceneClip,
     #[error(
         "2D inspection requires finite transform coefficients, positive finite lengths, and at most 256 grid steps on either side of the origin"
     )]
@@ -128,6 +135,7 @@ pub struct View {
     create_surface: SurfaceFactory,
     size: PresentationSize,
     clear_color: wgpu::Color,
+    scene_clip: Option<PixelRect>,
     geometry: VertexColorDraw,
     inspection: InspectionDraw,
     guides: VertexColorDraw,
@@ -223,6 +231,7 @@ impl View {
             create_surface,
             size: PresentationSize::default(),
             clear_color: wgpu::Color::BLACK,
+            scene_clip: None,
             geometry: VertexColorDraw::default(),
             inspection: InspectionDraw::default(),
             guides: VertexColorDraw::default(),
@@ -245,6 +254,19 @@ impl View {
     pub fn drawable_size(&self) -> [u32; 2] {
         let (width, height) = self.size.requested;
         [width, height]
+    }
+
+    /// Restrict world draws to a drawable-pixel rectangle. Pass `None` to use the full view.
+    ///
+    /// The clear color and clip-space guides still cover the full drawable. The rectangle
+    /// persists across resizes and is intersected with the effective drawable on each draw.
+    /// A rejected update keeps the previous rectangle.
+    pub fn set_scene_clip(&mut self, rect: Option<PixelRect>) -> Result<(), ViewError> {
+        if rect.is_some_and(|rect| !rect.is_valid()) {
+            return Err(ViewError::InvalidSceneClip);
+        }
+        self.scene_clip = rect;
+        Ok(())
     }
 
     /// Set the linear RGBA clear color used by the next draw.
@@ -474,12 +496,18 @@ impl View {
             ..Default::default()
         });
         if let Some(pipelines) = &self.pipelines {
-            self.inspection.draw_grid(&mut pass, pipelines);
-            self.geometry.draw(&mut pass, pipelines);
-            self.shared_draws
-                .draw(&mut pass, pipelines, placement_display);
-            self.inspection
-                .draw_axes(&mut pass, pipelines, &self.geometry);
+            let drawable = self.drawable_size();
+            if clip_scene(&mut pass, self.scene_clip, drawable) {
+                self.inspection.draw_grid(&mut pass, pipelines);
+                self.geometry.draw(&mut pass, pipelines);
+                self.shared_draws
+                    .draw(&mut pass, pipelines, placement_display);
+                self.inspection
+                    .draw_axes(&mut pass, pipelines, &self.geometry);
+                if self.scene_clip.is_some() && self.guides.has_geometry() {
+                    pass.set_scissor_rect(0, 0, drawable[0], drawable[1]);
+                }
+            }
             self.guides.draw(&mut pass, pipelines);
         }
         drop(pass);
@@ -488,6 +516,20 @@ impl View {
         before_present();
         self.queue.present(frame);
     }
+}
+
+pub(crate) fn clip_scene(
+    pass: &mut wgpu::RenderPass<'_>,
+    rect: Option<PixelRect>,
+    drawable: [u32; 2],
+) -> bool {
+    if let Some(rect) = rect {
+        let Some(rect) = rect.within(drawable) else {
+            return false;
+        };
+        pass.set_scissor_rect(rect.origin[0], rect.origin[1], rect.size[0], rect.size[1]);
+    }
+    true
 }
 
 #[cfg(test)]

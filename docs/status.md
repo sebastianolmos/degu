@@ -2,6 +2,27 @@
 
 **Last verified** · 009 Local and world axes. The developer confirmed visual verification of all implemented examples through 009 in their supported clients. See the [example verification index](../demos/README.md#scene-keys-and-checklists).
 
+**011 Orthographic view library implemented** · Rust and the TypeScript
+facade expose a GPU-independent 2D camera, drawable-pixel conversions,
+anchored zoom, and opt-in scene clipping. See the
+[camera contract](api/contract.md#8-cameras) and
+[consumer examples](api/examples.md#orthographic-camera).
+The interactive lesson and manual checks are pending.
+
+**011 orthographic library automated checks** · On Windows, formatting,
+33 Rust unit tests, the workspace rustdoc test, native and Wasm Clippy,
+the native build, both Wasm builds and bindings, strict TypeScript, the
+production gallery, 32 Node tests, 10 native GPU readbacks and roadmap
+validation passed. The Rust and TypeScript camera usage snippets compiled.
+The regressions cover a wide, tall and odd-sized fit, cursor anchoring,
+invalid input, a round disk and clipping at the frame edge.
+
+**011 orthographic library package compatibility passed** · The isolated
+native and Wasm consumers built from the packaged crate. The installed npm
+tarball passed strict type checking, the production build and four smoke
+tests. A direct check of its camera API confirmed the fitted pixel rectangle
+and cursor anchoring.
+
 **010 Input recovery implemented** · The lesson runs in native Rust,
 Rust/Wasm (gallery and standalone), and TypeScript. Drag the turquoise
 square, hold Shift to restrict movement, and interrupt the drag to exercise

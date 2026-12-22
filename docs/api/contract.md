@@ -173,7 +173,54 @@ transforms. See the [paired usage examples](examples.md#shared-geometry--003007)
 
 ## 8. Cameras
 
-**Planned.** Separate pose, projection and input controller. Offer 2D pan and cursor zoom, 3D perspective and orthographic cameras, orbit and first-person adapters. The application owns tracking behavior. Allow switching active camera and inspecting another frustum without changing the saved pose. Validate clipping planes and viewport aspect.
+**Available.** An orthographic `Camera2d` fits a positive logical width and
+height into the effective drawable extent with a uniform scale. At zoom 1,
+the logical rectangle is fully visible. The frame stays centered and keeps
+the same bounds when the camera center or zoom changes. Pass the actual
+`View::drawable_size()` or `drawableSize()` after each resize. A zero extent
+or a valid fit that covers no pixel centers yields no frame. Recompute the
+frame with the same pose to preserve the center and zoom across resizes.
+
+In Rust, construct `Camera2d` from the logical size, world center and zoom,
+then resolve it with `frame`. In TypeScript, await
+`createCamera2d(logicalSize)` once and call `camera.frame(drawableSize, pose)`.
+The frame returns a world-to-clip transform for the whole drawable. Compose
+a local placement before it. It also returns the fitted pixel rectangle.
+The continuous projection preserves the aspect ratio. The pixel rectangle
+includes pixel centers on the left and top edges and excludes those on the
+right and bottom. Use that half-open pixel rectangle to gate pointer actions.
+
+World XY increases right and up. Drawable pixel XY increases right and down
+from the top left of the full drawable. `world_to_pixel` / `worldToPixel`
+and `pixel_to_world` / `pixelToWorld` accept finite positions on either side
+of the clip edges. They use double precision, while draw transforms use
+float32. `zoom_at` / `zoomAt` returns an updated camera or pose for an
+absolute zoom with the supplied drawable point anchored. To pan, change the
+center in world units. Gesture ownership, limits, reset pose and host events
+belong to the consumer. Dispose TypeScript frames after use. Their copied
+transform and rectangle remain readable, while further conversions report
+`CAMERA_FRAME_DISPOSED`.
+
+Apply the rectangle with `View::set_scene_clip(Some(rect))` or
+`setSceneClip(rect)`. It applies to world draws (main geometry, placements,
+grid and axes) and leaves the full drawable available to the clear and
+clip-space guides. The rectangle persists across resizes and is intersected
+with the current drawable on each draw. When the intersection is empty,
+world draws are skipped. `None` or `null` restores full drawable drawing,
+the default. This operation leaves all transforms as supplied by the
+consumer.
+
+Invalid camera values, non-finite conversion results and non-finite or
+degenerate float32 projections report `ViewError::InvalidCamera2d` or
+`INVALID_CAMERA_2D`. Rectangles require positive integer pixel dimensions
+and edges representable as u32. An invalid rectangle reports
+`ViewError::InvalidSceneClip` or `INVALID_SCENE_CLIP` and preserves the
+previous rectangle. See [orthographic camera usage](examples.md#orthographic-camera).
+
+**Planned.** Offer 3D perspective and orthographic cameras, orbit and
+first-person adapters. The application owns tracking. Allow switching active
+camera and inspecting another frustum without changing the saved pose.
+Validate clipping planes and viewport aspect.
 
 ## 9. Time and interaction
 
