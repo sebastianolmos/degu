@@ -40,6 +40,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
         const values = Array.from({ length: bytes.byteLength / 4 }, (_, i) => payload.getFloat32(i * 4, true));
         (buffer.label === "2D transform" ? transforms : vertexUploads).push(values);
         if (buffer.label === "2D transform") buffer.transform = values;
+        else buffer.vertices = values;
       }
       if (buffer.label === "Inspection vertices") {
         const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -643,6 +644,7 @@ async function verifyOrthographicLesson(gpu, { canvas, before, rect, frame, open
     clientX: rect.left + x, clientY: rect.top + y, deltaY: -1, deltaMode: 1, ...props,
   });
   const grid = () => gpu.drawTransforms.at(-5);
+  const gridVertices = () => gpu.drawBindings.at(-5).vertex.vertices;
   const project = ([x, y]) => {
     const transform = grid();
     return [
@@ -733,6 +735,32 @@ async function verifyOrthographicLesson(gpu, { canvas, before, rect, frame, open
   frame(320);
   assertPoint(project([0, 0]), [300, 500]);
   assert.ok(Math.abs(grid()[0] - 1 / 300) < 1e-8);
+
+  Object.assign(rect, { width: 640, height: 384 });
+  window.devicePixelRatio = 1;
+  emit(window, "resize");
+  canvas.focus();
+  assert.equal(zoom(320, 192, { deltaY: 100 }), false);
+  frame(340);
+  const vertices = gridVertices();
+  const xWidth = vertices[30] - vertices[20];
+  const yWidth = vertices[1] - vertices[6];
+  assertPoint([xWidth * grid()[0] * rect.width / 2, yWidth * grid()[5] * rect.height / 2],
+    [1.25, 1.25]);
+  assertPoint([(vertices[20] + vertices[30]) / 2, (vertices[1] + vertices[6]) / 2],
+    [-1200, -1200]);
+  assertPoint([vertices[60] - vertices[20], vertices[41] - vertices[1]], [100, 100]);
+
+  pointer("pointerdown", 320, 192);
+  pointer("pointermove", 333, 199);
+  pointer("pointerup", 333, 199);
+  frame(360);
+  assert.equal(gridVertices(), vertices, "panning does not upload the grid again");
+
+  assert.equal(zoom(320, 192, { deltaY: -100 }), false);
+  frame(380);
+  const zoomedIn = gridVertices();
+  assertPoint([zoomedIn[30] - zoomedIn[20], zoomedIn[1] - zoomedIn[6]], [1.25, 1.25]);
 }
 
 test("Surface clear submits the same colors after zero-size suspension in both clients", async () => {

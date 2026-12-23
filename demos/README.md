@@ -333,6 +333,8 @@ accepts [the same scene key](http://127.0.0.1:8000/?scene=orthographic-view).
    an off-center disk edge and check that point stays under the cursor.
    Try zooming during a drag and continuing the drag. At the zoom limits
    (0.5× and 4×) further wheel input leaves the zoom at the limit.
+   At 0.5×, try a short window or canvas and pan slowly. Grid lines inside
+   the frame stay visible and complete cells stay square.
    In the browser, wheel input over the margins or an unfocused canvas
    leaves page scrolling available.
 4. Resize the window or drag the browser surface's resize handle. Check a

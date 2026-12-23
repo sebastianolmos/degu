@@ -117,9 +117,52 @@ impl Controls {
     }
 }
 
+struct Grid {
+    extent: f32,
+    spacing: f32,
+    world_width: f32,
+    min_pixel_width: f32,
+    color: [f32; 3],
+    drawn_width: Option<f32>,
+}
+
+impl Grid {
+    fn new(data: &Value) -> Self {
+        Self {
+            extent: number(&data["extent"]) as f32,
+            spacing: number(&data["spacing"]) as f32,
+            world_width: number(&data["lineWidth"]) as f32,
+            min_pixel_width: number(&data["minPixelWidth"]) as f32,
+            color: color(&data["color"]),
+            drawn_width: None,
+        }
+    }
+
+    fn update(&mut self, view: &mut View, pixels_per_unit: f32) -> Result<(), ViewError> {
+        // Keep each strip centered on its world gridline while it grows wide enough to be sampled.
+        let width = self.world_width.max(self.min_pixel_width / pixels_per_unit);
+        if self.drawn_width != Some(width) {
+            let half_line = width * 0.5;
+            let extent = self.extent;
+            let steps = (extent / self.spacing) as i32;
+            let strips = (-steps..=steps).flat_map(|line| {
+                let at = line as f32 * self.spacing;
+                [
+                    [-extent, at - half_line, extent, at + half_line],
+                    [at - half_line, -extent, at + half_line, extent],
+                ]
+            });
+            view.set_indexed_mesh(rectangles(strips, self.color)?);
+            self.drawn_width = Some(width);
+        }
+        Ok(())
+    }
+}
+
 struct OrthographicDemo {
     input: InputState,
     controls: Controls,
+    grid: Grid,
     shapes: [(PlacementId, Transform2d); 3],
     border_color: [f32; 3],
     last_size: Option<[u32; 2]>,
@@ -131,20 +174,6 @@ impl OrthographicDemo {
         view.set_clear_color(
             serde_json::from_value(data["background"].clone()).expect("clear color"),
         )?;
-        let grid = &data["grid"];
-        let extent = number(&grid["extent"]) as f32;
-        let spacing = number(&grid["spacing"]) as f32;
-        let half_line = number(&grid["lineWidth"]) as f32 * 0.5;
-        let steps = (extent / spacing) as i32;
-        let strips = (-steps..=steps).flat_map(|line| {
-            let at = line as f32 * spacing;
-            [
-                [-extent, at - half_line, extent, at + half_line],
-                [at - half_line, -extent, at + half_line, extent],
-            ]
-        });
-        view.set_indexed_mesh(rectangles(strips, color(&grid["color"]))?);
-
         let mut place_disk = |disk: &Value| {
             let mesh = IndexedMesh::circle(
                 number(&data["diskRadius"]) as f32,
@@ -169,6 +198,7 @@ impl OrthographicDemo {
         Ok(Self {
             input: InputState::default(),
             controls: Controls::new(&data)?,
+            grid: Grid::new(&data["grid"]),
             shapes: [first, second, square],
             border_color: color(&data["borderColor"]),
             last_size: None,
@@ -210,6 +240,9 @@ impl OrthographicDemo {
         }
         if let Some(frame) = frame {
             let projection = frame.world_to_clip();
+            let [[sx, _], [_, sy], _] = projection.to_columns();
+            let [w, h] = size.map(|axis| axis as f32);
+            self.grid.update(view, (sx * w).min(sy * h) * 0.5)?;
             view.set_transform_2d(projection)?;
             for (placement, world) in self.shapes {
                 view.set_placement_transform_2d(placement, world.then(projection))?;

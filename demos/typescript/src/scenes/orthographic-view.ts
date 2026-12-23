@@ -24,9 +24,9 @@ function rectangles(strips: Bounds[], color: VertexColor): IndexedMeshData {
   return { vertices, indices };
 }
 
-function gridMesh(): IndexedMeshData {
-  const { extent, spacing, lineWidth, color } = data.grid;
-  const half = lineWidth / 2;
+function gridMesh(width: number): IndexedMeshData {
+  const { extent, spacing, color } = data.grid;
+  const half = width / 2;
   const strips: Bounds[] = [];
   for (let at = -extent; at <= extent; at += spacing) {
     strips.push(
@@ -64,7 +64,6 @@ export async function mountOrthographicView(canvas: HTMLCanvasElement) {
     const camera = await createCamera2d(xy(data.logicalSize));
     input = await createInput();
     const state = input;
-    view.setIndexedMesh(gridMesh());
     const meshes = await Promise.all([
       ...data.disks.map((disk) => createCircle({
         radius: data.diskRadius, sides: data.diskSides, color: rgb(disk.color),
@@ -82,6 +81,7 @@ export async function mountOrthographicView(canvas: HTMLCanvasElement) {
     let pose = initialPose;
     let grip: InputPoint | undefined;
     let lastSize: InputPoint | undefined;
+    let drawnGridWidth: number | undefined;
 
     function reset() {
       pose = initialPose;
@@ -177,8 +177,15 @@ export async function mountOrthographicView(canvas: HTMLCanvasElement) {
             lastSize = size;
           }
           if (frame) {
-            view.setTransform2d(frame.worldToClip);
             const [axisX, axisY, [tx, ty]] = frame.worldToClip;
+            const pixelsPerUnit = Math.min(axisX[0] * size[0], axisY[1] * size[1]) / 2;
+            // Keep gridline centers in world space and their strokes at least one pixel wide.
+            const width = Math.max(data.grid.lineWidth, data.grid.minPixelWidth / pixelsPerUnit);
+            if (width !== drawnGridWidth) {
+              view.setIndexedMesh(gridMesh(width));
+              drawnGridWidth = width;
+            }
+            view.setTransform2d(frame.worldToClip);
             for (const { placement, center: [x, y] } of shapes) {
               view.setPlacementTransform2d(placement, [
                 axisX, axisY, [tx + axisX[0] * x, ty + axisY[1] * y],

@@ -10,14 +10,23 @@ standalone), and TypeScript. The scene uses the
 [camera contract](api/contract.md#8-cameras) for projection, inverse projection
 and clipping. Wheel handling is opt-in in the lesson hosts.
 
-**011 manual verification pending** · Follow the
-[Orthographic view checklist](../demos/README.md#orthographic-view) in all
-three clients, including standalone Rust/Wasm. Confirm the frame, round
-disks, cursor anchoring, recovery after losing focus, and resize behavior
-before advancing the last verified step.
+**011 grid visibility corrected** · Thin world-space grid strips could miss
+pixel samples at some zoom levels. The lesson now keeps them at least 1.25
+drawable pixels wide in both implementations and only rebuilds the grid
+when its effective stroke width changes. Formatting, the 16 native demo
+tests, native demo Clippy, the camera and clipping GPU readback, the Rust
+demo Wasm build and binding, the gallery build, strict TypeScript and the
+browser direct-link regression passed. The regression checks submitted
+grid width, spacing and reuse through zoom, resize and pan.
 
-**011 automated verification passed** · On Windows, formatting, 35 Rust
-unit tests, the workspace rustdoc test, native and Wasm Clippy, the native
+**011 manual recheck pending** · The developer confirmed the lesson's
+interactions and observed missing interior grid lines at some zoom levels.
+Repeat the zoom and short-surface grid checks in the
+[Orthographic view checklist](../demos/README.md#orthographic-view) before
+advancing the last verified step.
+
+**011 lesson baseline automated verification passed** · On Windows,
+formatting, 35 Rust unit tests, the workspace rustdoc test, native and Wasm Clippy, the native
 runner, both Wasm builds and bindings, strict TypeScript, the production
 gallery, 32 Node tests, 10 native GPU readbacks and roadmap validation passed.
 The [browser direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs)
