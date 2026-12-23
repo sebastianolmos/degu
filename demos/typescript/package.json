@@ -11,7 +11,8 @@
     "./four-clocks": "./src/scenes/four-clocks.ts",
     "./planar-primitives": "./src/scenes/planar-primitives.ts",
     "./local-world-axes": "./src/scenes/local-world-axes.ts",
-    "./input-recovery": "./src/scenes/input-recovery.ts"
+    "./input-recovery": "./src/scenes/input-recovery.ts",
+    "./orthographic-view": "./src/scenes/orthographic-view.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

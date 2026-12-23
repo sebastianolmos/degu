@@ -115,6 +115,19 @@ export function bindCanvasInput(canvas, sink, measure, { options, update }) {
     else if (event.pointerId === capture && !canvas.hasPointerCapture(capture)) cancel();
   });
 
+  if (sink.wheel) {
+    listen(canvas, "wheel", (event) => {
+      if (!focused || event.ctrlKey || event.metaKey || !Number.isFinite(event.deltaY) ||
+          event.deltaY === 0) return;
+      const metrics = sync();
+      const point = position(event, metrics);
+      if (!point) return;
+      const steps = event.deltaMode === 1 ? -event.deltaY
+        : -event.deltaY * (event.deltaMode === 2 ? metrics.cssSize[1] : 1) / 40;
+      if (sink.wheel(point, steps)) event.preventDefault();
+    }, { ...options, passive: false });
+  }
+
   function watchDensity() {
     const query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
     listen(query, "change", () => {
@@ -124,4 +137,24 @@ export function bindCanvasInput(canvas, sink, measure, { options, update }) {
   }
   if (window.matchMedia) watchDensity();
   return { blur, sync, syncFocus };
+}
+
+export function adaptRustInput(demo) {
+  return {
+    push(event) {
+      switch (event.type) {
+        case "focus": demo.focus(event.focused); break;
+        case "key": demo.key(event.code, event.down, event.repeat); break;
+        case "pointer-moved": demo.move_pointer(...event.position); break;
+        case "primary": demo.primary(event.down, ...event.position); break;
+        case "pointer-left": demo.pointer_left(); break;
+        case "cancel": demo.cancel(); break;
+      }
+    },
+    resetPointer: () => demo.reset_pointer(),
+    canvasPosition: (client, { origin, cssSize }) => demo.canvas_position(
+      Float64Array.from(client), Float64Array.from(origin), Float64Array.from(cssSize),
+    ),
+    resize: (width, height) => demo.resize(width, height),
+  };
 }

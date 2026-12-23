@@ -1,15 +1,17 @@
 use degu_gfx::{
-    Grid2d, IndexedMesh, Inspection2d, MeshId, PlacementId, QuadDiagonal, Transform2d, Triangle,
-    TriangleDisplay, TriangleVertex, View, ViewError,
+    Grid2d, IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, QuadDiagonal, Transform2d,
+    Triangle, TriangleDisplay, TriangleVertex, View, ViewError,
 };
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-fn js_error(error: ViewError) -> JsValue {
+pub(crate) fn js_error(error: ViewError) -> JsValue {
     let code = match error {
         ViewError::GpuUnavailable(_) => "GPU_UNAVAILABLE",
         ViewError::InvalidClearColor => "INVALID_CLEAR_COLOR",
         ViewError::InvalidTransform2d => "INVALID_TRANSFORM_2D",
+        ViewError::InvalidCamera2d => "INVALID_CAMERA_2D",
+        ViewError::InvalidSceneClip => "INVALID_SCENE_CLIP",
         ViewError::InvalidInspection2d => "INVALID_INSPECTION_2D",
         ViewError::InvalidCircle => "INVALID_CIRCLE",
         ViewError::InvalidTriangleVertex { .. } => "INVALID_TRIANGLE",
@@ -159,6 +161,25 @@ impl CanvasView {
             .into_iter()
             .map(JsValue::from)
             .collect()
+    }
+
+    pub fn set_scene_clip(
+        &mut self,
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    ) -> Result<(), JsValue> {
+        self.view
+            .set_scene_clip(Some(PixelRect {
+                origin: [x, y],
+                size: [width, height],
+            }))
+            .map_err(js_error)
+    }
+
+    pub fn clear_scene_clip(&mut self) -> Result<(), JsValue> {
+        self.view.set_scene_clip(None).map_err(js_error)
     }
 
     pub fn set_triangle(

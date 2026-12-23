@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createCircle, createRectangle, createView, DeguError } from "@degu-gfx/core";
+import { createCamera2d, createCircle, createRectangle, createView, DeguError } from "@degu-gfx/core";
 import { build } from "vite";
 import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
 import { mountRustDemo } from "../../../demos/rust/web/rust-demo.mjs";
@@ -23,6 +23,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
   const attachmentFormats = [];
   const clearColors = [];
   const pipelineFormats = [];
+  const scissors = [];
   let topology;
   let boundVertex;
   let boundIndex;
@@ -39,6 +40,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
         const values = Array.from({ length: bytes.byteLength / 4 }, (_, i) => payload.getFloat32(i * 4, true));
         (buffer.label === "2D transform" ? transforms : vertexUploads).push(values);
         if (buffer.label === "2D transform") buffer.transform = values;
+        else buffer.vertices = values;
       }
       if (buffer.label === "Inspection vertices") {
         const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -49,6 +51,9 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
     submit() {},
   };
   const pass = {
+    setScissorRect(...rect) {
+      scissors.push(rect);
+    },
     setPipeline(pipeline) {
       topology = pipeline.topology;
     },
@@ -119,8 +124,74 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
     headers: { "Content-Type": "application/wasm" },
   });
   return { canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
-    configurations, attachmentFormats, pipelineFormats, clearColors };
+    configurations, attachmentFormats, pipelineFormats, clearColors, scissors };
 }
+
+test("the public camera and clip keep cursor zoom and world draws aligned", async (t) => {
+  const { canvas, draws, scissors } = recordWebGpu();
+  const camera = await createCamera2d([600, 900]);
+  const pose = { center: [75, -40], zoom: 1 };
+  const view = await createView(canvas, [0, 0, 0, 1]);
+  t.after(() => view.dispose());
+  view.resize(961, 600);
+  assert.equal(camera.frame([0, 600], pose), undefined);
+  const frame = camera.frame(view.drawableSize(), pose);
+  t.after(() => frame.dispose());
+  assert.deepEqual(frame.clipRect, { origin: [280, 0], size: [400, 600] });
+  const anchor = [600.5, 150];
+  const world = frame.pixelToWorld(anchor);
+  assert.deepEqual(world, [255, 185]);
+  const next = camera.frame(view.drawableSize(), frame.zoomAt(anchor, 2));
+  t.after(() => next.dispose());
+  assert.deepEqual(next.worldToPixel(world), anchor);
+  assert.deepEqual(next.clipRect, frame.clipRect);
+
+  const invalidCamera = (error) => error instanceof DeguError && error.code === "INVALID_CAMERA_2D";
+  assert.throws(() => next.pixelToWorld([NaN, 2]), invalidCamera);
+  assert.throws(() => next.zoomAt(anchor, Number.MIN_VALUE), invalidCamera);
+  assert.throws(() => camera.frame([-1, 600], pose), invalidCamera);
+  assert.throws(() => camera.frame([961, 600], { center: [1e100, 0], zoom: 1 }), invalidCamera);
+  next.dispose();
+  assert.throws(() => next.worldToPixel(world), { code: "CAMERA_FRAME_DISPOSED" });
+
+  view.setTriangle({ colors: [[1, 0, 0], [1, 0, 0], [1, 0, 0]] });
+  view.setTransform2d(frame.worldToClip);
+  view.draw();
+  assert.deepEqual(scissors, []);
+  view.setSceneClip(frame.clipRect);
+  view.draw();
+  assert.deepEqual(scissors.at(-1), [280, 0, 400, 600]);
+  for (const invalid of [
+    { origin: [0, 0], size: [0, 1] },
+    { origin: [0xffffffff, 0], size: [1, 1] },
+    { origin: [0.5, 0], size: [1, 1] },
+  ]) {
+    assert.throws(() => view.setSceneClip(invalid), { code: "INVALID_SCENE_CLIP" });
+  }
+  view.resize(320, 100);
+  view.draw();
+  assert.deepEqual(scissors.at(-1), [280, 0, 40, 100]);
+  view.resize(256, 100);
+  const before = draws.length;
+  view.draw();
+  assert.equal(draws.length, before);
+  view.setSceneClip(null);
+  view.draw();
+  assert.equal(draws.length, before + 1);
+
+  view.setGuideMesh({
+    vertices: [[-1, -1], [1, -1], [0, 1]].map((position) => ({ position, color: [1, 1, 1] })),
+    indices: [0, 1, 2],
+  });
+  view.resize(961, 600);
+  view.setSceneClip(frame.clipRect);
+  view.draw();
+  assert.deepEqual(scissors.slice(-2), [[280, 0, 400, 600], [0, 0, 961, 600]]);
+  view.resize(256, 100);
+  const beforeGuideOnly = draws.length;
+  view.draw();
+  assert.equal(draws.length, beforeGuideOnly + 1);
+});
 
 test("2D inspection keeps world lines fixed while local axes share the main pose", async (t) => {
   const { canvas, draws, drawTransforms, inspectionUploads } = recordWebGpu();
@@ -439,7 +510,8 @@ test("every browser lesson draws through its direct links and reopens with its i
       };
 
       const rect = { left: 16, top: 80, width: 160, height: 128 };
-      if (key === "input-recovery") canvas.getBoundingClientRect = () => rect;
+      if (key === "orthographic-view") Object.assign(rect, { width: 960, height: 600 });
+      if (key === "input-recovery" || key === "orthographic-view") canvas.getBoundingClientRect = () => rect;
       await open(1);
       assert.equal(document.title, `DEGU | ${title}`);
       const firstPass = gpu.clearColors.length;
@@ -536,6 +608,8 @@ test("every browser lesson draws through its direct links and reopens with its i
         await open(2);
         frame(240);
         center(0, 0, "Waiting · Shift off");
+      } else if (key === "orthographic-view") {
+        await verifyOrthographicLesson(gpu, { canvas, before, rect, frame, open });
       } else if (animated) {
         const initialPose = structuredClone(gpu.drawTransforms.slice(firstDraw));
         frame(150);
@@ -558,6 +632,136 @@ test("every browser lesson draws through its direct links and reopens with its i
     }
   }
 });
+
+async function verifyOrthographicLesson(gpu, { canvas, before, rect, frame, open }) {
+  const emit = (target, type, props) =>
+    target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), props));
+  const pointer = (type, x, y) => emit(canvas, type, {
+    isPrimary: true, pointerType: "mouse", pointerId: 7, button: 0,
+    buttons: type === "pointerup" ? 0 : 1, clientX: rect.left + x, clientY: rect.top + y,
+  });
+  const zoom = (x, y, props = {}) => emit(canvas, "wheel", {
+    clientX: rect.left + x, clientY: rect.top + y, deltaY: -1, deltaMode: 1, ...props,
+  });
+  const grid = () => gpu.drawTransforms.at(-5);
+  const gridVertices = () => gpu.drawBindings.at(-5).vertex.vertices;
+  const project = ([x, y]) => {
+    const transform = grid();
+    return [
+      (1 + transform[8] + transform[0] * x) * rect.width / 2,
+      (1 - transform[9] - transform[5] * y) * rect.height / 2,
+    ];
+  };
+  const assertPoint = (actual, expected) => actual.forEach((value, axis) => {
+    assert.ok(Math.abs(value - expected[axis]) < 1e-4, `${actual} should equal ${expected}`);
+  });
+
+  assert.deepEqual(gpu.draws.slice(-5), [300, 192, 192, 6, 24].map((count) => ["triangle-list", count]));
+  assert.deepEqual(gpu.scissors.slice(-2), [[280, 0, 400, 600], [0, 0, 960, 600]]);
+  const initial = grid();
+  assert.equal(zoom(540, 270), true, "an unfocused canvas leaves wheel input to the page");
+  canvas.focus();
+  assert.equal(zoom(100, 300), true, "a margin leaves wheel input to the page");
+  assert.equal(zoom(540, 270, { ctrlKey: true }), true, "browser zoom stays available");
+  pointer("pointerdown", 100, 300);
+  pointer("pointermove", 500, 300);
+  pointer("pointerup", 500, 300);
+  frame(120);
+  assert.deepEqual(grid(), initial);
+
+  pointer("pointerdown", 500, 300);
+  pointer("pointermove", 540, 270);
+  assert.equal(zoom(540, 270), false, "the focused frame consumes the wheel");
+  pointer("pointermove", 560, 260);
+  pointer("pointerup", 560, 260);
+  frame(140);
+  assertPoint(project([30, 0]), [560, 260]);
+  assert.ok(Math.abs(grid()[0] / initial[0] - 1.15) < 1e-6);
+
+  pointer("pointerdown", 500, 300);
+  emit(window, "blur");
+  const moved = grid();
+  emit(window, "focus");
+  pointer("pointermove", 570, 280);
+  pointer("pointerup", -20, 280);
+  frame(160);
+  assert.deepEqual(grid(), moved);
+
+  pointer("pointerdown", 500, 300);
+  frame(170);
+  Object.assign(rect, { width: 600, height: 1000, top: -50 });
+  window.devicePixelRatio = 1.5;
+  emit(document, "scroll");
+  emit(window, "resize");
+  pointer("pointermove", 530, 320);
+  pointer("pointerup", 530, 320);
+  frame(180);
+  assert.deepEqual(gpu.scissors.slice(-2), [[0, 75, 900, 1350], [0, 0, 900, 1500]]);
+  const anchor = project([30, 0]);
+  assertPoint(anchor, [420, 440]);
+  assert.equal(zoom(...anchor, { deltaY: -40, deltaMode: 0 }), false);
+  frame(200);
+  assertPoint(project([30, 0]), anchor);
+  assert.equal(zoom(300, 25), true, "top margin leaves wheel input to the page");
+  const reset = before.querySelector("#orthographic-reset");
+  emit(reset, "click");
+  frame(220);
+  assertPoint(project([0, 0]), [300, 500]);
+  assert.ok(Math.abs(grid()[0] - 1 / 300) < 1e-8);
+
+  assert.equal(zoom(330, 400), false);
+  emit(canvas, "keydown", { code: "KeyR" });
+  emit(canvas, "keyup", { code: "KeyR" });
+  frame(240);
+  assertPoint(project([0, 0]), [300, 500]);
+  assert.ok(Math.abs(grid()[0] - 1 / 300) < 1e-8);
+
+  assert.equal(zoom(330, 400), false);
+  frame(260);
+  const zoomed = grid();
+  Object.assign(rect, { height: 0 });
+  emit(window, "resize");
+  const passes = gpu.clearColors.length;
+  frame(280, "Rendering paused at zero size.");
+  assert.equal(gpu.clearColors.length, passes);
+  Object.assign(rect, { height: 1000 });
+  emit(window, "resize");
+  frame(300);
+  assert.deepEqual(grid(), zoomed);
+
+  emit(window, "pagehide");
+  assert.equal(reset.disabled, true);
+  await open(2);
+  frame(320);
+  assertPoint(project([0, 0]), [300, 500]);
+  assert.ok(Math.abs(grid()[0] - 1 / 300) < 1e-8);
+
+  Object.assign(rect, { width: 640, height: 384 });
+  window.devicePixelRatio = 1;
+  emit(window, "resize");
+  canvas.focus();
+  assert.equal(zoom(320, 192, { deltaY: 100 }), false);
+  frame(340);
+  const vertices = gridVertices();
+  const xWidth = vertices[30] - vertices[20];
+  const yWidth = vertices[1] - vertices[6];
+  assertPoint([xWidth * grid()[0] * rect.width / 2, yWidth * grid()[5] * rect.height / 2],
+    [1.25, 1.25]);
+  assertPoint([(vertices[20] + vertices[30]) / 2, (vertices[1] + vertices[6]) / 2],
+    [-1200, -1200]);
+  assertPoint([vertices[60] - vertices[20], vertices[41] - vertices[1]], [100, 100]);
+
+  pointer("pointerdown", 320, 192);
+  pointer("pointermove", 333, 199);
+  pointer("pointerup", 333, 199);
+  frame(360);
+  assert.equal(gridVertices(), vertices, "panning does not upload the grid again");
+
+  assert.equal(zoom(320, 192, { deltaY: -100 }), false);
+  frame(380);
+  const zoomedIn = gridVertices();
+  assertPoint([zoomedIn[30] - zoomedIn[20], zoomedIn[1] - zoomedIn[6]], [1.25, 1.25]);
+}
 
 test("Surface clear submits the same colors after zero-size suspension in both clients", async () => {
   const { mountSurfaceClear } = await loadTypeScriptScene();
