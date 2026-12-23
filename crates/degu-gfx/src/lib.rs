@@ -7,6 +7,8 @@ mod indexed_mesh;
 mod input;
 mod inspection_2d;
 mod shared_draws;
+mod texture;
+mod texture_draw;
 mod time;
 mod transform_2d;
 mod triangle;
@@ -22,6 +24,10 @@ pub use indexed_mesh::{IndexedMesh, QuadDiagonal};
 pub use input::{CanvasMetrics, InputEvent, InputState};
 pub use inspection_2d::{Grid2d, Inspection2d};
 pub use shared_draws::{MeshId, PlacementId};
+pub use texture::{
+    TextureAddress, TextureColorSpace, TextureFilter, TextureImage, TextureLoad, TextureSampling,
+    TexturedMesh, TexturedVertex,
+};
 pub use time::{StepMode, TimeStepper, TimeSteps};
 pub use transform_2d::Transform2d;
 pub use triangle::{Triangle, TriangleVertex};

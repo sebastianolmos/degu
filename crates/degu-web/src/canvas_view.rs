@@ -1,6 +1,7 @@
 use degu_gfx::{
-    Grid2d, IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, QuadDiagonal, Transform2d,
-    Triangle, TriangleDisplay, TriangleVertex, View, ViewError,
+    Grid2d, IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, QuadDiagonal,
+    TextureAddress, TextureColorSpace, TextureFilter, TextureImage, TextureSampling, TexturedMesh,
+    TexturedVertex, Transform2d, Triangle, TriangleDisplay, TriangleVertex, View, ViewError,
 };
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -17,9 +18,12 @@ pub(crate) fn js_error(error: ViewError) -> JsValue {
         ViewError::InvalidTriangleVertex { .. } => "INVALID_TRIANGLE",
         ViewError::InvalidRectangleSize
         | ViewError::InvalidMeshVertex { .. }
+        | ViewError::InvalidTexturedVertex { .. }
         | ViewError::InvalidIndexCount { .. }
         | ViewError::IndexOutOfBounds { .. }
         | ViewError::IndexedMeshTooLarge => "INVALID_INDEXED_MESH",
+        ViewError::InvalidTexture(_) => "INVALID_TEXTURE",
+        ViewError::InvalidTextureUvScale => "INVALID_TEXTURE_UV_SCALE",
         ViewError::InvalidMeshId => "INVALID_MESH_ID",
         ViewError::InvalidPlacementId => "INVALID_PLACEMENT_ID",
         ViewError::MeshInUse => "MESH_IN_USE",
@@ -250,6 +254,61 @@ impl CanvasView {
         self.view
             .set_indexed_mesh(indexed_mesh(positions, colors, indices)?);
         Ok(())
+    }
+
+    pub fn set_textured_mesh(
+        &mut self,
+        vertices: &[f32],
+        indices: &[u32],
+        bytes: js_sys::Uint8Array,
+    ) -> Result<(), JsValue> {
+        let (vertices, remainder) = vertices.as_chunks::<4>();
+        if !remainder.is_empty() {
+            return Err(JsError::new("Expected XY and UV components for each vertex").into());
+        }
+        let vertices: Vec<_> = vertices
+            .iter()
+            .map(|&[x, y, u, v]| TexturedVertex {
+                position: [x, y],
+                uv: [u, v],
+            })
+            .collect();
+        let mesh = TexturedMesh::from_parts(vertices, indices).map_err(js_error)?;
+        if bytes.length() as usize > TextureImage::MAX_ENCODED_BYTES {
+            return Err(js_error(ViewError::InvalidTexture(
+                "encoded image exceeds 32 MiB".into(),
+            )));
+        }
+        let image = TextureImage::decode(&bytes.to_vec()).map_err(js_error)?;
+        self.view.set_textured_mesh(mesh, image).map_err(js_error)
+    }
+
+    pub fn set_texture_sampling(&mut self, repeat: bool, linear: bool) {
+        let address = if repeat {
+            TextureAddress::Repeat
+        } else {
+            TextureAddress::Clamp
+        };
+        let filter = if linear {
+            TextureFilter::Linear
+        } else {
+            TextureFilter::Nearest
+        };
+        self.view
+            .set_texture_sampling(TextureSampling { address, filter });
+    }
+
+    pub fn set_texture_color_space(&mut self, srgb: bool) {
+        let color_space = if srgb {
+            TextureColorSpace::Srgb
+        } else {
+            TextureColorSpace::Linear
+        };
+        self.view.set_texture_color_space(color_space);
+    }
+
+    pub fn set_texture_uv_scale(&mut self, u: f32, v: f32) -> Result<(), JsValue> {
+        self.view.set_texture_uv_scale([u, v]).map_err(js_error)
     }
 
     pub fn set_guide_mesh(

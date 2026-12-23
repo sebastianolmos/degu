@@ -25,6 +25,9 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
   const pipelineFormats = [];
   const scissors = [];
   const overlays = [];
+  const textureUploads = [];
+  const textureBindings = [];
+  const uvScales = [];
   let topology;
   let boundVertex;
   let boundIndex;
@@ -48,8 +51,14 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
         inspectionUploads.push(Array.from({ length: bytes.byteLength / 4 },
           (_, i) => payload.getFloat32(i * 4, true)));
       }
+      if (buffer.label === "Texture UV scale") {
+        const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        uvScales.push([payload.getFloat32(0, true), payload.getFloat32(4, true)]);
+      }
     },
-    writeTexture() {},
+    writeTexture({ texture }, bytes) {
+      if (texture.label === "Texture image") textureUploads.push(Uint8Array.from(bytes));
+    },
     submit() {},
   };
   const pass = {
@@ -63,13 +72,21 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
       boundVertex = buffer;
     },
     setBindGroup(slot, group) {
+      if (slot === 1) {
+        if (group) textureBindings.push(group.entries.map((entry) => entry.resource));
+        return;
+      }
       assert.equal(slot, 0);
       assert.equal(group.entries[0].resource.buffer.label, "2D transform");
       boundTransform = group.entries[0].resource.buffer;
     },
     setIndexBuffer(buffer, format) {
       assert.equal(format, "uint32");
-      assert.equal(buffer.label, topology === "line-list" ? "Triangle edge indices" : "Triangle indices");
+      if (boundVertex.label === "Textured vertices") {
+        assert.equal(buffer.label, "Textured triangle indices");
+      } else {
+        assert.equal(buffer.label, topology === "line-list" ? "Triangle edge indices" : "Triangle indices");
+      }
       boundIndex = buffer;
     },
     drawIndexed(count) {
@@ -91,8 +108,8 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
       label, size, usage, destroy() {},
       ...(mappedAtCreation ? { getMappedRange: () => new ArrayBuffer(size), unmap() {} } : {}),
     }),
-    createTexture: () => ({ createView: () => ({}), destroy() {} }),
-    createSampler: () => ({}),
+    createTexture: ({ label }) => ({ label, createView: (descriptor) => descriptor ?? {}, destroy() {} }),
+    createSampler: (descriptor) => descriptor,
     createBindGroupLayout: (descriptor) => descriptor,
     createBindGroup: (descriptor) => descriptor,
     createPipelineLayout: (descriptor) => descriptor,
@@ -140,8 +157,88 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
     headers: { "Content-Type": "application/wasm" },
   });
   return { canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
-    configurations, attachmentFormats, pipelineFormats, clearColors, scissors, overlays };
+    configurations, attachmentFormats, pipelineFormats, clearColors, scissors, overlays,
+    textureUploads, textureBindings, uvScales };
 }
+
+test("the public texture view preserves the latest image, sampling and RGB replacement", async (t) => {
+  const { canvas, draws, drawBindings, textureUploads, textureBindings, uvScales } = recordWebGpu();
+  const view = await createView(canvas, [0, 0, 0, 1]);
+  t.after(() => view.dispose());
+  view.resize(64, 64);
+  const mesh = {
+    vertices: [
+      { position: [-1, 1], uv: [0, 0] },
+      { position: [-1, -1], uv: [0, 1] },
+      { position: [1, -1], uv: [1, 1] },
+      { position: [1, 1], uv: [1, 0] },
+    ],
+    indices: [0, 1, 2, 0, 2, 3],
+  };
+  const rgb = {
+    colors: [[1, 0, 0], [1, 0, 0], [1, 0, 0], [1, 0, 0]],
+    diagonal: "top-left-to-bottom-right",
+  };
+  const asset = (ext) => readFile(new URL(`../../../demos/shared/textures/texture-sampling.${ext}`, import.meta.url));
+  const png = await asset("png");
+  const jpg = await asset("jpg");
+  const getPixel = (bytes, x, y) => Array.from(bytes.subarray((y * 32 + x) * 4, (y * 32 + x + 1) * 4));
+  view.setIndexedMesh(rgb);
+  const slow = Promise.withResolvers();
+  const old = view.loadTexture(mesh, () => slow.promise);
+  view.draw();
+  assert.equal(drawBindings.at(-1).vertex.label, "Vertex colors and positions");
+  assert.equal(await view.loadTexture(mesh, () => Promise.resolve(png)), true);
+  slow.resolve(jpg);
+  assert.equal(await old, false);
+  view.draw();
+  assert.deepEqual(draws.at(-1), ["triangle-list", 6]);
+  assert.equal(drawBindings.at(-1).vertex.label, "Textured vertices");
+  assert.deepEqual(getPixel(textureUploads[0], 3, 3), [247, 72, 78, 255]);
+  assert.deepEqual(getPixel(textureUploads[0], 25, 25), [255, 217, 64, 255]);
+  assert.equal(textureUploads.length, 1);
+  assert.equal(textureBindings.at(-1)[0].format, "rgba8unorm-srgb");
+  assert.deepEqual(uvScales.at(-1), [1, 1]);
+  view.setTextureSampling({ address: "repeat", filter: "linear" });
+  view.setTextureColorSpace("linear");
+  view.setTextureUvScale([2, 0.5]);
+  assert.throws(() => view.setTextureUvScale(["2", 1]), { code: "INVALID_TEXTURE_UV_SCALE" });
+  view.draw();
+  const [image, sampler] = textureBindings.at(-1);
+  assert.equal(image.format, undefined);
+  assert.equal(sampler.addressModeU, "repeat");
+  assert.equal(sampler.addressModeV, "repeat");
+  assert.equal(sampler.magFilter, "linear");
+  assert.equal(sampler.minFilter, "linear");
+  assert.deepEqual(uvScales.at(-1), [2, 0.5]);
+  assert.equal(textureUploads.length, 1);
+
+  assert.equal(await view.loadTexture(mesh, jpg), true);
+  assert.equal(getPixel(textureUploads[1], 15, 15)[3], 255);
+  assert.ok(getPixel(textureUploads[1], 3, 3)[0] > 210);
+  await assert.rejects(view.loadTexture(mesh, new Uint8Array([0])), { code: "INVALID_TEXTURE" });
+  await assert.rejects(view.loadTexture({ ...mesh, indices: [0, -1, 2] }, png), { code: "INVALID_INDEXED_MESH" });
+  await assert.rejects(view.loadTexture(mesh, async () => { throw new Error("missing"); }),
+    { code: "TEXTURE_LOAD_FAILED" });
+  view.draw();
+  assert.equal(drawBindings.at(-1).vertex.label, "Textured vertices");
+  assert.equal(textureUploads.length, 2);
+  const replaced = Promise.withResolvers();
+  const superseded = view.loadTexture(mesh, () => replaced.promise);
+  view.setIndexedMesh(rgb);
+  replaced.reject(new Error("stale source"));
+  assert.equal(await superseded, false);
+  view.draw();
+  assert.equal(drawBindings.at(-1).vertex.label, "Vertex colors and positions");
+
+  const closing = Promise.withResolvers();
+  const afterClose = view.loadTexture(mesh, () => closing.promise);
+  view.dispose();
+  closing.resolve(png);
+  assert.equal(await afterClose, false);
+  await assert.rejects(view.loadTexture(mesh, png), { code: "VIEW_DISPOSED" });
+  assert.equal(textureUploads.length, 2);
+});
 
 test("the public camera and clip keep cursor zoom and world draws aligned", async (t) => {
   const { canvas, draws, scissors } = recordWebGpu();
@@ -505,6 +602,21 @@ test("every browser lesson draws through its direct links and reopens with its i
   const gallery = pathToFileURL(join(directory, "gallery.mjs")).href;
   const standalone = new URL("../../../demos/rust/web/main.mjs", import.meta.url).href;
   const gpu = recordWebGpu();
+  const fetchModule = globalThis.fetch;
+  const textureRequests = [];
+  const serveTexture = ({ source }) => new Response(source);
+  let fetchTexture = serveTexture;
+  globalThis.fetch = async (url, options) => {
+    const path = new URL(url, "https://example.test/degu/gallery/").pathname;
+    const name = path.split("/").at(-1);
+    if (/^texture-sampling(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
+      const asset = output.find(({ fileName }) => fileName.split("/").at(-1) === name);
+      assert.equal(asset?.type, "asset", path);
+      textureRequests.push({ name, signal: options.signal });
+      return fetchTexture(asset);
+    }
+    return fetchModule(url);
+  };
   for (const { key, title, clients } of catalog) {
     for (const [mode, client, entry] of [
       ["rust", "rust-wasm", gallery],
@@ -635,6 +747,11 @@ test("every browser lesson draws through its direct links and reopens with its i
         await verifyInspectorLesson(gpu, { canvas, before, rect, frame, open, firstDraw });
       } else if (key === "independent-clocks") {
         await verifyIndependentClocks(gpu, { after, rect, frame, open, frames });
+      } else if (key === "texture-sampling") {
+        await verifyTextureSampling(gpu, {
+          after, canvas, frame, frames, open, mode, textureRequests,
+          interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
+        });
       } else if (animated) {
         const initialPose = structuredClone(gpu.drawTransforms.slice(firstDraw));
         frame(150);
@@ -657,6 +774,127 @@ test("every browser lesson draws through its direct links and reopens with its i
     }
   }
 });
+
+async function verifyTextureSampling(gpu, {
+  after, canvas, frame, frames, open, mode, textureRequests, interceptTexture,
+}) {
+  const control = (id) => after.querySelector(`#texture-${id}`);
+  const status = () => control("load-status").textContent;
+  const event = (id, value, type = "change") => {
+    const element = control(id);
+    element.value = value;
+    element.dispatchEvent(new Event(type));
+  };
+  const settle = () => new Promise(setImmediate);
+  const pixel = (x, y) => {
+    const start = (y * 32 + x) * 4;
+    return Array.from(gpu.textureUploads.at(-1).subarray(start, start + 4));
+  };
+
+  assert.equal(gpu.drawBindings.at(-1).vertex.label, "Vertex colors and positions", "draw the neutral placeholder first");
+  await settle();
+  assert.equal(status(), "Showing PNG.");
+  frame(200);
+  assert.equal(gpu.drawBindings.at(-1).vertex.label, "Textured vertices");
+  assert.deepEqual(pixel(3, 3), [247, 72, 78, 255]);
+  assert.deepEqual(pixel(15, 15), [128, 128, 128, 255]);
+  assert.deepEqual(gpu.uvScales.at(-1), [1, 1]);
+  const uploadCount = gpu.textureUploads.length;
+
+  event("uv", "0", "input");
+  frame(220);
+  assert.deepEqual(gpu.uvScales.at(-1), [0, 0]);
+  event("uv", "2", "input");
+  event("address", "repeat");
+  event("filter", "linear");
+  event("color", "linear");
+  frame(240);
+  assert.equal(control("uv-value").textContent, "2.0");
+  assert.deepEqual(gpu.uvScales.at(-1), [2, 2]);
+  const [image, sampler] = gpu.textureBindings.at(-1);
+  assert.equal(image.format, undefined);
+  assert.equal(sampler.addressModeU, "repeat");
+  assert.equal(sampler.magFilter, "linear");
+  assert.equal(gpu.textureUploads.length, uploadCount);
+
+  let size = [256, 128];
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: size[0], height: size[1] });
+  window.dispatchEvent(new Event("resize"));
+  frame(260);
+  assert.equal(gpu.drawTransforms.at(-1)[0], 0.5);
+  assert.equal(gpu.drawTransforms.at(-1)[5], 1);
+  size = [0, 128];
+  window.dispatchEvent(new Event("resize"));
+  const passes = gpu.clearColors.length;
+  frame(280, "Rendering paused at zero size.");
+  assert.equal(gpu.clearColors.length, passes);
+  size = [128, 256];
+  window.dispatchEvent(new Event("resize"));
+  frame(300);
+  assert.equal(gpu.drawTransforms.at(-1)[0], 1);
+  assert.equal(gpu.drawTransforms.at(-1)[5], 0.5);
+
+  if (mode === "typescript") {
+    interceptTexture(() => new Response(null, { status: 404 }));
+    event("image", "jpeg");
+    frame(320);
+    await settle();
+    assert.equal(status(), "Could not load JPEG. Showing PNG.");
+    assert.equal(control("image").value, "png");
+    assert.equal(gpu.textureUploads.length, uploadCount);
+    interceptTexture();
+  }
+  event("image", "jpeg");
+  frame(340);
+  await settle();
+  frame(360);
+  assert.equal(status(), "Showing JPEG.");
+  assert.equal(gpu.textureUploads.length, uploadCount + 1);
+  assert.ok(pixel(3, 3)[0] > 210);
+  assert.equal(pixel(3, 3)[3], 255);
+
+  if (mode === "typescript") {
+    const late = Promise.withResolvers();
+    let delayedAsset;
+    interceptTexture((asset) => {
+      delayedAsset = asset;
+      return late.promise;
+    });
+    event("image", "png");
+    frame(380);
+    const { signal } = textureRequests.at(-1);
+    interceptTexture();
+    event("image", "jpeg");
+    assert.equal(signal.aborted, true);
+    frame(400);
+    await settle();
+    frame(420);
+    const latest = gpu.textureUploads.length;
+    late.resolve(new Response(delayedAsset.source));
+    await settle();
+    assert.equal(gpu.textureUploads.length, latest);
+    assert.equal(status(), "Showing JPEG.");
+    assert.equal(frames.size, 0);
+  }
+
+  control("reset").dispatchEvent(new Event("click"));
+  frame(440);
+  await settle();
+  frame(460);
+  assert.equal(status(), "Showing PNG.");
+  assert.deepEqual(gpu.uvScales.at(-1), [1, 1]);
+  assert.equal(gpu.textureBindings.at(-1)[0].format, "rgba8unorm-srgb");
+  assert.equal(gpu.textureBindings.at(-1)[1].addressModeU, "clamp-to-edge");
+  assert.equal(gpu.textureBindings.at(-1)[1].magFilter, "nearest");
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(control("image").disabled, true);
+  await open(2);
+  frame(480);
+  await settle();
+  frame(500);
+  assert.equal(status(), "Showing PNG.");
+  assert.equal(control("uv-value").textContent, "1.0");
+}
 
 async function verifyIndependentClocks(gpu, { after, rect, frame, open, frames }) {
   const mode = after.querySelector("#clock-step-mode");

@@ -9,6 +9,7 @@ pub(crate) mod pivot;
 pub(crate) mod planar_primitives;
 pub(crate) mod rgb_triangle;
 pub(crate) mod surface_clear;
+pub(crate) mod texture_sampling;
 
 /// Size shortcuts shared by the early lessons that demonstrate suspended surfaces.
 #[cfg(not(target_arch = "wasm32"))]

@@ -9,6 +9,7 @@ const topics = new Map([
   ["input", "Input and focus"],
   ["camera", "Cameras"],
   ["UI", "Interactive controls"],
+  ["resources", "Textures and resources"],
 ]);
 
 function lessonTopic({ tags }) {

@@ -8,7 +8,7 @@ use crate::scenes::{
     local_world_axes::browser::BrowserAxes, minimal_inspector::browser::BrowserInspector,
     orthographic_view::browser::BrowserOrthographic, pivot::browser::BrowserPivot,
     planar_primitives::browser::BrowserPlanar, rgb_triangle::browser::BrowserTriangle,
-    surface_clear::browser::BrowserClear,
+    surface_clear::browser::BrowserClear, texture_sampling::browser::BrowserTextureSampling,
 };
 
 /// Mount a fresh browser lesson by its semantic key.
@@ -27,6 +27,7 @@ pub async fn mount_lesson(canvas: HtmlCanvasElement, key: String) -> Result<JsVa
         "orthographic-view" => BrowserOrthographic::new(view)?.into(),
         "minimal-inspector" => BrowserInspector::new(view)?.into(),
         "independent-clocks" => BrowserIndependentClocks::new(view)?.into(),
+        "texture-sampling" => BrowserTextureSampling::new(view)?.into(),
         _ => BrowserClear::new(view)?.into(),
     };
     Ok(lesson)

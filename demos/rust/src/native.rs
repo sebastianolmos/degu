@@ -16,7 +16,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalSize},
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{Key, KeyCode, PhysicalKey},
     window::{Window, WindowId},
 };
@@ -31,6 +31,9 @@ pub(crate) struct NativeEntry {
 /// The lesson interprets keys and chooses when it needs frames. The host owns
 /// windows, timing, view resize and presentation.
 pub(crate) trait NativeLesson {
+    /// Give lessons with background work a way to request an on-demand frame.
+    fn start(&mut self, _view: &mut View, _wake: EventLoopProxy<()>) {}
+
     fn key_pressed(&mut self, key: Key<&str>, view: &mut View)
     -> Result<Option<Redraw>, ViewError>;
 
@@ -116,6 +119,7 @@ impl ExtentOverride {
 
 struct App {
     entry: &'static NativeEntry,
+    wake: EventLoopProxy<()>,
     demo: Option<NativeDemo>,
     error: Option<Box<dyn Error>>,
 }
@@ -133,7 +137,11 @@ struct NativeDemo {
 }
 
 impl NativeDemo {
-    fn open(event_loop: &ActiveEventLoop, entry: &NativeEntry) -> Result<Self, Box<dyn Error>> {
+    fn open(
+        event_loop: &ActiveEventLoop,
+        entry: &NativeEntry,
+        wake: EventLoopProxy<()>,
+    ) -> Result<Self, Box<dyn Error>> {
         let [width, height] = entry.size;
         let window = Arc::new(
             event_loop.create_window(
@@ -146,7 +154,8 @@ impl NativeDemo {
             Arc::clone(&window),
             event_loop.owned_display_handle(),
         ))?;
-        let lesson = (entry.mount)(&mut view)?;
+        let mut lesson = (entry.mount)(&mut view)?;
+        lesson.start(&mut view, wake);
         if let Some(title) = lesson.initial_title() {
             window.set_title(&title);
         }
@@ -386,9 +395,15 @@ impl ApplicationHandler for App {
             demo.set_input_focus(demo.window.has_focus());
             return;
         }
-        match NativeDemo::open(event_loop, self.entry) {
+        match NativeDemo::open(event_loop, self.entry, self.wake.clone()) {
             Ok(demo) => self.demo = Some(demo),
             Err(error) => self.fail(event_loop, error),
+        }
+    }
+
+    fn user_event(&mut self, _: &ActiveEventLoop, (): ()) {
+        if let Some(demo) = &self.demo {
+            demo.window.request_redraw();
         }
     }
 
@@ -492,6 +507,7 @@ fn run_scene(entry: &'static NativeEntry) -> Result<(), Box<dyn Error>> {
     let event_loop = EventLoop::new()?;
     let mut app = App {
         entry,
+        wake: event_loop.create_proxy(),
         demo: None,
         error: None,
     };
