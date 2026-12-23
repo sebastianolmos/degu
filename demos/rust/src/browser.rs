@@ -3,11 +3,12 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 use crate::scenes::{
-    four_clocks::browser::BrowserClocks, indexed_quad::browser::BrowserQuad,
-    input_recovery::browser::BrowserRecovery, local_world_axes::browser::BrowserAxes,
-    minimal_inspector::browser::BrowserInspector, orthographic_view::browser::BrowserOrthographic,
-    pivot::browser::BrowserPivot, planar_primitives::browser::BrowserPlanar,
-    rgb_triangle::browser::BrowserTriangle, surface_clear::browser::BrowserClear,
+    four_clocks::browser::BrowserClocks, independent_clocks::browser::BrowserIndependentClocks,
+    indexed_quad::browser::BrowserQuad, input_recovery::browser::BrowserRecovery,
+    local_world_axes::browser::BrowserAxes, minimal_inspector::browser::BrowserInspector,
+    orthographic_view::browser::BrowserOrthographic, pivot::browser::BrowserPivot,
+    planar_primitives::browser::BrowserPlanar, rgb_triangle::browser::BrowserTriangle,
+    surface_clear::browser::BrowserClear,
 };
 
 /// Mount a fresh browser lesson by its semantic key.
@@ -25,6 +26,7 @@ pub async fn mount_lesson(canvas: HtmlCanvasElement, key: String) -> Result<JsVa
         "input-recovery" => BrowserRecovery::new(view)?.into(),
         "orthographic-view" => BrowserOrthographic::new(view)?.into(),
         "minimal-inspector" => BrowserInspector::new(view)?.into(),
+        "independent-clocks" => BrowserIndependentClocks::new(view)?.into(),
         _ => BrowserClear::new(view)?.into(),
     };
     Ok(lesson)

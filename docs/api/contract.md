@@ -252,10 +252,28 @@ discard queued positions from the old mapping and cancel an active press.
 
 Route captured UI input before camera actions through the [controls panel](#10-interactive-controls).
 
-**Planned.** Deliver elapsed seconds, wheel and multiple pointer identities
-during update. A consumer can
-advance several fixed simulation steps, pause while inspecting and draw once.
-Expose manual timing when required for deterministic playback.
+**Available.** Create a `TimeStepper` with `TimeStepper::default()` in Rust
+or `await createTimeStepper()` in TypeScript. It starts unpaused in delta
+mode. Pass monotonic elapsed seconds to `advance` and run the returned
+`count` updates of `seconds` each. Delta mode returns one update for each
+positive finite sample. Fixed mode emits whole 1/60-second steps and keeps
+the fraction for the next call. Each call accepts up to 100 ms of elapsed
+time, so fixed mode returns at most six steps. Paused, nonpositive and
+nonfinite samples yield zero steps. The caller chooses when to update UI,
+apply its simulation steps and draw.
+
+Use `set_mode(StepMode::Fixed)` or `setMode("fixed")` to select fixed mode
+and `set_paused` or `setPaused` to change pause state. Mode and pause
+transitions discard partial steps. Repeating the same setting preserves
+them. On interruption, use `reset` to discard the fraction and rebaseline
+the host timestamp before feeding elapsed time again. The caller owns
+simulation state and the host clock. TypeScript has no canvas or GPU
+requirement, and repeated `dispose` calls are safe. A valid operation after
+disposal reports `TIME_STEPPER_DISPOSED`. See
+[manual time stepping](examples.md#manual-time-stepping).
+
+**Planned.** Extend normalized input to cover wheel and multiple pointer
+identities.
 
 ## 10. Interactive controls
 

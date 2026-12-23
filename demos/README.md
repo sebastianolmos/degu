@@ -102,6 +102,7 @@ count. Existing host lifecycle and registration cover this control.
 | 010 | `input-recovery` | [Input recovery](#input-recovery) |
 | 011 | `orthographic-view` | [Orthographic view](#orthographic-view) |
 | 012 | `minimal-inspector` | [Minimal inspector](#minimal-inspector) |
+| 013 | `independent-clocks` | [Independent clocks](#independent-clocks) |
 
 ## Browser host regression
 
@@ -392,4 +393,35 @@ accepts [the same scene key](http://127.0.0.1:8000/?scene=minimal-inspector).
 Readback `renders_controls_after_clipped_geometry_in_srgb`.
 [Rust scene](rust/src/scenes/minimal_inspector/mod.rs) ·
 [TypeScript scene](typescript/src/scenes/minimal-inspector.ts) ·
+[Browser direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs)
+
+## Independent clocks
+
+From the repository root, launch native Rust with
+`cargo run --locked -p degu-demos -- independent-clocks`. Follow the
+[gallery setup](../docs/development/setup.md#run-the-gallery), then open
+[Rust/Wasm](http://127.0.0.1:5173/?mode=rust&scene=independent-clocks) or
+[TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=independent-clocks).
+The [standalone Rust/Wasm setup](../docs/development/setup.md#standalone-rustwasm)
+serves [the same lesson](http://127.0.0.1:8000/?scene=independent-clocks).
+
+1. Check that the blue hand rotates clockwise inside a centered clock face.
+   Use **M** natively or **Simulation** in the browser to switch between
+   **Delta** and **Fixed**. The hand keeps its position on a mode change.
+2. In **Fixed**, use **R** or **Draw rate** to select 15 FPS. After the
+   metrics settle, expect about 60 steps/s, 15 FPS, about 67 ms/draw and
+   roughly four steps between draws if the host can sustain the cadence.
+   The hand moves in larger jumps at about the same speed. Switch to 30 FPS
+   and compare. The interval is averaged from host draw calls.
+3. Press **Space** or **Pause simulation**. The hand stays fixed. The
+   steps/s reading goes to zero while FPS and ms/draw keep updating.
+   While paused, change both settings. Resume and check that the hand
+   continues from its held position.
+4. Minimize and restore the native window or switch away from the browser
+   tab and back. Check for a jump on return and confirm that controls still
+   respond. Resize the view and check that the face stays circular. Reopen
+   in the browser to confirm initial settings and a fresh drawing loop.
+
+[Rust scene](rust/src/scenes/independent_clocks/mod.rs) ·
+[TypeScript scene](typescript/src/scenes/independent-clocks.ts) ·
 [Browser direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs)

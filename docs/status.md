@@ -4,6 +4,34 @@
 verification of [009 Local and world axes](../demos/README.md#local-and-world-axes)
 and [010 Input recovery](../demos/README.md#input-recovery).
 
+**013 Independent clocks implemented** · Compare delta and fixed simulation,
+change draw cadence, and pause while the controls and draw metrics stay live.
+The native runner and Rust/Wasm share the Rust scene, and TypeScript uses the
+public facade. See the [time contract](api/contract.md#9-time-and-interaction)
+and [lesson checklist](../demos/README.md#independent-clocks).
+
+**013 automated verification passed** · On Windows, the native timing test
+and [browser direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs)
+confirmed 60 fixed steps/s at 15 draw calls/s, responsive controls during
+pause, and recovery without catch-up. Four clocks kept its independent
+placements and single browser loop. Formatting, 40 Rust unit tests, one
+rustdoc test, native and Wasm Clippy, the native runner, both release Wasm
+modules and bindings, strict TypeScript, the production gallery, 32 Node
+tests, and roadmap validation passed. The 012 GPU readback evidence still
+applies to the unchanged rendering path.
+
+**013 package compatibility passed** · The final packaged crate built in
+isolated native and Rust/Wasm consumers. Both compiled the documented
+stepper example. The installed npm tarball passed strict TypeScript with
+the documented example, a production build under `/degu/test/`, and six
+reported tests including the GPU-independent stepper. The installed bridge
+and bindings matched the final gallery artifacts byte for byte.
+
+**013 manual verification pending** · Run the checklist on native Rust,
+Rust/Wasm in the gallery and standalone, and TypeScript on graphics hardware.
+Confirm motion, metrics, controls during pause, and recovery after minimizing
+or hiding the surface. The 011 and 012 manual checks also remain pending.
+
 **012 Minimal inspector implemented** · The egui overlay edits a rectangle's
 position, tint and triangle edges in native Rust, Rust/Wasm (gallery and
 standalone), and TypeScript. A drag keeps its owner when it crosses the

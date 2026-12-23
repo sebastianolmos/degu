@@ -2,8 +2,8 @@ use std::error::Error;
 
 use super::{NativeEntry, run_scene};
 use crate::scenes::{
-    four_clocks, indexed_quad, input_recovery, local_world_axes, minimal_inspector,
-    orthographic_view, pivot, planar_primitives, rgb_triangle, surface_clear,
+    four_clocks, independent_clocks, indexed_quad, input_recovery, local_world_axes,
+    minimal_inspector, orthographic_view, pivot, planar_primitives, rgb_triangle, surface_clear,
 };
 
 const ENTRIES: &[&NativeEntry] = &[
@@ -18,6 +18,7 @@ const ENTRIES: &[&NativeEntry] = &[
     &input_recovery::NATIVE,
     &orthographic_view::NATIVE,
     &minimal_inspector::NATIVE,
+    &independent_clocks::NATIVE,
 ];
 
 fn lookup(key: Option<&str>) -> &'static NativeEntry {

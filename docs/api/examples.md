@@ -190,6 +190,47 @@ without interactive windows. The [input contract](contract.md#9-time-and-interac
 defines cancellation and mapping. The runnable
 [Input recovery lesson](../../demos/README.md#input-recovery) uses the same
 transitions to end the current drag and retain the square's last position.
+## Manual time stepping
+
+Feed one clock from the host and draw at the cadence chosen by the caller.
+The same elapsed samples produce the same fixed step counts without a view.
+
+```rust
+use degu_gfx::{StepMode, TimeStepper};
+
+fn elapsed_example(mut update: impl FnMut(f64)) {
+    let mut clock = TimeStepper::default();
+    clock.set_mode(StepMode::Fixed);
+    let steps = clock.advance(0.05);
+    for _ in 0..steps.count {
+        update(steps.seconds);
+    }
+    clock.set_paused(true);
+    assert_eq!(clock.advance(0.05).count, 0);
+}
+```
+
+```ts
+import { createTimeStepper } from "@degu-gfx/core";
+
+export async function elapsedExample(update: (seconds: number) => void) {
+  const clock = await createTimeStepper();
+  try {
+    clock.setMode("fixed");
+    const { count, seconds } = clock.advance(0.05);
+    for (let i = 0; i < count; i++) update(seconds);
+    clock.setPaused(true);
+    console.assert(clock.advance(0.05).count === 0);
+  } finally {
+    clock.dispose();
+  }
+}
+```
+
+See [Independent clocks](../../demos/README.md#independent-clocks) for the
+host update and draw paths. The sample uses the latest simulation pose
+whenever a draw is due and reports rates from the lesson host.
+
 ## Interactive controls
 
 Enable the optional `controls` crate feature for the Rust example. On the

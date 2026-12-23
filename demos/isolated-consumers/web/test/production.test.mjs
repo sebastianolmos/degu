@@ -4,7 +4,7 @@ import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { createView, DeguError } from "@degu-gfx/core";
+import { createTimeStepper, createView, DeguError } from "@degu-gfx/core";
 import { preview } from "vite";
 
 const base = "/degu/test/";
@@ -112,6 +112,27 @@ test("the installed facade exposes opt-in controls backed by its bundled Wasm", 
   assert.throws(() => view.setControlValue("wireframe", 1),
     (error) => error instanceof DeguError && error.code === "INVALID_CONTROLS");
   view.setControlPanel(null);
+});
+
+test("the installed time stepper advances without WebGPU and discards paused time", async (t) => {
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.match(new URL(url).pathname, /node_modules\/@degu-gfx\/core\/dist\/wasm\/degu_web_bg\.wasm$/);
+    return new Response(await readFile(url), { headers: { "Content-Type": "application/wasm" } });
+  });
+  const clock = await createTimeStepper();
+  t.after(() => clock.dispose());
+  assert.deepEqual(clock.advance(0.025), { count: 1, seconds: 0.025 });
+  clock.setMode("fixed");
+  assert.equal(clock.advance(0.05).count, 3);
+  clock.setPaused(true);
+  assert.equal(clock.advance(20).count, 0);
+  clock.setPaused(false);
+  assert.equal(clock.advance(1 / 120).count, 0);
+  clock.reset();
+  assert.equal(clock.advance(1 / 120).count, 0);
+  clock.dispose();
+  assert.throws(() => clock.advance(0), { code: "TIME_STEPPER_DISPOSED" });
 });
 
 test("production clients load their Wasm under the deployment prefix and draw in order", async (t) => {

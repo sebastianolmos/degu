@@ -2,6 +2,8 @@ import type { BrowserCameraFrame, CanvasView, MeshHandle, PlacementHandle } from
 import type { Input } from "./input.js";
 import { wrapInput } from "./wrap-input.js";
 import type { ControlsUpdate, ControlsView } from "./controls.js";
+import type { TimeStepper } from "./time.js";
+export type { StepMode, TimeStepper, TimeSteps } from "./time.js";
 export type { Control, ControlChange, ControlColor, ControlValue, ControlsUpdate, ControlsView } from "./controls.js";
 export type { CanvasMetrics, Input, InputEvent, InputFrame, InputPoint } from "./input.js";
 
@@ -113,6 +115,7 @@ export type DeguErrorCode =
   | "INVALID_CAMERA_2D"
   | "INVALID_SCENE_CLIP"
   | "CAMERA_FRAME_DISPOSED"
+  | "TIME_STEPPER_DISPOSED"
   | "INVALID_INSPECTION_2D"
   | "INVALID_MESH_ID"
   | "INVALID_PLACEMENT_ID"
@@ -258,6 +261,38 @@ function encodeControls(value: unknown): string {
 export async function createInput(): Promise<Input> {
   const bridge = await loadBridge();
   return wrapInput(bridge.BrowserInput.create(), bridge.canvas_position);
+}
+
+/** Create a clock with delta steps and running simulation. No canvas or GPU is required. */
+export async function createTimeStepper(): Promise<TimeStepper> {
+  const { BrowserTimeStepper } = await loadBridge();
+  const clock = BrowserTimeStepper.create();
+  let disposed = false;
+  function live() {
+    if (disposed) throw new DeguError("TIME_STEPPER_DISPOSED", "The time stepper was disposed.");
+    return clock;
+  }
+  return {
+    setMode(mode) {
+      if (mode !== "delta" && mode !== "fixed") throw new TypeError("Expected delta or fixed mode.");
+      live().set_fixed(mode === "fixed");
+    },
+    setPaused(paused) {
+      live().set_paused(paused);
+    },
+    reset() {
+      live().reset();
+    },
+    advance(elapsed) {
+      const [count, seconds] = live().advance(elapsed);
+      return { count, seconds };
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      clock.free();
+    },
+  };
 }
 
 /** Make a GPU-independent camera with the given visible world size at zoom 1. */
