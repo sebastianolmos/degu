@@ -1,4 +1,10 @@
-use crate::{IndexedMesh, Transform2d, Triangle, TriangleVertex, ViewError};
+use std::sync::Arc;
+
+use crate::{
+    IndexedMesh, TextureImage, TextureLoad, TexturedMesh, Transform2d, Triangle, TriangleVertex,
+    ViewError,
+    texture_draw::{TextureDrawSettings, TexturePipeline, TexturedGeometry},
+};
 
 pub(crate) const VERTEX_STRIDE: usize = 5 * size_of::<f32>();
 
@@ -49,6 +55,7 @@ pub(crate) struct VertexColorPipelines {
     fill: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     lines: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     colored_lines: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    textured: Option<TexturePipeline>,
 }
 
 impl VertexColorPipelines {
@@ -78,6 +85,7 @@ impl VertexColorPipelines {
             fill: None,
             lines: None,
             colored_lines: None,
+            textured: None,
         }
     }
 
@@ -311,19 +319,66 @@ pub(crate) struct VertexColorDraw {
     geometry: VertexColorGeometry,
     transform: DrawTransform,
     pub(crate) display: TriangleDisplay,
+    textured: Option<TexturedGeometry>,
+    pending_texture: Option<Arc<()>>,
+    pub(crate) texture_settings: TextureDrawSettings,
 }
 
 impl VertexColorDraw {
     pub(crate) fn has_geometry(&self) -> bool {
-        self.pending.is_some() || self.geometry.vertex_buffer.is_some()
+        self.pending.is_some() || self.geometry.vertex_buffer.is_some() || self.textured.is_some()
     }
 
     pub(crate) fn set_triangle(&mut self, triangle: Triangle) {
+        self.textured = None;
+        self.pending_texture = None;
         self.pending = Some(Geometry::Triangle(triangle));
     }
 
     pub(crate) fn set_indexed_mesh(&mut self, mesh: IndexedMesh) {
+        self.textured = None;
+        self.pending_texture = None;
         self.pending = Some(Geometry::Indexed(mesh));
+    }
+
+    pub(crate) fn set_textured_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mesh: TexturedMesh,
+        image: TextureImage,
+    ) -> Result<(), ViewError> {
+        let candidate = TexturedGeometry::new(device, queue, mesh, image)?;
+        self.pending = None;
+        self.geometry = VertexColorGeometry::default();
+        self.pending_texture = None;
+        self.textured = Some(candidate);
+        Ok(())
+    }
+
+    pub(crate) fn begin_texture_load(&mut self, mesh: TexturedMesh) -> TextureLoad {
+        let revision = Arc::new(());
+        self.pending_texture = Some(Arc::clone(&revision));
+        TextureLoad { revision, mesh }
+    }
+
+    pub(crate) fn finish_texture_load(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        load: TextureLoad,
+        image: Result<TextureImage, ViewError>,
+    ) -> Result<bool, ViewError> {
+        if !self
+            .pending_texture
+            .as_ref()
+            .is_some_and(|revision| Arc::ptr_eq(revision, &load.revision))
+        {
+            return Ok(false);
+        }
+        self.pending_texture = None;
+        self.set_textured_mesh(device, queue, load.mesh, image?)?;
+        Ok(true)
     }
 
     pub(crate) fn set_transform_2d(&mut self, transform: Transform2d) -> Result<(), ViewError> {
@@ -337,6 +392,17 @@ impl VertexColorDraw {
         pipelines: &mut VertexColorPipelines,
         format: wgpu::TextureFormat,
     ) {
+        if let Some(textured) = &mut self.textured {
+            let pipeline = TexturePipeline::prepare(
+                &mut pipelines.textured,
+                device,
+                &pipelines.bindings,
+                format,
+            );
+            textured.prepare(device, queue, pipeline, &self.texture_settings);
+            self.transform.prepare(device, queue, pipelines);
+            return;
+        }
         if let Some(geometry) = self.pending.take() {
             self.geometry.upload(device, queue, geometry);
         }
@@ -348,7 +414,16 @@ impl VertexColorDraw {
     }
 
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &VertexColorPipelines) {
-        if self.geometry.vertex_buffer.is_some() {
+        if let Some(textured) = &self.textured {
+            self.bind_transform(pass);
+            textured.draw(
+                pass,
+                pipelines
+                    .textured
+                    .as_ref()
+                    .expect("prepared texture pipeline"),
+            );
+        } else if self.geometry.vertex_buffer.is_some() {
             self.bind_transform(pass);
             self.geometry.draw(pass, pipelines, self.display);
         }
@@ -708,6 +783,125 @@ mod tests {
     fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 4] {
         let start = y * 256 + x * 4;
         pixels[start..start + 4].try_into().unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter and the teaching chart from the checkout"]
+    fn samples_the_texture_chart_and_preserves_rgb_replacement() {
+        use crate::{TextureAddress, TextureColorSpace, TextureFilter, TexturedVertex};
+
+        let (device, queue) = test_device();
+        let mut draw = VertexColorDraw::default();
+        let mut guide = VertexColorDraw::default();
+        guide.set_indexed_mesh(
+            IndexedMesh::rectangle(
+                0.15,
+                0.15,
+                [[0.0, 0.0, 1.0]; 4],
+                QuadDiagonal::TopLeftToBottomRight,
+            )
+            .unwrap(),
+        );
+        guide
+            .set_transform_2d(Transform2d::from_translation([0.75, -0.75]))
+            .unwrap();
+        let chart = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../demos/shared/textures/texture-sampling.png");
+        let chart = std::fs::read(chart).unwrap();
+        let mesh = TexturedMesh::from_parts(
+            [
+                TexturedVertex {
+                    position: [-1.0, 1.0],
+                    uv: [0.0, 0.0],
+                },
+                TexturedVertex {
+                    position: [-1.0, -1.0],
+                    uv: [0.0, 1.0],
+                },
+                TexturedVertex {
+                    position: [1.0, -1.0],
+                    uv: [1.0, 1.0],
+                },
+                TexturedVertex {
+                    position: [1.0, 1.0],
+                    uv: [1.0, 0.0],
+                },
+            ],
+            [0, 1, 2, 0, 2, 3],
+        )
+        .unwrap();
+        let rgb = IndexedMesh::rectangle(
+            2.0,
+            2.0,
+            [[1.0, 0.0, 1.0]; 4],
+            QuadDiagonal::TopLeftToBottomRight,
+        )
+        .unwrap();
+        let mut render = |draw: &mut VertexColorDraw, x, y| {
+            let pixels = read_target_pixels(
+                &device,
+                &queue,
+                draw,
+                Layers {
+                    guides: Some(&mut guide),
+                    ..Default::default()
+                },
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+                wgpu::Color::BLACK,
+            );
+            pixel(&pixels, x, y)
+        };
+        draw.set_indexed_mesh(rgb.clone());
+        assert_eq!(render(&mut draw, 7, 7), [255, 0, 255, 255]);
+        let superseded = draw.begin_texture_load(mesh.clone());
+        let current = draw.begin_texture_load(mesh.clone());
+        assert_eq!(render(&mut draw, 7, 7), [255, 0, 255, 255]);
+        assert!(
+            draw.finish_texture_load(&device, &queue, current, TextureImage::decode(&chart))
+                .unwrap()
+        );
+        assert!(
+            !draw
+                .finish_texture_load(&device, &queue, superseded, TextureImage::decode(b"bad"))
+                .unwrap()
+        );
+        assert_eq!(render(&mut draw, 7, 7), [247, 72, 78, 255]);
+        assert_eq!(render(&mut draw, 47, 13), [96, 230, 116, 255]);
+        assert_eq!(render(&mut draw, 51, 51), [255, 217, 64, 255]);
+        assert_eq!(render(&mut draw, 7, 55), [77, 156, 255, 255]);
+        assert_eq!(render(&mut draw, 55, 55), [0, 0, 255, 255]);
+        assert_eq!(render(&mut draw, 31, 31), [128, 128, 128, 255]);
+        draw.texture_settings.color_space = TextureColorSpace::Linear;
+        let linear = render(&mut draw, 31, 31);
+        assert!(
+            linear[..3].iter().all(|&value| value.abs_diff(188) <= 1),
+            "{linear:?}"
+        );
+        draw.texture_settings.color_space = TextureColorSpace::Srgb;
+        assert_eq!(render(&mut draw, 24, 44), [235, 235, 235, 255]);
+        draw.texture_settings.sampling.filter = TextureFilter::Linear;
+        let filtered = render(&mut draw, 24, 44);
+        assert!((160..220).contains(&filtered[0]), "{filtered:?}");
+        draw.texture_settings.sampling.filter = TextureFilter::Nearest;
+        draw.texture_settings.set_uv_scale([0.0; 2]).unwrap();
+        assert_eq!(render(&mut draw, 35, 35), [160, 172, 192, 255]);
+        draw.texture_settings.set_uv_scale([2.0; 2]).unwrap();
+        assert_eq!(render(&mut draw, 35, 35), [246, 219, 132, 255]);
+        draw.texture_settings.sampling.address = TextureAddress::Repeat;
+        let failed = draw.begin_texture_load(mesh.clone());
+        assert!(
+            draw.finish_texture_load(&device, &queue, failed, TextureImage::decode(b"bad"))
+                .is_err()
+        );
+        assert_eq!(render(&mut draw, 35, 35), [247, 72, 78, 255]);
+        let canceled = draw.begin_texture_load(mesh);
+        draw.set_indexed_mesh(rgb);
+        assert!(
+            !draw
+                .finish_texture_load(&device, &queue, canceled, TextureImage::decode(&chart))
+                .unwrap()
+        );
+        assert_eq!(render(&mut draw, 35, 35), [255, 0, 255, 255]);
     }
 
     #[cfg(feature = "controls")]

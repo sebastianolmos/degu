@@ -7,8 +7,8 @@ use std::sync::{
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
-    IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, Transform2d, Triangle,
-    TriangleDisplay,
+    IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, TextureColorSpace, TextureImage,
+    TextureLoad, TextureSampling, TexturedMesh, Transform2d, Triangle, TriangleDisplay,
     inspection_2d::InspectionDraw,
     shared_draws::SharedDraws,
     vertex_color::{VertexColorDraw, VertexColorPipelines},
@@ -65,6 +65,15 @@ pub enum ViewError {
     },
     #[error("Indexed mesh exceeds the supported GPU buffer size")]
     IndexedMeshTooLarge,
+    #[error("Invalid textured mesh vertex {index}: {attribute} must be finite")]
+    InvalidTexturedVertex {
+        index: usize,
+        attribute: &'static str,
+    },
+    #[error("Invalid texture: {0}")]
+    InvalidTexture(String),
+    #[error("Texture UV scale components must be finite")]
+    InvalidTextureUvScale,
     #[error("This view has no registered mesh with that identifier")]
     InvalidMeshId,
     #[error("This view has no placement with that identifier")]
@@ -293,6 +302,50 @@ impl View {
     /// Replace the geometry used by the next draw with a validated indexed mesh.
     pub fn set_indexed_mesh(&mut self, mesh: IndexedMesh) {
         self.geometry.set_indexed_mesh(mesh);
+    }
+
+    /// Replace the main geometry with an opaque, unlit textured triangle list.
+    /// Success supersedes pending texture loads. Failure keeps the accepted geometry.
+    pub fn set_textured_mesh(
+        &mut self,
+        mesh: TexturedMesh,
+        image: TextureImage,
+    ) -> Result<(), ViewError> {
+        self.geometry
+            .set_textured_mesh(&self.device, &self.queue, mesh, image)
+    }
+
+    /// Reserve the latest replacement while the host acquires and decodes its image.
+    /// Keep drawing the last accepted geometry during the load.
+    pub fn begin_texture_load(&mut self, mesh: TexturedMesh) -> TextureLoad {
+        self.geometry.begin_texture_load(mesh)
+    }
+
+    /// Commit the latest load, or report its error while preserving the accepted geometry.
+    /// Returns false for a superseded or foreign load. Closing the view discards pending loads.
+    pub fn finish_texture_load(
+        &mut self,
+        load: TextureLoad,
+        image: Result<TextureImage, ViewError>,
+    ) -> Result<bool, ViewError> {
+        self.geometry
+            .finish_texture_load(&self.device, &self.queue, load, image)
+    }
+
+    /// Set the address and filter modes for the current and later textured draws.
+    pub fn set_texture_sampling(&mut self, sampling: TextureSampling) {
+        self.geometry.texture_settings.sampling = sampling;
+    }
+
+    /// Select how RGB bytes are sampled. This reuses the current texture upload.
+    pub fn set_texture_color_space(&mut self, color_space: TextureColorSpace) {
+        self.geometry.texture_settings.color_space = color_space;
+    }
+
+    /// Multiply each interpolated UV component by its corresponding finite scale.
+    /// The default is [1, 1]. A rejected value leaves the previous scale intact.
+    pub fn set_texture_uv_scale(&mut self, scale: [f32; 2]) -> Result<(), ViewError> {
+        self.geometry.texture_settings.set_uv_scale(scale)
     }
 
     /// Register an indexed mesh that can be used by multiple placements in this view.

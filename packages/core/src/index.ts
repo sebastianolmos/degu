@@ -96,6 +96,26 @@ export type IndexedMesh =
     }
   | IndexedMeshData;
 
+export interface TexturedVertex {
+  readonly position: readonly [number, number];
+  /** (0, 0) is the top left. Finite coordinates outside the unit range are valid. */
+  readonly uv: readonly [number, number];
+}
+
+export interface TexturedMesh {
+  readonly vertices: readonly TexturedVertex[];
+  readonly indices: readonly number[];
+}
+
+export interface TextureSampling {
+  readonly address: "clamp" | "repeat";
+  readonly filter: "nearest" | "linear";
+}
+
+export type TextureColorSpace = "srgb" | "linear";
+/** Encoded PNG/JPEG bytes, or a host function that acquires those bytes. */
+export type TextureSource = Uint8Array | (() => PromiseLike<Uint8Array>);
+
 declare const meshIdBrand: unique symbol;
 declare const placementIdBrand: unique symbol;
 /** Identifies an indexed mesh registered in one view. */
@@ -126,8 +146,11 @@ export type DeguErrorCode =
   | "INVALID_CONTROLS"
   | "VIEW_DISPOSED";
 
-export class DeguError extends Error {
-  constructor(readonly code: DeguErrorCode, message: string, options?: ErrorOptions) {
+export type TextureErrorCode = "INVALID_TEXTURE" | "INVALID_TEXTURE_UV_SCALE" | "TEXTURE_LOAD_FAILED";
+type ErrorCode = DeguErrorCode | TextureErrorCode;
+
+export class DeguError<Code extends ErrorCode = DeguErrorCode> extends Error {
+  constructor(readonly code: Code, message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = "DeguError";
   }
@@ -207,9 +230,24 @@ export interface SceneClipView extends MountedView {
 /** A view created by DEGU's facade, with optional inspector controls. */
 export interface CanvasControlsView extends SceneClipView, ControlsView {}
 
+/** A canvas view with an opaque unlit texture path for its main geometry. */
+export interface TexturedCanvasView extends CanvasControlsView {
+  /**
+   * Replace the main geometry after decoding the selected PNG/JPEG. Returns false
+   * if superseded or disposed while loading. Failure preserves the accepted geometry.
+   */
+  loadTexture(mesh: TexturedMesh, source: TextureSource): Promise<boolean>;
+  /** Defaults to clamp and nearest for both axes. */
+  setTextureSampling(sampling: TextureSampling): void;
+  /** Defaults to sRGB. Interpretation can change without reuploading the image. */
+  setTextureColorSpace(colorSpace: TextureColorSpace): void;
+  /** Multiply UV coordinates by the corresponding finite component. Defaults to [1, 1]. */
+  setTextureUvScale(scale: readonly [number, number]): void;
+}
+
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
 
-function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
+function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<ErrorCode> {
   if (cause instanceof DeguError) return cause;
   const code = cause instanceof Error && "code" in cause ? cause.code : undefined;
   const message = cause instanceof Error ? cause.message : String(cause);
@@ -220,6 +258,8 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
     case "INVALID_CLEAR_COLOR":
     case "INVALID_TRIANGLE":
     case "INVALID_INDEXED_MESH":
+    case "INVALID_TEXTURE":
+    case "INVALID_TEXTURE_UV_SCALE":
     case "INVALID_TRANSFORM_2D":
     case "INVALID_CAMERA_2D":
     case "INVALID_SCENE_CLIP":
@@ -408,12 +448,7 @@ function validateTriangle(triangle: Triangle): void {
 function encodeIndexedMesh(mesh: IndexedMeshData): [Float32Array, Float32Array, Uint32Array] {
   if (mesh && Array.isArray(mesh.vertices) && [...mesh.vertices].every(isVertex) &&
       Array.isArray(mesh.indices) && mesh.indices.length > 0 && mesh.indices.length % 3 === 0) {
-    for (const [offset, index] of mesh.indices.entries()) {
-      if (!isExtent(index) || index >= mesh.vertices.length) {
-        throw new DeguError("INVALID_INDEXED_MESH",
-          `Expected a u32 index in 0..${mesh.vertices.length} at offset ${offset}, received ${String(index)}.`);
-      }
-    }
+    validateIndices(mesh.indices, mesh.vertices.length);
     return [
       Float32Array.from(mesh.vertices.flatMap((vertex) => vertex.position)),
       Float32Array.from(mesh.vertices.flatMap((vertex) => vertex.color)),
@@ -422,6 +457,30 @@ function encodeIndexedMesh(mesh: IndexedMeshData): [Float32Array, Float32Array, 
   }
   throw new DeguError("INVALID_INDEXED_MESH",
     "Provide finite XY/RGB vertices and a nonempty list of index triples.");
+}
+
+function validateIndices(indices: readonly number[], vertexCount: number): void {
+  for (const [offset, index] of indices.entries()) {
+    if (!isExtent(index) || index >= vertexCount) {
+      throw new DeguError("INVALID_INDEXED_MESH",
+        `Expected a u32 index in 0..${vertexCount} at offset ${offset}, received ${String(index)}.`);
+    }
+  }
+}
+
+function encodeTexturedMesh(mesh: TexturedMesh): [Float32Array, Uint32Array] {
+  const finite = (value: number) => typeof value === "number" && Number.isFinite(Math.fround(value));
+  if (!mesh || !Array.isArray(mesh.vertices) || ![...mesh.vertices].every((vertex) =>
+    vertex && isPair(vertex.position, finite) && isPair(vertex.uv, finite)) ||
+    !Array.isArray(mesh.indices) || mesh.indices.length === 0 || mesh.indices.length % 3 !== 0) {
+    throw new DeguError("INVALID_INDEXED_MESH",
+      "Provide finite XY/UV vertices and a nonempty list of index triples.");
+  }
+  validateIndices(mesh.indices, mesh.vertices.length);
+  return [
+    Float32Array.from(mesh.vertices.flatMap((vertex) => [...vertex.position, ...vertex.uv])),
+    Uint32Array.from(mesh.indices),
+  ];
 }
 
 function encodeTransform2d(
@@ -507,7 +566,7 @@ export async function createRectangle(options: RectangleOptions): Promise<Indexe
 }
 
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<CanvasControlsView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<TexturedCanvasView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -526,6 +585,7 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
 
   const meshes = new Map<MeshId, MeshHandle>();
   const placements = new Map<PlacementId, PlacementHandle>();
+  let pendingTexture: symbol | undefined;
 
   function withView<Result>(operation: (mounted: CanvasView) => Result): Result {
     if (!view) throw new DeguError("VIEW_DISPOSED", "The canvas view was disposed.");
@@ -663,6 +723,57 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
         } else {
           mounted.set_indexed_mesh(...encodeIndexedMesh(mesh));
         }
+        pendingTexture = undefined;
+      });
+    },
+    async loadTexture(mesh, source) {
+      const geometry = withView(() => encodeTexturedMesh(mesh));
+      if (!(source instanceof Uint8Array) && typeof source !== "function") {
+        throw new DeguError("INVALID_TEXTURE", "Provide encoded image bytes or an async source.");
+      }
+      const revision = Symbol();
+      pendingTexture = revision;
+      try {
+        let bytes: Uint8Array;
+        try {
+          bytes = typeof source === "function" ? await source() : await source;
+        } catch (cause) {
+          if (pendingTexture !== revision) return false;
+          throw new DeguError("TEXTURE_LOAD_FAILED", "Could not acquire the texture bytes.", { cause });
+        }
+        if (pendingTexture !== revision) return false;
+        if (!(bytes instanceof Uint8Array)) {
+          throw new DeguError("INVALID_TEXTURE", "Expected encoded image bytes.");
+        }
+        withView((mounted) => mounted.set_textured_mesh(...geometry, bytes));
+        return true;
+      } finally {
+        if (pendingTexture === revision) pendingTexture = undefined;
+      }
+    },
+    setTextureSampling(sampling) {
+      withView((mounted) => {
+        if (!sampling || !["clamp", "repeat"].includes(sampling.address) ||
+            !["nearest", "linear"].includes(sampling.filter)) {
+          throw new DeguError("INVALID_TEXTURE", "Provide a texture address mode and filter.");
+        }
+        mounted.set_texture_sampling(sampling.address === "repeat", sampling.filter === "linear");
+      });
+    },
+    setTextureColorSpace(colorSpace) {
+      withView((mounted) => {
+        if (colorSpace !== "srgb" && colorSpace !== "linear") {
+          throw new DeguError("INVALID_TEXTURE", "Provide an sRGB or linear texture color space.");
+        }
+        mounted.set_texture_color_space(colorSpace === "srgb");
+      });
+    },
+    setTextureUvScale(scale) {
+      withView((mounted) => {
+        if (!isPair(scale, (value) => typeof value === "number" && Number.isFinite(Math.fround(value)))) {
+          throw new DeguError("INVALID_TEXTURE_UV_SCALE", "Provide two finite float32 UV scale components.");
+        }
+        mounted.set_texture_uv_scale(...scale);
       });
     },
     setGuideMesh(mesh) {
@@ -685,6 +796,7 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
             Float32Array.from(triangle.vertices.flatMap((vertex) => vertex.position)),
           );
         }
+        pendingTexture = undefined;
       });
     },
     setClearColor(color) {
@@ -710,6 +822,7 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
     dispose() {
       const mounted = view;
       view = undefined;
+      pendingTexture = undefined;
       for (const handle of placements.values()) handle.free();
       for (const handle of meshes.values()) handle.free();
       placements.clear();

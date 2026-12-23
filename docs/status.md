@@ -4,6 +4,38 @@
 verification of [009 Local and world axes](../demos/README.md#local-and-world-axes)
 and [010 Input recovery](../demos/README.md#input-recovery).
 
+**014 library and public API implemented** · Rust and the TypeScript facade
+expose opaque unlit drawing with indexed XY/UV meshes, PNG/JPEG decoding,
+clamp/repeat, nearest/linear and sRGB/linear interpretation. A failed load
+preserves the accepted geometry, and a superseded load cannot replace it.
+See the [contract](api/contract.md#texture-sampling--014), [consumer
+examples](api/examples.md#texture-sampling) and
+[shared charts](../demos/shared/textures/README.md).
+
+**014 library automated verification passed** · On Windows, 44 Rust unit
+tests, one rustdoc test, 12 native GPU readbacks and 33 Node tests passed.
+The [chart readback](../crates/degu-gfx/src/vertex_color.rs) checked orientation,
+UV scale, address modes, filtering and sRGB versus linear. It also checked the
+transition from RGB geometry to a texture and back. The [public web
+regression](../apps/gallery/test/indexed-mesh.test.mjs) used real Wasm and
+simulated WebGPU to cover both formats, reversed load completions, rejection
+and disposal. Formatting, native and Wasm Clippy, the native runner, both
+release Wasm modules and bindings, strict TypeScript, the production gallery
+and roadmap validation also passed.
+
+**014 library package compatibility passed** · Isolated Rust consumers built
+from the packaged crate in native Rust and Rust/Wasm and compiled the
+documented texture API. The crate included the unlit WGSL. The installed npm
+tarball passed strict TypeScript, the production build under `/degu/test/`
+and seven reported tests, including the public texture regression. The
+installed facade, declarations, bridge and Wasm matched the workspace
+artifacts. A separate build of the documented TypeScript sample resolved the
+shared chart under the same deployment prefix.
+
+**014 lesson and manual verification pending** · The next block adds the
+shared Rust lesson, TypeScript scene, controls and catalog entry. Manual
+visual verification applies after that integration.
+
 **013 Independent clocks implemented** · Compare delta and fixed simulation,
 change draw cadence, and pause while the controls and draw metrics stay live.
 The native runner and Rust/Wasm share the Rust scene, and TypeScript uses the

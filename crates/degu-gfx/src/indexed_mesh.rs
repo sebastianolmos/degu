@@ -135,31 +135,13 @@ impl IndexedMesh {
     ) -> Result<Self, ViewError> {
         let vertices = vertices.into();
         let indices = indices.into();
-        if indices.is_empty() || !indices.len().is_multiple_of(3) {
-            return Err(ViewError::InvalidIndexCount {
-                count: indices.len(),
-            });
-        }
-        let max_bytes = wgpu::Limits::default().max_buffer_size as usize;
-        if vertices.len() > max_bytes / VERTEX_STRIDE
-            || indices.len() > max_bytes / size_of::<u32>()
-        {
-            return Err(ViewError::IndexedMeshTooLarge);
-        }
+        validate_indexed_sizes(vertices.len(), VERTEX_STRIDE, indices.len())?;
         for (index, vertex) in vertices.iter().enumerate() {
             if let Some(attribute) = vertex.invalid_attribute() {
                 return Err(ViewError::InvalidMeshVertex { index, attribute });
             }
         }
-        for (offset, &index) in indices.iter().enumerate() {
-            if index as usize >= vertices.len() {
-                return Err(ViewError::IndexOutOfBounds {
-                    offset,
-                    index,
-                    vertex_count: vertices.len(),
-                });
-            }
-        }
+        validate_indices(vertices.len(), &indices)?;
         Ok(Self { vertices, indices })
     }
 
@@ -174,6 +156,34 @@ impl IndexedMesh {
     pub(crate) fn into_indices(self) -> Box<[u32]> {
         self.indices
     }
+}
+
+pub(crate) fn validate_indexed_sizes(
+    vertex_count: usize,
+    stride: usize,
+    index_count: usize,
+) -> Result<(), ViewError> {
+    if index_count == 0 || !index_count.is_multiple_of(3) {
+        return Err(ViewError::InvalidIndexCount { count: index_count });
+    }
+    let max_bytes = wgpu::Limits::default().max_buffer_size as usize;
+    if vertex_count > max_bytes / stride || index_count > max_bytes / size_of::<u32>() {
+        return Err(ViewError::IndexedMeshTooLarge);
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_indices(vertex_count: usize, indices: &[u32]) -> Result<(), ViewError> {
+    for (offset, &index) in indices.iter().enumerate() {
+        if index as usize >= vertex_count {
+            return Err(ViewError::IndexOutOfBounds {
+                offset,
+                index,
+                vertex_count,
+            });
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
