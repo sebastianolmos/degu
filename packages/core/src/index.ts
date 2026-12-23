@@ -1,6 +1,8 @@
 import type { BrowserCameraFrame, CanvasView, MeshHandle, PlacementHandle } from "#degu-web";
 import type { Input } from "./input.js";
 import { wrapInput } from "./wrap-input.js";
+import type { ControlsUpdate, ControlsView } from "./controls.js";
+export type { Control, ControlChange, ControlColor, ControlValue, ControlsUpdate, ControlsView } from "./controls.js";
 export type { CanvasMetrics, Input, InputEvent, InputFrame, InputPoint } from "./input.js";
 
 /** Linear RGBA components in the range [0, 1]. */
@@ -118,6 +120,7 @@ export type DeguErrorCode =
   | "SCENE_ID_EXHAUSTED"
   | "INVALID_CIRCLE"
   | "INVALID_SIZE"
+  | "INVALID_CONTROLS"
   | "VIEW_DISPOSED";
 
 export class DeguError extends Error {
@@ -198,6 +201,9 @@ export interface SceneClipView extends MountedView {
   setSceneClip(rect: PixelRect | null): void;
 }
 
+/** A view created by DEGU's facade, with optional inspector controls. */
+export interface CanvasControlsView extends SceneClipView, ControlsView {}
+
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
 
 function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
@@ -220,6 +226,7 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError {
     case "MESH_IN_USE":
     case "SCENE_ID_EXHAUSTED":
     case "INVALID_CIRCLE":
+    case "INVALID_CONTROLS":
       return new DeguError(code, message, { cause });
     default:
       return new DeguError(fallback, message, { cause });
@@ -235,6 +242,16 @@ function loadBridge() {
     throw normalizeError(cause, "GPU_UNAVAILABLE");
   });
   return bridgeReady;
+}
+
+function encodeControls(value: unknown): string {
+  try {
+    const encoded = JSON.stringify(value);
+    if (encoded !== undefined) return encoded;
+  } catch (cause) {
+    throw new DeguError("INVALID_CONTROLS", "Control data must be serializable.", { cause });
+  }
+  throw new DeguError("INVALID_CONTROLS", "Provide control data.");
 }
 
 /** Create host-fed input for one view. A GPU and a canvas are unnecessary. */
@@ -455,7 +472,7 @@ export async function createRectangle(options: RectangleOptions): Promise<Indexe
 }
 
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<SceneClipView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<CanvasControlsView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -485,6 +502,27 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
   }
 
   return {
+    setControlPanel(panel) {
+      withView((mounted) => {
+        if (panel === null) return mounted.clear_control_panel();
+        if (!panel || typeof panel.title !== "string" || !Array.isArray(panel.widgets)) {
+          throw new DeguError("INVALID_CONTROLS", "Provide a panel title and widget list.");
+        }
+        mounted.set_control_panel(panel.title, encodeControls(panel.widgets));
+      });
+    },
+    setControlValue(key, value) {
+      withView((mounted) => {
+        if (typeof key !== "string") {
+          throw new DeguError("INVALID_CONTROLS", "Provide a control key.");
+        }
+        mounted.set_control_value(key, encodeControls(value));
+      });
+    },
+    updateControls(events, pixelsPerPoint) {
+      return withView((mounted) => JSON.parse(mounted.update_controls(
+        encodeControls(events), pixelsPerPoint)) as ControlsUpdate);
+    },
     setSceneClip(rect) {
       withView((mounted) => {
         if (rect === null) return mounted.clear_scene_clip();

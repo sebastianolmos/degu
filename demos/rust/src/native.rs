@@ -34,6 +34,8 @@ pub(crate) trait NativeLesson {
         None
     }
 
+    fn set_pixels_per_point(&mut self, _scale: f32) {}
+
     fn wheel(
         &mut self,
         _position: [f64; 2],
@@ -273,6 +275,9 @@ impl NativeDemo {
         } else {
             [self.drawable_size.width, self.drawable_size.height]
         };
+        let scale = self.window.scale_factor() as f32;
+        self.lesson
+            .set_pixels_per_point(scale * size[0] as f32 / self.drawable_size.width as f32);
         self.lesson.prepare_frame(&mut self.view, size, seconds)?;
         if let Some(title) = self.lesson.frame_title() {
             self.window.set_title(&title);

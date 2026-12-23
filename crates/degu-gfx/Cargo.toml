@@ -9,8 +9,13 @@ readme = "../../README.md"
 include = ["/src", "/Cargo.toml"]
 
 [dependencies]
+egui = { version = "0.37", features = ["default_fonts"], optional = true }
+egui-wgpu = { version = "0.37", default-features = false, optional = true }
 thiserror = "2"
 wgpu.workspace = true
+
+[features]
+controls = ["dep:egui", "dep:egui-wgpu"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 raw-window-handle = "0.6"

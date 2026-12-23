@@ -24,6 +24,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
   const clearColors = [];
   const pipelineFormats = [];
   const scissors = [];
+  const overlays = [];
   let topology;
   let boundVertex;
   let boundIndex;
@@ -48,6 +49,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
           (_, i) => payload.getFloat32(i * 4, true)));
       }
     },
+    writeTexture() {},
     submit() {},
   };
   const pass = {
@@ -85,7 +87,12 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
     queue,
     limits: { maxTextureDimension2D: 8192, maxBufferSize: 268435456 },
     lost: new Promise(() => {}),
-    createBuffer: ({ label, size }) => ({ label, size }),
+    createBuffer: ({ label, size, usage, mappedAtCreation }) => ({
+      label, size, usage, destroy() {},
+      ...(mappedAtCreation ? { getMappedRange: () => new ArrayBuffer(size), unmap() {} } : {}),
+    }),
+    createTexture: () => ({ createView: () => ({}), destroy() {} }),
+    createSampler: () => ({}),
     createBindGroupLayout: (descriptor) => descriptor,
     createBindGroup: (descriptor) => descriptor,
     createPipelineLayout: (descriptor) => descriptor,
@@ -96,7 +103,16 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
     },
     createCommandEncoder: () => ({
       label: "",
-      beginRenderPass({ colorAttachments: [attachment] }) {
+      beginRenderPass({ label, colorAttachments: [attachment] }) {
+        if (label === "Controls") {
+          assert.equal(attachment.loadOp, "load");
+          assert.match(attachment.view.format, /srgb$/);
+          return {
+            setViewport() {}, setPipeline() {}, setBindGroup() {}, setScissorRect() {},
+            setVertexBuffer() {}, setIndexBuffer() {}, end() {},
+            drawIndexed(count) { overlays.push(count); },
+          };
+        }
         attachmentFormats.push(attachment.view.format);
         clearColors.push(attachment.clearValue);
         return pass;
@@ -124,7 +140,7 @@ function recordWebGpu(canvasFormat = "rgba8unorm") {
     headers: { "Content-Type": "application/wasm" },
   });
   return { canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
-    configurations, attachmentFormats, pipelineFormats, clearColors, scissors };
+    configurations, attachmentFormats, pipelineFormats, clearColors, scissors, overlays };
 }
 
 test("the public camera and clip keep cursor zoom and world draws aligned", async (t) => {
@@ -511,11 +527,15 @@ test("every browser lesson draws through its direct links and reopens with its i
 
       const rect = { left: 16, top: 80, width: 160, height: 128 };
       if (key === "orthographic-view") Object.assign(rect, { width: 960, height: 600 });
-      if (key === "input-recovery" || key === "orthographic-view") canvas.getBoundingClientRect = () => rect;
+      if (key === "minimal-inspector") Object.assign(rect, { width: 640, height: 480 });
+      if (["input-recovery", "orthographic-view", "minimal-inspector"].includes(key)) {
+        canvas.getBoundingClientRect = () => rect;
+      }
       await open(1);
       assert.equal(document.title, `DEGU | ${title}`);
       const firstPass = gpu.clearColors.length;
       const firstDraw = gpu.drawTransforms.length;
+      const firstOverlay = gpu.overlays.length;
       frame(100);
       assert.equal(gpu.clearColors.length, firstPass + 1, String(search));
       const animated = key === "pivot" || key === "four-clocks";
@@ -610,6 +630,9 @@ test("every browser lesson draws through its direct links and reopens with its i
         center(0, 0, "Waiting · Shift off");
       } else if (key === "orthographic-view") {
         await verifyOrthographicLesson(gpu, { canvas, before, rect, frame, open });
+      } else if (key === "minimal-inspector") {
+        assert.ok(gpu.overlays.length > firstOverlay, "the scene is followed by the egui overlay");
+        await verifyInspectorLesson(gpu, { canvas, before, rect, frame, open, firstDraw });
       } else if (animated) {
         const initialPose = structuredClone(gpu.drawTransforms.slice(firstDraw));
         frame(150);
@@ -632,6 +655,86 @@ test("every browser lesson draws through its direct links and reopens with its i
     }
   }
 });
+
+async function verifyInspectorLesson(gpu, { canvas, before, rect, frame, open, firstDraw }) {
+  const emit = (target, type, props) =>
+    target.dispatchEvent(Object.assign(new Event(type), props));
+  const pointer = (type, x, y) => emit(canvas, type, {
+    isPrimary: true, pointerType: "mouse", pointerId: 7, button: 0,
+    buttons: type === "pointerup" ? 0 : 1, clientX: rect.left + x, clientY: rect.top + y,
+  });
+  const click = (x, y) => {
+    pointer("pointerdown", x, y);
+    pointer("pointerup", x, y);
+  };
+  let first = firstDraw;
+  function pose() {
+    return gpu.drawTransforms.slice(first).map((matrix) => matrix.slice(8, 10).map((value) => value + 0));
+  }
+  function next(time, message) {
+    first = gpu.drawTransforms.length;
+    frame(time, message);
+    return pose();
+  }
+  const initial = pose();
+  assert.deepEqual(initial, [[0, 0], [0, 0]]);
+  const initialTint = gpu.vertexUploads.at(-1).slice(2, 5);
+
+  pointer("pointerdown", 55, 48);
+  pointer("pointermove", 330, 220);
+  pointer("pointerup", 330, 220);
+  const [grid, moved] = next(120);
+  assert.deepEqual(grid, initial[0], "a drag beginning in the inspector never moves the camera");
+  assert.ok(moved[0] > 0, "the slider updates the object");
+
+  click(60, 64);
+  next(125);
+  click(130, 170);
+  assert.deepEqual(next(130), [grid, moved], "the color picker keeps the camera and position fixed");
+  assert.notDeepEqual(gpu.vertexUploads.at(-1).slice(2, 5), initialTint, "the picker recolors the object");
+  click(400, 220);
+  next(135);
+
+  click(24, 87);
+  const beforeWireframe = gpu.draws.length;
+  next(140);
+  assert.deepEqual(gpu.draws.slice(beforeWireframe), [
+    ["line-list", 148], ["triangle-list", 6], ["line-list", 12],
+  ]);
+
+  pointer("pointerdown", 350, 215);
+  pointer("pointermove", 390, 230);
+  pointer("pointerup", 390, 230);
+  const [panned] = next(160);
+  assert.notDeepEqual(panned, grid, "a fresh scene drag pans the camera");
+
+  const reset = before.querySelector("#inspector-reset");
+  reset.dispatchEvent(new Event("click"));
+  assert.deepEqual(next(180), [panned, panned]);
+  assert.deepEqual(gpu.vertexUploads.at(-1).slice(2, 5), initialTint);
+  assert.deepEqual(gpu.draws.at(-1), ["triangle-list", 6], "external reset hides wireframe");
+
+  pointer("pointerdown", 55, 48);
+  next(200);
+  emit(canvas, "lostpointercapture", { pointerId: 7 });
+  pointer("pointermove", 345, 210);
+  pointer("pointerup", 345, 210);
+  assert.deepEqual(next(220)[0], panned);
+  click(60, 123);
+  assert.deepEqual(next(230), [panned, panned], "the in-canvas reset preserves the panned camera");
+
+  rect.height = 0;
+  emit(window, "resize");
+  assert.deepEqual(next(240, "Rendering paused at zero size."), []);
+  rect.height = 480;
+  emit(window, "resize");
+  assert.deepEqual(next(260)[0], panned);
+
+  emit(window, "pagehide");
+  assert.equal(reset.disabled, true);
+  await open(2);
+  assert.deepEqual(next(280), initial);
+}
 
 async function verifyOrthographicLesson(gpu, { canvas, before, rect, frame, open }) {
   const emit = (target, type, props) =>

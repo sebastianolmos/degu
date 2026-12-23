@@ -78,5 +78,13 @@
     "tags": ["2D", "camera"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Pan a 2D world, zoom at the cursor and fit a portrait frame without stretching circles."
+  },
+  {
+    "key": "minimal-inspector",
+    "step": "012",
+    "title": "Minimal inspector",
+    "tags": ["UI", "web"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Edit position, tint and triangle edges from an inspector while the camera keeps its own drag gesture."
   }
 ]

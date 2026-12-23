@@ -4,6 +4,44 @@
 verification of [009 Local and world axes](../demos/README.md#local-and-world-axes)
 and [010 Input recovery](../demos/README.md#input-recovery).
 
+**012 Minimal inspector implemented** · The egui overlay edits a rectangle's
+position, tint and triangle edges in native Rust, Rust/Wasm (gallery and
+standalone), and TypeScript. A drag keeps its owner when it crosses the
+panel boundary. The browser's external reset uses the same state as the
+panel. Rust consumers enable the opt-in `controls` feature. See the
+[interactive controls contract](api/contract.md#10-interactive-controls).
+
+**012 inspector fonts corrected** · The optional controls feature explicitly
+bundles egui's fonts. A CPU test checks glyph coverage for every inspector
+label. The controls tests, native sRGB overlay readback, native runner, both
+Wasm builds and bindings, production gallery, and browser direct-link
+regression passed with the embedded fonts. The packaged Rust manifest and
+lock retain the font dependency, and the installed npm tarball lays out the
+panel with its bundled Wasm. Check label legibility in each client during
+manual verification.
+
+**012 automated verification passed** · On Windows, formatting, 37 Rust unit
+tests, one rustdoc test, native and Wasm Clippy, the native runner, both
+release Wasm builds and bindings, strict TypeScript, the production gallery,
+32 Node tests and roadmap validation passed. The
+[direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs) exercises
+all four widget types, capture, both reset paths, resize and remount with
+real Wasm and simulated WebGPU. All 11 native GPU readbacks passed, including
+the sRGB overlay over clipped geometry.
+
+**012 package compatibility passed** · The isolated consumers built from
+the packaged crate on native Rust and Rust/Wasm. A consumer compiled the
+documented opt-in controls API against the final crate on both targets.
+The installed npm tarball passed strict TypeScript, the production build
+under `/degu/test/` and five smoke tests, including the opt-in panel.
+The installed façade and Wasm matched the gallery artifacts.
+
+**012 manual verification pending** · Run the
+[Minimal inspector checklist](../demos/README.md#minimal-inspector) on
+native Rust, Rust/Wasm (gallery and standalone), and TypeScript. Confirm
+panel placement, tint, triangle edges, capture, and recovery on graphics
+hardware. The 011 manual grid recheck also remains pending.
+
 **011 Orthographic view implemented** · Pan, zoom at the cursor, and reset
 inside a fixed 600×900 logical frame in native Rust, Rust/Wasm (gallery and
 standalone), and TypeScript. The scene uses the
