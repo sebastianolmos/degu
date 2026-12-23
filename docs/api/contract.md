@@ -250,14 +250,47 @@ empty or invalid metrics. Outside coordinates are retained for bounds
 checks. If a mapping changes, use `reset_pointer()` or `resetPointer()` to
 discard queued positions from the old mapping and cancel an active press.
 
+Route captured UI input before camera actions through the [controls panel](#10-interactive-controls).
+
 **Planned.** Deliver elapsed seconds, wheel and multiple pointer identities
-during update. Route captured UI input before camera actions. A consumer can
+during update. A consumer can
 advance several fixed simulation steps, pause while inspecting and draw once.
 Expose manual timing when required for deterministic playback.
 
 ## 10. Interactive controls
 
-**Planned.** Expose a bounded egui-backed panel with stable keys, sliders, choices, toggles, color input and buttons in both languages as needed. Drain changes and presses during update. Apply presets silently to avoid feedback. Validate shader values independently of slider bounds. External DOM and panel controls feed one state owner. Do not wrap the whole egui surface.
+012 adds an optional egui panel. Enable the Rust crate feature `controls`,
+construct a `ControlPanel` and attach it with `View::set_control_panel`.
+In TypeScript, call `setControlPanel` on a view created by `createView`.
+An attached panel draws over the scene in the same window or canvas.
+Replacing or removing the panel releases its resources and pending changes.
+
+The supported widgets are a numeric slider, an opaque sRGB color picker,
+a checkbox and a button. Keys must be nonempty and unique within a panel.
+A slider requires finite increasing float32 bounds and an initial value
+inside those bounds. The picker uses RGB bytes. Convert them to linear RGB
+before using them as vertex colors. Validate application values independently
+of widget bounds.
+
+After resize, pass the drawable extent, pixels per point and ordered
+normalized input to `ControlPanel::update`, or call `updateControls` on the
+TypeScript view with input and pixels per point. Give only the returned
+scene events to the camera. The primary press chooses the destination for
+the full gesture. Focus loss, cancellation and mapping changes end that
+gesture. The host owns listeners, pointer capture and redraw scheduling.
+Pass events from the normalized input state and use its pointer reset when
+the coordinate mapping changes.
+
+Drain control changes during update with `take_changes` in Rust. TypeScript
+returns and drains them from `updateControls`. Edits and button presses
+are ordered and consumed once. Use `ControlPanel::set` or `setControlValue`
+to synchronize external DOM input or a preset with the same application
+state. A programmatic set emits no change. An invalid key, type or value
+leaves the current widget state intact. TypeScript reports
+`INVALID_CONTROLS` for invalid panel descriptors or value updates.
+See [interactive controls usage](examples.md#interactive-controls).
+
+**Planned.** Add choice widgets when a lesson needs them.
 
 ## 11. Inspection
 

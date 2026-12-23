@@ -127,6 +127,8 @@ impl PresentationSize {
 
 /// An independently configured window or canvas with a clear color and optional geometry.
 pub struct View {
+    #[cfg(feature = "controls")]
+    controls: Option<crate::controls::ControlDraw>,
     surface: Option<wgpu::Surface<'static>>,
     adapter: wgpu::Adapter,
     device: wgpu::Device,
@@ -223,6 +225,8 @@ impl View {
         let lost = Arc::clone(&device_lost);
         device.set_device_lost_callback(move |_, _| lost.store(true, Ordering::Release));
         Ok(Self {
+            #[cfg(feature = "controls")]
+            controls: None,
             surface: Some(surface),
             adapter,
             device,
@@ -376,6 +380,20 @@ impl View {
         }
     }
 
+    /// Replace or remove the optional overlay. The panel belongs to this view when attached.
+    #[cfg(feature = "controls")]
+    pub fn set_control_panel(&mut self, panel: Option<crate::ControlPanel>) {
+        self.controls = panel.map(crate::controls::ControlDraw::new);
+    }
+
+    /// Access the configured overlay before drawing the scene.
+    #[cfg(feature = "controls")]
+    pub fn control_panel(&mut self) -> Option<&mut crate::ControlPanel> {
+        self.controls
+            .as_mut()
+            .map(crate::controls::ControlDraw::panel)
+    }
+
     /// Render and present a frame when ready. The host callback runs just before presentation.
     pub fn draw(&mut self, before_present: impl FnOnce()) -> Result<(), ViewError> {
         use wgpu::CurrentSurfaceTexture;
@@ -511,6 +529,14 @@ impl View {
             self.guides.draw(&mut pass, pipelines);
         }
         drop(pass);
+
+        #[cfg(feature = "controls")]
+        {
+            let size = self.drawable_size();
+            if let Some(controls) = &mut self.controls {
+                controls.paint(&self.device, &self.queue, &mut encoder, &view, format, size);
+            }
+        }
 
         self.queue.submit([encoder.finish()]);
         before_present();

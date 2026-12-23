@@ -134,6 +134,33 @@ pub struct CanvasView {
 
 #[wasm_bindgen]
 impl CanvasView {
+    pub fn set_control_panel(&mut self, title: String, widgets: &str) -> Result<(), JsValue> {
+        let panel = crate::controls::configure(title, widgets)?;
+        self.view.set_control_panel(Some(panel));
+        Ok(())
+    }
+
+    pub fn clear_control_panel(&mut self) {
+        self.view.set_control_panel(None);
+    }
+
+    pub fn set_control_value(&mut self, key: &str, value: &str) -> Result<(), JsValue> {
+        let panel = self
+            .view
+            .control_panel()
+            .ok_or_else(|| crate::controls::error("No control panel is configured"))?;
+        crate::controls::set(panel, key, value)
+    }
+
+    pub fn update_controls(&mut self, events: &str, scale: f32) -> Result<String, JsValue> {
+        let size = self.view.drawable_size();
+        let panel = self
+            .view
+            .control_panel()
+            .ok_or_else(|| crate::controls::error("No control panel is configured"))?;
+        crate::controls::update(panel, size, scale, events)
+    }
+
     pub async fn mount(canvas: HtmlCanvasElement) -> Result<CanvasView, JsValue> {
         let view = View::from_canvas(canvas).await.map_err(js_error)?;
         Ok(Self { view })

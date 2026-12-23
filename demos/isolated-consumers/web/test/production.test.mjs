@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
@@ -90,6 +90,28 @@ function recordWebGpu(canvas, events) {
 test("the installed ESM entry reports a missing WebGPU API", async () => {
   await assert.rejects(createView({}, [0, 0, 0, 1]),
     (error) => error instanceof DeguError && error.code === "GPU_UNAVAILABLE");
+});
+
+test("the installed facade exposes opt-in controls backed by its bundled Wasm", async (t) => {
+  const canvas = {};
+  globalThis.Window = class Window {};
+  globalThis.document = {};
+  recordWebGpu(canvas, []);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.match(new URL(url).pathname, /node_modules\/@degu-gfx\/core\/dist\/wasm\/degu_web_bg\.wasm$/);
+    return new Response(await readFile(url), { headers: { "Content-Type": "application/wasm" } });
+  });
+  const view = await createView(canvas, [0.02, 0.02, 0.02, 1]);
+  t.after(() => view.dispose());
+  view.resize(480, 320);
+  view.setControlPanel({ title: "Inspector", widgets: [
+    { key: "wireframe", label: "Wireframe", kind: "checkbox", value: false },
+  ] });
+  view.setControlValue("wireframe", true);
+  assert.deepEqual(view.updateControls([], 1), { scene: [], changes: [] });
+  assert.throws(() => view.setControlValue("wireframe", 1),
+    (error) => error instanceof DeguError && error.code === "INVALID_CONTROLS");
+  view.setControlPanel(null);
 });
 
 test("production clients load their Wasm under the deployment prefix and draw in order", async (t) => {

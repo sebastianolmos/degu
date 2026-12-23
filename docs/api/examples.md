@@ -190,3 +190,77 @@ without interactive windows. The [input contract](contract.md#9-time-and-interac
 defines cancellation and mapping. The runnable
 [Input recovery lesson](../../demos/README.md#input-recovery) uses the same
 transitions to end the current drag and retain the square's last position.
+## Interactive controls
+
+Enable the optional `controls` crate feature for the Rust example. On the
+web, `createView` already exposes the optional panel. Attach it once, route
+input before updating the camera and keep application state with the scene.
+
+```rust
+fn configure_inspector(view: &mut degu_gfx::View) -> Result<(), degu_gfx::ControlsError> {
+    use degu_gfx::{Control, ControlKind, ControlPanel};
+    let panel = ControlPanel::new("Inspector".into(), vec![Control {
+        key: "wireframe".into(),
+        label: "Wireframe".into(),
+        kind: ControlKind::Checkbox(false),
+    }])?;
+    view.set_control_panel(Some(panel));
+    Ok(())
+}
+
+fn update_inspector(
+    view: &mut degu_gfx::View,
+    input: &mut degu_gfx::InputState,
+    pixels_per_point: f32,
+    update_camera: impl FnOnce(Vec<degu_gfx::InputEvent>),
+) {
+    use degu_gfx::{ControlChange, ControlValue, TriangleDisplay};
+    let size = view.drawable_size();
+    let panel = view.control_panel().expect("configured inspector");
+    update_camera(panel.update(size, pixels_per_point, input.take_changes()));
+    for change in panel.take_changes() {
+        if let ControlChange::Changed { key, value: ControlValue::Checked(wireframe) } = change
+            && key == "wireframe"
+        {
+            view.set_triangle_display(if wireframe { TriangleDisplay::Overlay } else { TriangleDisplay::Fill });
+        }
+    }
+}
+```
+
+```ts
+import { createInput, createView, type InputEvent } from "@degu-gfx/core";
+
+export async function mount(
+  canvas: HTMLCanvasElement,
+  updateCamera: (events: readonly InputEvent[]) => void,
+) {
+  const input = await createInput();
+  const view = await createView(canvas, [0.02, 0.03, 0.04, 1]);
+  view.setControlPanel({
+    title: "Inspector",
+    widgets: [{ key: "wireframe", label: "Wireframe", kind: "checkbox", value: false }],
+  });
+  return {
+    input,
+    update(pixelsPerPoint: number) {
+      const { scene, changes } = view.updateControls(input.read().changes, pixelsPerPoint);
+      updateCamera(scene);
+      for (const change of changes) {
+        if (change.type === "changed" && change.key === "wireframe") {
+          view.setTriangleDisplay(change.value === true ? "overlay" : "fill");
+        }
+      }
+      view.draw();
+    },
+    dispose() {
+      input.dispose();
+      view.dispose();
+    },
+  };
+}
+```
+
+See the [complete lesson](../../demos/README.md#minimal-inspector) for the
+native, Rust/Wasm and TypeScript entry points. Its browser button updates
+the same object state as the in-canvas controls.

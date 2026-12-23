@@ -523,6 +523,8 @@ mod tests {
         shared: Option<&'a mut SharedDraws>,
         inspection: Option<&'a mut InspectionDraw>,
         clip: Option<PixelRect>,
+        #[cfg(feature = "controls")]
+        controls: Option<&'a mut crate::controls::ControlDraw>,
     }
 
     fn test_device() -> (wgpu::Device, wgpu::Queue) {
@@ -586,6 +588,8 @@ mod tests {
             mut shared,
             mut inspection,
             clip,
+            #[cfg(feature = "controls")]
+            controls,
         }: Layers<'_>,
         format: wgpu::TextureFormat,
         clear: wgpu::Color,
@@ -629,13 +633,14 @@ mod tests {
             inspection.prepare(device, queue, &mut pipelines, format, draw.has_geometry());
         }
         let mut encoder = device.create_command_encoder(&Default::default());
+        let target_view = target.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(format),
+            ..Default::default()
+        });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target.create_view(&wgpu::TextureViewDescriptor {
-                        format: Some(format),
-                        ..Default::default()
-                    }),
+                    view: &target_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -665,6 +670,17 @@ mod tests {
                 guides.draw(&mut pass, &pipelines);
             }
         }
+        #[cfg(feature = "controls")]
+        if let Some(controls) = controls {
+            controls.paint(
+                device,
+                queue,
+                &mut encoder,
+                &target_view,
+                format,
+                [size.width, size.height],
+            );
+        }
         encoder.copy_texture_to_buffer(
             target.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -692,6 +708,63 @@ mod tests {
     fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 4] {
         let start = y * 256 + x * 4;
         pixels[start..start + 4].try_into().unwrap()
+    }
+
+    #[cfg(feature = "controls")]
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn renders_controls_after_clipped_geometry_in_srgb() {
+        let (device, queue) = test_device();
+        let mut draw = VertexColorDraw::default();
+        draw.set_indexed_mesh(
+            IndexedMesh::quad([[0.2, 0.4, 0.6]; 4], QuadDiagonal::TopLeftToBottomRight).unwrap(),
+        );
+        let panel = crate::ControlPanel::new("Inspector".into(), Vec::new()).unwrap();
+        let mut controls = crate::controls::ControlDraw::new(panel);
+        let clip = Some(PixelRect {
+            origin: [30, 0],
+            size: [34, 64],
+        });
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let scene = read_target_pixels(
+            &device,
+            &queue,
+            &mut draw,
+            Layers {
+                clip,
+                ..Default::default()
+            },
+            format,
+            wgpu::Color::BLACK,
+        );
+        let composite = read_target_pixels(
+            &device,
+            &queue,
+            &mut draw,
+            Layers {
+                clip,
+                controls: Some(&mut controls),
+                ..Default::default()
+            },
+            format,
+            wgpu::Color::BLACK,
+        );
+        assert_eq!(pixel(&scene, 14, 22), [0, 0, 0, 255]);
+        assert_ne!(
+            pixel(&composite, 14, 22),
+            pixel(&scene, 14, 22),
+            "panel draws outside the scene clip"
+        );
+        assert_ne!(
+            pixel(&composite, 40, 22),
+            pixel(&scene, 40, 22),
+            "panel draws above geometry"
+        );
+        assert_eq!(
+            pixel(&composite, 40, 61),
+            pixel(&scene, 40, 61),
+            "overlay loads the scene color"
+        );
     }
 
     #[test]

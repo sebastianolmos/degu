@@ -101,6 +101,7 @@ count. Existing host lifecycle and registration cover this control.
 | 009 | `local-world-axes` | [Local and world axes](#local-and-world-axes) |
 | 010 | `input-recovery` | [Input recovery](#input-recovery) |
 | 011 | `orthographic-view` | [Orthographic view](#orthographic-view) |
+| 012 | `minimal-inspector` | [Minimal inspector](#minimal-inspector) |
 
 ## Browser host regression
 
@@ -355,3 +356,40 @@ regression](../apps/gallery/test/indexed-mesh.test.mjs) checks both gallery
 modes and standalone Rust/Wasm with real Wasm and simulated WebGPU.
 [Rust scene](rust/src/scenes/orthographic_view/mod.rs) ·
 [TypeScript scene](typescript/src/scenes/orthographic-view.ts)
+
+## Minimal inspector
+
+From the repository root, run
+`cargo run --locked -p degu-demos -- minimal-inspector`. For the browser,
+[build both Wasm modules and start the gallery](../docs/development/setup.md#build-the-webassembly-modules),
+then open [Rust/Wasm](http://127.0.0.1:5173/?mode=rust&scene=minimal-inspector)
+or [TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=minimal-inspector).
+The [standalone Rust/Wasm page](../docs/development/setup.md#standalone-rustwasm)
+accepts [the same scene key](http://127.0.0.1:8000/?scene=minimal-inspector).
+
+1. Check for a centered turquoise rectangle over the XY grid, with an
+   inspector in the upper left. Drag **Position X** and check that only
+   the rectangle moves. Open **Tint** and select another color. Check the
+   fill color with **Wireframe** both checked and unchecked. The checked
+   state overlays the white outline and diagonal.
+2. Drag from the slider or color picker into the grid before releasing.
+   The grid should stay fixed. Start a fresh drag in the grid and check
+   that it pans with the rectangle. Try a drag starting in a margin of
+   the fitted view. The view should stay in place.
+3. Interrupt a control drag by changing windows. In the browser, also
+   release outside the canvas. Return and move without pressing. The
+   previous gesture stays ended and a fresh scene drag pans normally.
+4. With the camera panned and all three settings changed, press
+   **Reset object**. Position, tint and wireframe return to their initial
+   values in the scene and panel, with the camera still panned. In both
+   browser versions repeat with the HTML button outside the canvas, then
+   use the in-canvas controls again.
+5. Resize wide and tall, minimize and restore natively, and resize or
+   change density in the browser. Check that the panel stays aligned with
+   the pointer and the rectangle keeps its proportions. Reopen the lesson
+   or switch gallery clients and check the initial camera and settings.
+
+Readback `renders_controls_after_clipped_geometry_in_srgb`.
+[Rust scene](rust/src/scenes/minimal_inspector/mod.rs) ·
+[TypeScript scene](typescript/src/scenes/minimal-inspector.ts) ·
+[Browser direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs)
