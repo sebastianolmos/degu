@@ -70,5 +70,13 @@
     "tags": ["web", "input"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Drag with Shift, interrupt the gesture, and check that the next drag starts cleanly."
+  },
+  {
+    "key": "orthographic-view",
+    "step": "011",
+    "title": "Orthographic view",
+    "tags": ["2D", "camera"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Pan a 2D world, zoom at the cursor and fit a portrait frame without stretching circles."
   }
 ]

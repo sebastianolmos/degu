@@ -100,6 +100,7 @@ count. Existing host lifecycle and registration cover this control.
 | 008 | `planar-primitives` | [Planar primitives](#planar-primitives) |
 | 009 | `local-world-axes` | [Local and world axes](#local-and-world-axes) |
 | 010 | `input-recovery` | [Input recovery](#input-recovery) |
+| 011 | `orthographic-view` | [Orthographic view](#orthographic-view) |
 
 ## Browser host regression
 
@@ -307,3 +308,48 @@ checks drawing and the recovery sequence with both Wasm modules and simulated
 WebGPU. The [host input regressions](../apps/gallery/test/input.test.mjs)
 cover capture and drawable coordinate conversion independently.
 [Rust scene](rust/src/scenes/input_recovery/mod.rs) · [TypeScript scene](typescript/src/scenes/input-recovery.ts)
+
+## Orthographic view
+
+Run `cargo run --locked -p degu-demos -- orthographic-view` from the repository
+root. For the browser, [build both Wasm modules and start the
+gallery](../docs/development/setup.md#run-the-gallery), then open
+[Rust/Wasm](http://127.0.0.1:5173/?mode=rust&scene=orthographic-view) or
+[TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=orthographic-view).
+The [standalone Rust/Wasm page](../docs/development/setup.md#standalone-rustwasm)
+accepts [the same scene key](http://127.0.0.1:8000/?scene=orthographic-view).
+
+1. Open at a wide size. Check for a centered 600×900 logical portrait frame
+   with dark side margins, a faint square grid, two equal-size disks and a
+   purple square. The turquoise disk is near the center and the amber disk
+   is nearer the right edge.
+2. **Drag with the primary button** inside the frame. Pick a point on the
+   grid or a figure and check it follows the cursor. The outline stays fixed
+   and the world clips at the edge. A drag that starts in a margin leaves
+   the scene in place. Release outside or switch windows mid-drag, then
+   move without pressing. The previous gesture should stay ended.
+3. **Scroll up/down** inside the frame to zoom in/out. In the browser,
+   click inside or focus the canvas with **Tab** first. Put the cursor on
+   an off-center disk edge and check that point stays under the cursor.
+   Try zooming during a drag and continuing the drag. At the zoom limits
+   (0.5× and 4×) further wheel input leaves the zoom at the limit.
+   In the browser, wheel input over the margins or an unfocused canvas
+   leaves page scrolling available.
+4. Resize the window or drag the browser surface's resize handle. Check a
+   wide size and a tall size narrower than 2:3. The spare space moves from
+   the sides to the top and bottom. The frame is centered, the disks stay
+   round, and the current center and zoom survive. Repeat cursor zoom
+   after scrolling the page or changing browser zoom/monitor density.
+   In native Rust, minimize and restore. After a resize, move the mouse
+   over the drawable before testing the wheel.
+5. Press **R** (canvas focused on the web) or click **Reset view** on the
+   web. The initial center and zoom return at the current surface size.
+   Change the pose again, then reopen the scene or switch gallery clients
+   and check that the initial pose returns.
+
+The [native camera readback](../crates/degu-gfx/src/vertex_color.rs) checks a
+round disk and world clipping without a window. The [browser direct-link
+regression](../apps/gallery/test/indexed-mesh.test.mjs) checks both gallery
+modes and standalone Rust/Wasm with real Wasm and simulated WebGPU.
+[Rust scene](rust/src/scenes/orthographic_view/mod.rs) ·
+[TypeScript scene](typescript/src/scenes/orthographic-view.ts)

@@ -10,4 +10,5 @@ export const typescriptScenes = {
   "planar-primitives": () => import("@degu-gfx/demo-typescript/planar-primitives").then((scene) => scene.mountPlanarPrimitives),
   "local-world-axes": () => import("@degu-gfx/demo-typescript/local-world-axes").then((scene) => scene.mountLocalWorldAxes),
   "input-recovery": () => import("@degu-gfx/demo-typescript/input-recovery").then((scene) => scene.mountInputRecovery),
+  "orthographic-view": () => import("@degu-gfx/demo-typescript/orthographic-view").then((scene) => scene.mountOrthographicView),
 };

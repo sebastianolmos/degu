@@ -10,6 +10,7 @@ export const lessonPanels = new Map([
   ["planar-primitives", () => import("./lessons/planar-primitives.mjs")],
   ["local-world-axes", () => import("./lessons/local-world-axes.mjs")],
   ["input-recovery", () => import("./lessons/input-recovery.mjs")],
+  ["orthographic-view", () => import("./lessons/orthographic-view.mjs")],
 ]);
 
 export function loadLessonPanel(scene) {

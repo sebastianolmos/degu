@@ -1,0 +1,14 @@
+{
+  "logicalSize": [600, 900],
+  "background": [0.016, 0.022, 0.032, 1],
+  "grid": { "extent": 1200, "spacing": 100, "lineWidth": 1.25, "color": [0.062, 0.085, 0.12] },
+  "borderColor": [0.25, 0.32, 0.42],
+  "disks": [
+    { "center": [0, 60], "color": [0.05, 0.65, 0.56] },
+    { "center": [200, -245], "color": [0.95, 0.46, 0.08] }
+  ],
+  "diskRadius": 65,
+  "diskSides": 64,
+  "square": { "center": [-145, -180], "color": [0.35, 0.33, 0.66], "size": 105 },
+  "zoom": { "min": 0.5, "max": 4, "perStep": 1.15 }
+}

@@ -89,7 +89,7 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
 
   const index = open("?view=index&mode=typescript");
   assert.equal(index.cards().length, catalog.length);
-  assert.equal(index.groups().length, 6);
+  assert.equal(index.groups().length, 7);
   for (const { step, title, description } of catalog) {
     const [, summary] = index.cards().find(({ children }) => children[0].textContent === `${step} · ${title}`).children;
     assert.equal(summary.textContent, description);
@@ -104,6 +104,9 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
   const inputTopic = index.topics.find((link) => link.textContent === "Input and focus");
   assert.deepEqual(open(inputTopic.href).cards().map(({ children }) => children[0].href),
     ["?mode=typescript&scene=input-recovery"]);
+  const cameraTopic = index.topics.find((link) => link.textContent === "Cameras");
+  assert.deepEqual(open(cameraTopic.href).cards().map(({ children }) => children[0].href),
+    ["?mode=typescript&scene=orthographic-view"]);
   index.query("animation");
   assert.equal(index.feedback(), "2 lessons");
   const topic = index.topics.find((link) => link.textContent === "Transforms and animation");

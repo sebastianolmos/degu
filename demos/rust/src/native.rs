@@ -11,7 +11,7 @@ use degu_gfx::{CanvasMetrics, InputEvent, InputState, View, ViewError};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalSize},
-    event::{ElementState, MouseButton, WindowEvent},
+    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop},
     keyboard::{Key, KeyCode, PhysicalKey},
     window::{Window, WindowId},
@@ -32,6 +32,15 @@ pub(crate) trait NativeLesson {
 
     fn input_state(&mut self) -> Option<&mut InputState> {
         None
+    }
+
+    fn wheel(
+        &mut self,
+        _position: [f64; 2],
+        _steps: f64,
+        _size: [u32; 2],
+    ) -> Result<bool, ViewError> {
+        Ok(false)
     }
 
     fn initial_title(&self) -> Option<String> {
@@ -204,6 +213,20 @@ impl NativeDemo {
         }
     }
 
+    fn wheel(&mut self, delta: MouseScrollDelta) -> Result<(), ViewError> {
+        let Some(point) = self.cursor.and_then(|cursor| self.pointer_position(cursor)) else {
+            return Ok(());
+        };
+        let steps = match delta {
+            MouseScrollDelta::LineDelta(_, y) => f64::from(y),
+            MouseScrollDelta::PixelDelta(point) => point.y / (40.0 * self.window.scale_factor()),
+        };
+        if self.lesson.wheel(point, steps, self.view.drawable_size())? {
+            self.window.request_redraw();
+        }
+        Ok(())
+    }
+
     fn physical_key(&mut self, key: PhysicalKey, down: bool, repeat: bool) {
         if let PhysicalKey::Code(code) = key {
             let code = match code {
@@ -346,6 +369,11 @@ impl ApplicationHandler for App {
                 ..
             } => {
                 demo.primary(state == ElementState::Pressed);
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                if let Err(error) = demo.wheel(delta) {
+                    self.fail(event_loop, error.into());
+                }
             }
             WindowEvent::KeyboardInput {
                 event,

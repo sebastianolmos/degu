@@ -146,6 +146,9 @@ For web input, convert client coordinates using the current canvas metrics
 first. See the [camera contract](contract.md#8-cameras) for the clip scope
 and validation.
 
+Run [Orthographic view](../../demos/README.md#orthographic-view) to compare
+pan, cursor-anchored zoom, and resizing through both implementations.
+
 ## Input recovery
 
 Create one state for each input-enabled view. A desktop host forwards

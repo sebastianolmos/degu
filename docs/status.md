@@ -1,21 +1,29 @@
 # Current state
 
-**Last verified** · 009 Local and world axes. The developer confirmed visual verification of all implemented examples through 009 in their supported clients. See the [example verification index](../demos/README.md#scene-keys-and-checklists).
+**Last verified** · 010 Input recovery. The developer confirmed manual
+verification of [009 Local and world axes](../demos/README.md#local-and-world-axes)
+and [010 Input recovery](../demos/README.md#input-recovery).
 
-**011 Orthographic view library implemented** · Rust and the TypeScript
-facade expose a GPU-independent 2D camera, drawable-pixel conversions,
-anchored zoom, and opt-in scene clipping. See the
-[camera contract](api/contract.md#8-cameras) and
-[consumer examples](api/examples.md#orthographic-camera).
-The interactive lesson and manual checks are pending.
+**011 Orthographic view implemented** · Pan, zoom at the cursor, and reset
+inside a fixed 600×900 logical frame in native Rust, Rust/Wasm (gallery and
+standalone), and TypeScript. The scene uses the
+[camera contract](api/contract.md#8-cameras) for projection, inverse projection
+and clipping. Wheel handling is opt-in in the lesson hosts.
 
-**011 orthographic library automated checks** · On Windows, formatting,
-33 Rust unit tests, the workspace rustdoc test, native and Wasm Clippy,
-the native build, both Wasm builds and bindings, strict TypeScript, the
-production gallery, 32 Node tests, 10 native GPU readbacks and roadmap
-validation passed. The Rust and TypeScript camera usage snippets compiled.
-The regressions cover a wide, tall and odd-sized fit, cursor anchoring,
-invalid input, a round disk and clipping at the frame edge.
+**011 manual verification pending** · Follow the
+[Orthographic view checklist](../demos/README.md#orthographic-view) in all
+three clients, including standalone Rust/Wasm. Confirm the frame, round
+disks, cursor anchoring, recovery after losing focus, and resize behavior
+before advancing the last verified step.
+
+**011 automated verification passed** · On Windows, formatting, 35 Rust
+unit tests, the workspace rustdoc test, native and Wasm Clippy, the native
+runner, both Wasm builds and bindings, strict TypeScript, the production
+gallery, 32 Node tests, 10 native GPU readbacks and roadmap validation passed.
+The [browser direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs)
+checks drag and wheel ordering, resize and density changes, focus loss,
+zero-size recovery and reset on both gallery clients and standalone Rust/Wasm.
+The camera usage snippets compiled in the library block.
 
 **011 orthographic library package compatibility passed** · The isolated
 native and Wasm consumers built from the packaged crate. The installed npm
@@ -45,12 +53,6 @@ consumers built from the packaged crate. The installed npm tarball passed
 strict type checking, the production build and four smoke tests. A direct
 check of the installed package also confirmed that blur clears Shift and
 the primary button in the new input API.
-
-**010 manual verification pending** · Follow the
-[Input recovery checklist](../demos/README.md#input-recovery) to verify actual
-focus loss, release outside and the first free drag after scroll, density
-changes and resize. Record the results for native Rust, both browser clients
-and standalone Rust/Wasm before advancing the last verified step.
 
 **009 Local and world axes** · Runs in native Rust, Rust/Wasm and TypeScript. Move or turn the rectangle, show either pair of axes and adjust axis length or the spacing of the fixed white grid. See the [009 launch and interaction checklist](../demos/README.md#local-and-world-axes).
 
