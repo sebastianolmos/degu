@@ -501,6 +501,27 @@ mod tests {
     }
 
     #[test]
+    fn panel_fonts_cover_the_inspector_labels() {
+        let mut panel = inspector();
+        let _ = panel.update(SIZE, 1.0, []);
+        panel.context.fonts_mut(|fonts| {
+            let font = egui::FontId::proportional(14.0);
+            for label in [
+                "Inspector",
+                "Position X",
+                "Tint",
+                "Wireframe",
+                "Reset object",
+            ] {
+                assert!(
+                    fonts.has_glyphs(&font, label),
+                    "Missing glyphs in {label:?}"
+                );
+            }
+        });
+    }
+
+    #[test]
     fn panel_drag_stays_owned_outside_and_cancel_requires_a_new_press() {
         let mut panel = inspector();
         let _ = panel.update(SIZE, 1.0, [InputEvent::Focus(true)]);

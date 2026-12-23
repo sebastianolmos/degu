@@ -9,7 +9,7 @@ readme = "../../README.md"
 include = ["/src", "/Cargo.toml"]
 
 [dependencies]
-egui = { version = "0.37", optional = true }
+egui = { version = "0.37", features = ["default_fonts"], optional = true }
 egui-wgpu = { version = "0.37", default-features = false, optional = true }
 thiserror = "2"
 wgpu.workspace = true

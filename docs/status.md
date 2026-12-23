@@ -11,6 +11,15 @@ panel boundary. The browser's external reset uses the same state as the
 panel. Rust consumers enable the opt-in `controls` feature. See the
 [interactive controls contract](api/contract.md#10-interactive-controls).
 
+**012 inspector fonts corrected** · The optional controls feature explicitly
+bundles egui's fonts. A CPU test checks glyph coverage for every inspector
+label. The controls tests, native sRGB overlay readback, native runner, both
+Wasm builds and bindings, production gallery, and browser direct-link
+regression passed with the embedded fonts. The packaged Rust manifest and
+lock retain the font dependency, and the installed npm tarball lays out the
+panel with its bundled Wasm. Check label legibility in each client during
+manual verification.
+
 **012 automated verification passed** · On Windows, formatting, 37 Rust unit
 tests, one rustdoc test, native and Wasm Clippy, the native runner, both
 release Wasm builds and bindings, strict TypeScript, the production gallery,
