@@ -14,7 +14,7 @@ use serde_json::Value;
 type Point = [f32; 2];
 type Color = [f32; 3];
 
-fn data() -> Value {
+pub(super) fn data() -> Value {
     serde_json::from_str(include_str!("../../../../shared/four-clocks.json"))
         .expect("valid clock data")
 }
@@ -23,7 +23,7 @@ fn point(value: &Value) -> Point {
     [number(&value[0]), number(&value[1])]
 }
 
-fn color(value: &Value) -> Color {
+pub(super) fn color(value: &Value) -> Color {
     [number(&value[0]), number(&value[1]), number(&value[2])]
 }
 
@@ -36,7 +36,7 @@ fn count(value: &Value) -> u32 {
 }
 
 #[derive(Default)]
-struct ClockMesh {
+pub(super) struct ClockMesh {
     vertices: Vec<TriangleVertex>,
     indices: Vec<u32>,
 }
@@ -49,7 +49,7 @@ impl ClockMesh {
             .extend(mesh.indices().iter().map(|index| start + index));
     }
 
-    fn polygon(&mut self, points: &Value, angle: f32, color: Color) {
+    pub(super) fn polygon(&mut self, points: &Value, angle: f32, color: Color) {
         let start = self.vertices.len() as u32;
         let points = points.as_array().expect("convex clock polygon");
         let rotation = Transform2d::from_rotation(angle);
@@ -63,9 +63,13 @@ impl ClockMesh {
                 .extend([start, start + corner, start + corner + 1]);
         }
     }
+
+    pub(super) fn finish(self) -> Result<IndexedMesh, ViewError> {
+        IndexedMesh::from_parts(self.vertices, self.indices)
+    }
 }
 
-fn clock_mesh(data: &Value, rim: Color) -> Result<IndexedMesh, ViewError> {
+pub(super) fn clock_face(data: &Value, rim: Color) -> Result<ClockMesh, ViewError> {
     let mut mesh = ClockMesh::default();
     let radius = number(&data["radius"]);
     let face = number(&data["faceRadius"]);
@@ -83,6 +87,12 @@ fn clock_mesh(data: &Value, rim: Color) -> Result<IndexedMesh, ViewError> {
     for tick in 0..tick_count {
         mesh.polygon(&ticks["quad"], tick as f32 * TAU / tick_count as f32, ink);
     }
+    Ok(mesh)
+}
+
+fn clock_mesh(data: &Value, rim: Color) -> Result<IndexedMesh, ViewError> {
+    let mut mesh = clock_face(data, rim)?;
+    let ink = color(&data["ink"]);
     for (key, hand_color) in [("hour", ink), ("minute", rim)] {
         let hand = &data[key];
         mesh.polygon(&hand["outline"], number(&hand["angle"]), hand_color);
@@ -93,7 +103,7 @@ fn clock_mesh(data: &Value, rim: Color) -> Result<IndexedMesh, ViewError> {
         count(&data["hubSides"]),
         ink,
     )?);
-    IndexedMesh::from_parts(mesh.vertices, mesh.indices)
+    mesh.finish()
 }
 
 struct Clock {

@@ -8,10 +8,9 @@ import data from "../../../shared/four-clocks.json";
 const tau = 2 * Math.PI;
 const rgb = ([r, g, b]: readonly number[]): VertexColor => [r, g, b];
 
-async function clockMesh(rim: VertexColor): Promise<IndexedMeshData> {
+export function clockMeshBuilder() {
   const vertices: TriangleVertex[] = [];
   const indices: number[] = [];
-  const ink = rgb(data.ink);
 
   function append(mesh: IndexedMeshData) {
     const start = vertices.length;
@@ -31,16 +30,30 @@ async function clockMesh(rim: VertexColor): Promise<IndexedMeshData> {
     }
   }
 
-  const { radius, faceRadius, sides, ticks, hour, minute } = data;
+  return { append, polygon, mesh: { vertices, indices } };
+}
+
+export async function clockFace(rim: VertexColor) {
+  const builder = clockMeshBuilder();
+  const { append, polygon } = builder;
+  const { radius, faceRadius, sides, ticks } = data;
+  const ink = rgb(data.ink);
   append(await createCircle({ radius, innerRadius: faceRadius, sides, color: rim }));
   append(await createCircle({ radius: faceRadius, sides, color: rgb(data.face) }));
   for (let tick = 0; tick < ticks.count; tick++) {
     polygon(ticks.quad, tick * tau / ticks.count, ink);
   }
+  return builder;
+}
+
+async function clockMesh(rim: VertexColor): Promise<IndexedMeshData> {
+  const { append, polygon, mesh } = await clockFace(rim);
+  const { hour, minute } = data;
+  const ink = rgb(data.ink);
   polygon(hour.outline, hour.angle, ink);
   polygon(minute.outline, minute.angle, rim);
   append(await createCircle({ radius: data.hubRadius, sides: data.hubSides, color: ink }));
-  return { vertices, indices };
+  return mesh;
 }
 
 function pose(clock: (typeof data.clocks)[number], phase: number, width: number, height: number): Transform2d {

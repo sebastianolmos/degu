@@ -50,6 +50,7 @@ pub enum ControlsError {
 /// One bounded inspector with host-fed input and no platform-owned listeners.
 pub struct ControlPanel {
     title: String,
+    status_text: String,
     controls: Vec<Control>,
     changes: Vec<ControlChange>,
     context: egui::Context,
@@ -95,6 +96,7 @@ impl ControlPanel {
         context.global_style_mut(|style| style.animation_time = 0.0);
         Ok(Self {
             title,
+            status_text: String::new(),
             controls,
             changes: Vec::new(),
             context,
@@ -106,6 +108,15 @@ impl ControlPanel {
             shapes: Vec::new(),
             textures: egui::TexturesDelta::default(),
         })
+    }
+
+    /// Show read-only text below the heading. An empty string hides the text.
+    /// The next update refreshes the panel without emitting a widget change.
+    pub fn set_status_text(&mut self, text: &str) {
+        if self.status_text != text {
+            text.clone_into(&mut self.status_text);
+            self.dirty = true;
+        }
     }
 
     /// Silently synchronize a widget with consumer state. Rejected values leave it unchanged.
@@ -301,6 +312,9 @@ impl ControlPanel {
                 .show(root.ctx(), |ui| {
                     egui::Frame::window(ui.style()).show(ui, |ui| {
                         ui.heading(&self.title);
+                        if !self.status_text.is_empty() {
+                            ui.add(egui::Label::new(&self.status_text).selectable(false));
+                        }
                         for control in &mut self.controls {
                             ui.push_id(&control.key, |ui| {
                                 if let Some(change) = show_control(
@@ -519,6 +533,37 @@ mod tests {
                 );
             }
         });
+    }
+
+    #[test]
+    fn read_only_status_refreshes_visible_text_at_high_density() {
+        const STATUS: &str = "M: Fixed | Space: Paused | R: 15\n0.0 steps/s · 15.0 FPS · 66.7 ms/draw · 0 steps last draw";
+        let mut panel = ControlPanel::new("Independent clocks".into(), vec![]).unwrap();
+        panel.set_status_text("0.0 steps/s · 0.0 FPS · — ms/draw · 0 steps last draw");
+        let _ = panel.update([860, 620], 2.0, []);
+        panel.context.fonts_mut(|fonts| {
+            let font = egui::FontId::proportional(14.0);
+            assert!(fonts.has_glyphs(&font, "0123456789.·—"));
+        });
+        let size = [860, 620];
+        panel.set_status_text(STATUS);
+        assert!(panel.update(size, 2.0, []).is_empty());
+        assert!(panel.take_changes().is_empty());
+        let text = panel
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == STATUS => Some(text),
+                _ => None,
+            })
+            .expect("egui paints the current status");
+        let bounds = text.galley.rect.translate(text.pos.to_vec2());
+        assert!(Rect::from_min_size(Pos2::ZERO, vec2(430.0, 310.0)).contains_rect(bounds));
+        panel.set_status_text("");
+        let _ = panel.update(size, 2.0, []);
+        assert!(!panel.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == STATUS)
+        }));
     }
 
     #[test]

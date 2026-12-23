@@ -528,7 +528,7 @@ test("every browser lesson draws through its direct links and reopens with its i
       const rect = { left: 16, top: 80, width: 160, height: 128 };
       if (key === "orthographic-view") Object.assign(rect, { width: 960, height: 600 });
       if (key === "minimal-inspector") Object.assign(rect, { width: 640, height: 480 });
-      if (["input-recovery", "orthographic-view", "minimal-inspector"].includes(key)) {
+      if (["input-recovery", "orthographic-view", "minimal-inspector", "independent-clocks"].includes(key)) {
         canvas.getBoundingClientRect = () => rect;
       }
       await open(1);
@@ -538,7 +538,7 @@ test("every browser lesson draws through its direct links and reopens with its i
       const firstOverlay = gpu.overlays.length;
       frame(100);
       assert.equal(gpu.clearColors.length, firstPass + 1, String(search));
-      const animated = key === "pivot" || key === "four-clocks";
+      const animated = ["pivot", "four-clocks", "independent-clocks"].includes(key);
       assert.equal(frames.size, animated ? 1 : 0);
       const hasExtent = ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"].includes(key);
       const extent = before.querySelector("#extent");
@@ -633,6 +633,8 @@ test("every browser lesson draws through its direct links and reopens with its i
       } else if (key === "minimal-inspector") {
         assert.ok(gpu.overlays.length > firstOverlay, "the scene is followed by the egui overlay");
         await verifyInspectorLesson(gpu, { canvas, before, rect, frame, open, firstDraw });
+      } else if (key === "independent-clocks") {
+        await verifyIndependentClocks(gpu, { after, rect, frame, open, frames });
       } else if (animated) {
         const initialPose = structuredClone(gpu.drawTransforms.slice(firstDraw));
         frame(150);
@@ -655,6 +657,76 @@ test("every browser lesson draws through its direct links and reopens with its i
     }
   }
 });
+
+async function verifyIndependentClocks(gpu, { after, rect, frame, open, frames }) {
+  const mode = after.querySelector("#clock-step-mode");
+  const rate = after.querySelector("#clock-draw-rate");
+  const pause = after.querySelector("#clock-pause");
+  const metrics = () => after.querySelector("#clock-metrics").textContent;
+  const hand = () => gpu.drawTransforms.at(-1);
+  const initial = hand();
+  function select(control, value) {
+    control.value = value;
+    control.dispatchEvent(new Event("change"));
+  }
+  function visibility(hidden) {
+    document.hidden = hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+  select(mode, "fixed");
+  select(rate, "15");
+  visibility(true);
+  assert.equal(frames.size, 0);
+  visibility(false);
+  frame(200);
+  assert.deepEqual(hand(), initial);
+  const passes = gpu.clearColors.length;
+  for (let tick = 1; tick <= 120; tick++) frame(200 + tick * 1000 / 120);
+  assert.equal(gpu.clearColors.length - passes, 15);
+  assert.equal(metrics(), "60.0 steps/s · 15.0 FPS · 66.7 ms/draw · 4 steps last draw");
+  assert.ok(Math.abs(hand()[0]) < 1e-6, "the hand has turned a quarter revolution");
+  assert.ok(hand()[1] < -2.49);
+
+  const moving = hand();
+  pause.dispatchEvent(new Event("click"));
+  assert.equal(pause.textContent, "Resume simulation");
+  select(mode, "delta");
+  select(rate, "30");
+  frame(1200);
+  for (let tick = 1; tick <= 120; tick++) frame(1200 + tick * 1000 / 120);
+  assert.deepEqual(hand(), moving);
+  assert.match(metrics(), /^0\.0 steps\/s · 30\.0 FPS · 33\.3 ms\/draw · 0 steps last draw$/);
+
+  pause.dispatchEvent(new Event("click"));
+  visibility(true);
+  assert.equal(frames.size, 0);
+  visibility(false);
+  frame(15_000);
+  assert.deepEqual(hand(), moving, "hidden time is discarded");
+  frame(15_040);
+  assert.notDeepEqual(hand(), moving, "simulation resumes from the held pose");
+  const resumed = hand();
+
+  const beforeZero = gpu.clearColors.length;
+  rect.height = 0;
+  window.dispatchEvent(new Event("resize"));
+  frame(15_050, "Rendering paused at zero size.");
+  assert.equal(gpu.clearColors.length, beforeZero);
+  assert.equal(frames.size, 0);
+  rect.height = 128;
+  window.dispatchEvent(new Event("resize"));
+  frame(30_000);
+  assert.deepEqual(hand(), resumed, "zero-size time is discarded");
+
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(frames.size, 0);
+  assert.ok([mode, rate, pause].every((control) => control.disabled));
+  await open(2);
+  assert.equal(after.querySelector("#clock-step-mode").value, "delta");
+  assert.equal(after.querySelector("#clock-draw-rate").value, "0");
+  frame(31_000);
+  assert.deepEqual(hand(), initial);
+}
 
 async function verifyInspectorLesson(gpu, { canvas, before, rect, frame, open, firstDraw }) {
   const emit = (target, type, props) =>

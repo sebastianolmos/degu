@@ -28,7 +28,11 @@ export async function mountCanvasDemo({ canvas, status, mount, connect }) {
       const hasArea = pixelWidth > 0 && pixelHeight > 0;
       const animate = hasArea && panel.isAnimating?.();
       const seconds = animate && previousTime !== null ? (timestamp - previousTime) / 1000 : 0;
-      demo.draw(pixelWidth, pixelHeight, seconds);
+      if (panel.tick) {
+        panel.tick(pixelWidth, pixelHeight, seconds);
+      } else {
+        demo.draw(pixelWidth, pixelHeight, seconds);
+      }
       previousTime = animate ? timestamp : null;
       const message = hasArea ? "" : (panel.zeroSizeMessage ?? "Rendering paused at zero size.");
       if (status.textContent !== message) status.textContent = message;
@@ -55,6 +59,7 @@ export async function mountCanvasDemo({ canvas, status, mount, connect }) {
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
     previousTime = null;
+    panel?.resetTiming?.();
   }
 
   function stop() {

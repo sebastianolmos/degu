@@ -4,6 +4,47 @@
 verification of [009 Local and world axes](../demos/README.md#local-and-world-axes)
 and [010 Input recovery](../demos/README.md#input-recovery).
 
+**013 Independent clocks implemented** · Compare delta and fixed simulation,
+change draw cadence, and pause while the controls and draw metrics stay live.
+The native runner and Rust/Wasm share the Rust scene, and TypeScript uses the
+public facade. See the [time contract](api/contract.md#9-time-and-interaction)
+and [lesson checklist](../demos/README.md#independent-clocks).
+
+**013 automated verification passed** · On Windows, the native timing test
+and [browser direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs)
+confirmed 60 fixed steps/s at 15 draw calls/s, responsive controls during
+pause, and recovery without catch-up. Four clocks kept its independent
+placements and single browser loop. Formatting, 40 Rust unit tests, one
+rustdoc test, native and Wasm Clippy, the native runner, both release Wasm
+modules and bindings, strict TypeScript, the production gallery, 32 Node
+tests, and roadmap validation passed. The 012 GPU readback evidence still
+applies to the unchanged rendering path.
+
+**013 package compatibility passed** · The final packaged crate built in
+isolated native and Rust/Wasm consumers. Both compiled the documented
+stepper example. The installed npm tarball passed strict TypeScript with
+the documented example, a production build under `/degu/test/`, and six
+reported tests including the GPU-independent stepper. The installed bridge
+and bindings matched the final gallery artifacts byte for byte.
+
+**013 native status panel implemented** · A read-only egui panel mirrors the
+window title's simulation mode, pause state, draw limit and metrics. The
+keyboard shortcuts drive the lesson. The shared Rust panel can now display
+read-only status text alongside its optional widgets.
+
+**013 native status panel verification passed** · The egui layout test
+confirmed visible, updated status text at 2× scale, glyph coverage, and no
+widget changes. The native sRGB overlay readback, 41 Rust unit tests, one
+rustdoc test, Clippy, native and Wasm builds, strict TypeScript, the gallery,
+32 Node tests, and roadmap validation passed. The packaged Rust API compiled
+for native and Wasm with controls enabled. The installed npm tarball passed
+the production build and all six tests under the isolated deployment path.
+
+**013 manual verification pending** · The developer reported that the original
+lesson worked in interactive testing. Check the new native status panel for
+matching text, legibility after resize, and continued keyboard control after
+clicking the panel. The 011 and 012 manual checks also remain pending.
+
 **012 Minimal inspector implemented** · The egui overlay edits a rectangle's
 position, tint and triangle edges in native Rust, Rust/Wasm (gallery and
 standalone), and TypeScript. A drag keeps its owner when it crosses the

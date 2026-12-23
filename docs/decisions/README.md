@@ -77,3 +77,21 @@ view. Delivering raw events alone would repeat recovery rules in consumers.
 Lessons own gesture interpretation and scene state. The
 [input contract](../api/contract.md#9-time-and-interaction) and host regressions
 cover recovery and mapping.
+
+## ADR-012 · Host-fed simulation time
+
+**Context.** Hosts control update and draw cadence, and applications need to
+pause or replay simulation while keeping their controls live.
+
+**Decision.** Add a manually advanced simulation stepper in Rust and the
+TypeScript facade. Return elapsed step durations to the application. The
+fixed mode uses a 60 Hz accumulator. Bound elapsed samples and let the host
+discard a partial step when it rebaselines its timestamps.
+
+**Alternatives.** A view-owned loop would couple simulation to drawing.
+Separate platform steppers would duplicate timing and recovery rules.
+
+**Consequence.** Consumers can advance simulation without a renderer. Hosts
+keep scheduling, input and drawing, and lessons define their own metrics.
+See the [time contract](../api/contract.md#9-time-and-interaction) and the
+[Independent clocks checks](../../demos/README.md#independent-clocks).

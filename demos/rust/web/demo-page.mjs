@@ -12,6 +12,7 @@ export const lessonPanels = new Map([
   ["input-recovery", () => import("./lessons/input-recovery.mjs")],
   ["orthographic-view", () => import("./lessons/orthographic-view.mjs")],
   ["minimal-inspector", () => import("./lessons/minimal-inspector.mjs")],
+  ["independent-clocks", () => import("./lessons/independent-clocks.mjs")],
 ]);
 
 export function loadLessonPanel(scene) {

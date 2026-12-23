@@ -6,3 +6,5 @@ mod canvas_view;
 mod controls;
 #[cfg(target_arch = "wasm32")]
 mod input;
+#[cfg(target_arch = "wasm32")]
+mod time;

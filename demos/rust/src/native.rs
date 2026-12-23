@@ -5,14 +5,18 @@ pub(crate) mod registry;
 #[path = "../../shared/branding/window.rs"]
 mod branding;
 
-use std::{error::Error, sync::Arc, time::Instant};
+use std::{
+    error::Error,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use degu_gfx::{CanvasMetrics, InputEvent, InputState, View, ViewError};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalSize},
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
-    event_loop::{ActiveEventLoop, EventLoop},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key, KeyCode, PhysicalKey},
     window::{Window, WindowId},
 };
@@ -66,6 +70,16 @@ pub(crate) trait NativeLesson {
     ) -> Result<(), ViewError> {
         Ok(())
     }
+
+    fn tick_frame(&mut self, _elapsed: f64) -> bool {
+        true
+    }
+
+    fn reset_timing(&mut self) {}
+
+    fn tick_interval(&self) -> Option<Duration> {
+        None
+    }
 }
 
 pub(crate) enum Redraw {
@@ -79,6 +93,7 @@ pub(crate) enum FrameMode {
     OnDemand,
     Paused,
     Running,
+    Independent,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -113,6 +128,7 @@ struct NativeDemo {
     drawable_size: PhysicalSize<u32>,
     cursor: Option<[f64; 2]>,
     occluded: bool,
+    suspended: bool,
     previous_frame: Option<Instant>,
 }
 
@@ -142,6 +158,7 @@ impl NativeDemo {
             drawable_size: PhysicalSize::new(0, 0),
             cursor: None,
             occluded: false,
+            suspended: false,
             previous_frame: None,
         };
         demo.resize(demo.window.inner_size());
@@ -157,7 +174,7 @@ impl NativeDemo {
         self.view.resize(size.width, size.height);
         self.drawable_size = size;
         if size.width == 0 || size.height == 0 {
-            self.previous_frame = None;
+            self.reset_timing();
         }
         self.window.request_redraw();
     }
@@ -244,7 +261,10 @@ impl NativeDemo {
         let Some(redraw) = self.lesson.key_pressed(key, &mut self.view)? else {
             return Ok(());
         };
-        if self.lesson.frame_mode() != FrameMode::Running {
+        if matches!(
+            self.lesson.frame_mode(),
+            FrameMode::OnDemand | FrameMode::Paused
+        ) {
             self.previous_frame = None;
         }
         match redraw {
@@ -261,6 +281,9 @@ impl NativeDemo {
     }
 
     fn draw(&mut self) -> Result<(), ViewError> {
+        if self.lesson.frame_mode() == FrameMode::Independent {
+            return self.tick_independent();
+        }
         let Some((seconds, continue_drawing)) = frame_timing(
             self.lesson.frame_mode(),
             self.drawable_size,
@@ -284,6 +307,44 @@ impl NativeDemo {
         }
         self.view.draw(|| self.window.pre_present_notify())?;
         if continue_drawing {
+            self.window.request_redraw();
+        }
+        Ok(())
+    }
+
+    fn drawable(&self) -> bool {
+        !self.occluded
+            && !self.suspended
+            && self.drawable_size.width != 0
+            && self.drawable_size.height != 0
+    }
+
+    fn reset_timing(&mut self) {
+        self.previous_frame = None;
+        self.lesson.reset_timing();
+    }
+
+    fn tick_independent(&mut self) -> Result<(), ViewError> {
+        if !self.drawable() {
+            return Ok(());
+        }
+        let now = Instant::now();
+        let elapsed = self
+            .previous_frame
+            .replace(now)
+            .map_or(0.0, |previous| now.duration_since(previous).as_secs_f64());
+        if self.lesson.tick_frame(elapsed) {
+            let size = self.view.drawable_size();
+            let scale = self.window.scale_factor() as f32;
+            self.lesson
+                .set_pixels_per_point(scale * size[0] as f32 / self.drawable_size.width as f32);
+            self.lesson.prepare_frame(&mut self.view, size, 0.0)?;
+            self.view.draw(|| self.window.pre_present_notify())?;
+        }
+        if let Some(title) = self.lesson.frame_title() {
+            self.window.set_title(&title);
+        }
+        if self.lesson.tick_interval().is_none() {
             self.window.request_redraw();
         }
         Ok(())
@@ -320,6 +381,7 @@ impl App {
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if let Some(demo) = &mut self.demo {
+            demo.suspended = false;
             demo.resize(demo.window.inner_size());
             demo.set_input_focus(demo.window.has_focus());
             return;
@@ -332,8 +394,28 @@ impl ApplicationHandler for App {
 
     fn suspended(&mut self, _: &ActiveEventLoop) {
         if let Some(demo) = &mut self.demo {
-            demo.previous_frame = None;
+            demo.suspended = true;
+            demo.reset_timing();
             demo.set_input_focus(false);
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(demo) = &self.demo else { return };
+        if demo.lesson.frame_mode() != FrameMode::Independent {
+            return;
+        }
+        event_loop.set_control_flow(ControlFlow::Wait);
+        if demo.drawable()
+            && let Some(interval) = demo.lesson.tick_interval()
+            && let Some(previous) = demo.previous_frame
+        {
+            let deadline = previous + interval;
+            if deadline > Instant::now() {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
+            } else {
+                demo.window.request_redraw();
+            }
         }
     }
 
@@ -355,7 +437,7 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(focused) => demo.set_input_focus(focused),
             WindowEvent::Occluded(occluded) => {
                 demo.occluded = occluded;
-                demo.previous_frame = None;
+                demo.reset_timing();
                 if !occluded {
                     demo.resize(demo.window.inner_size());
                 }

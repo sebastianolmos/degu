@@ -86,5 +86,13 @@
     "tags": ["UI", "web"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Edit position, tint and triangle edges from an inspector while the camera keeps its own drag gesture."
+  },
+  {
+    "key": "independent-clocks",
+    "step": "013",
+    "title": "Independent clocks",
+    "tags": ["time", "debug"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Slow down drawing while a clock keeps stepping, then pause the simulation with the controls still live."
   }
 ]
