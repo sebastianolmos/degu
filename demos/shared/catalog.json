@@ -94,5 +94,13 @@
     "tags": ["time", "debug"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Slow down drawing while a clock keeps stepping, then pause the simulation with the controls still live."
+  },
+  {
+    "key": "texture-sampling",
+    "step": "014",
+    "title": "Texture sampling",
+    "tags": ["2D", "resources"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Sweep UV coordinates over a PNG or JPEG chart and compare address modes, filters and color interpretation."
   }
 ]

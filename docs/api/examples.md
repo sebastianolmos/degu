@@ -53,7 +53,8 @@ view.releaseMesh(mesh);
 Pass explicit XY/UV vertices and a PNG or JPEG supplied by the host.
 The same vertex data maps the full image at scale 1 and repeats it twice along
 each axis at scale 2 with Repeat. See the
-[texture sampling contract](contract.md#texture-sampling--014).
+[texture sampling contract](contract.md#texture-sampling--014) and the
+[runnable lesson](../../demos/README.md#texture-sampling) in Rust and TypeScript.
 
 ```rust
 use degu_gfx::{

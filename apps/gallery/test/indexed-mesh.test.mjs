@@ -602,6 +602,21 @@ test("every browser lesson draws through its direct links and reopens with its i
   const gallery = pathToFileURL(join(directory, "gallery.mjs")).href;
   const standalone = new URL("../../../demos/rust/web/main.mjs", import.meta.url).href;
   const gpu = recordWebGpu();
+  const fetchModule = globalThis.fetch;
+  const textureRequests = [];
+  const serveTexture = ({ source }) => new Response(source);
+  let fetchTexture = serveTexture;
+  globalThis.fetch = async (url, options) => {
+    const path = new URL(url, "https://example.test/degu/gallery/").pathname;
+    const name = path.split("/").at(-1);
+    if (/^texture-sampling(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
+      const asset = output.find(({ fileName }) => fileName.split("/").at(-1) === name);
+      assert.equal(asset?.type, "asset", path);
+      textureRequests.push({ name, signal: options.signal });
+      return fetchTexture(asset);
+    }
+    return fetchModule(url);
+  };
   for (const { key, title, clients } of catalog) {
     for (const [mode, client, entry] of [
       ["rust", "rust-wasm", gallery],
@@ -732,6 +747,11 @@ test("every browser lesson draws through its direct links and reopens with its i
         await verifyInspectorLesson(gpu, { canvas, before, rect, frame, open, firstDraw });
       } else if (key === "independent-clocks") {
         await verifyIndependentClocks(gpu, { after, rect, frame, open, frames });
+      } else if (key === "texture-sampling") {
+        await verifyTextureSampling(gpu, {
+          after, canvas, frame, frames, open, mode, textureRequests,
+          interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
+        });
       } else if (animated) {
         const initialPose = structuredClone(gpu.drawTransforms.slice(firstDraw));
         frame(150);
@@ -754,6 +774,127 @@ test("every browser lesson draws through its direct links and reopens with its i
     }
   }
 });
+
+async function verifyTextureSampling(gpu, {
+  after, canvas, frame, frames, open, mode, textureRequests, interceptTexture,
+}) {
+  const control = (id) => after.querySelector(`#texture-${id}`);
+  const status = () => control("load-status").textContent;
+  const event = (id, value, type = "change") => {
+    const element = control(id);
+    element.value = value;
+    element.dispatchEvent(new Event(type));
+  };
+  const settle = () => new Promise(setImmediate);
+  const pixel = (x, y) => {
+    const start = (y * 32 + x) * 4;
+    return Array.from(gpu.textureUploads.at(-1).subarray(start, start + 4));
+  };
+
+  assert.equal(gpu.drawBindings.at(-1).vertex.label, "Vertex colors and positions", "draw the neutral placeholder first");
+  await settle();
+  assert.equal(status(), "Showing PNG.");
+  frame(200);
+  assert.equal(gpu.drawBindings.at(-1).vertex.label, "Textured vertices");
+  assert.deepEqual(pixel(3, 3), [247, 72, 78, 255]);
+  assert.deepEqual(pixel(15, 15), [128, 128, 128, 255]);
+  assert.deepEqual(gpu.uvScales.at(-1), [1, 1]);
+  const uploadCount = gpu.textureUploads.length;
+
+  event("uv", "0", "input");
+  frame(220);
+  assert.deepEqual(gpu.uvScales.at(-1), [0, 0]);
+  event("uv", "2", "input");
+  event("address", "repeat");
+  event("filter", "linear");
+  event("color", "linear");
+  frame(240);
+  assert.equal(control("uv-value").textContent, "2.0");
+  assert.deepEqual(gpu.uvScales.at(-1), [2, 2]);
+  const [image, sampler] = gpu.textureBindings.at(-1);
+  assert.equal(image.format, undefined);
+  assert.equal(sampler.addressModeU, "repeat");
+  assert.equal(sampler.magFilter, "linear");
+  assert.equal(gpu.textureUploads.length, uploadCount);
+
+  let size = [256, 128];
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: size[0], height: size[1] });
+  window.dispatchEvent(new Event("resize"));
+  frame(260);
+  assert.equal(gpu.drawTransforms.at(-1)[0], 0.5);
+  assert.equal(gpu.drawTransforms.at(-1)[5], 1);
+  size = [0, 128];
+  window.dispatchEvent(new Event("resize"));
+  const passes = gpu.clearColors.length;
+  frame(280, "Rendering paused at zero size.");
+  assert.equal(gpu.clearColors.length, passes);
+  size = [128, 256];
+  window.dispatchEvent(new Event("resize"));
+  frame(300);
+  assert.equal(gpu.drawTransforms.at(-1)[0], 1);
+  assert.equal(gpu.drawTransforms.at(-1)[5], 0.5);
+
+  if (mode === "typescript") {
+    interceptTexture(() => new Response(null, { status: 404 }));
+    event("image", "jpeg");
+    frame(320);
+    await settle();
+    assert.equal(status(), "Could not load JPEG. Showing PNG.");
+    assert.equal(control("image").value, "png");
+    assert.equal(gpu.textureUploads.length, uploadCount);
+    interceptTexture();
+  }
+  event("image", "jpeg");
+  frame(340);
+  await settle();
+  frame(360);
+  assert.equal(status(), "Showing JPEG.");
+  assert.equal(gpu.textureUploads.length, uploadCount + 1);
+  assert.ok(pixel(3, 3)[0] > 210);
+  assert.equal(pixel(3, 3)[3], 255);
+
+  if (mode === "typescript") {
+    const late = Promise.withResolvers();
+    let delayedAsset;
+    interceptTexture((asset) => {
+      delayedAsset = asset;
+      return late.promise;
+    });
+    event("image", "png");
+    frame(380);
+    const { signal } = textureRequests.at(-1);
+    interceptTexture();
+    event("image", "jpeg");
+    assert.equal(signal.aborted, true);
+    frame(400);
+    await settle();
+    frame(420);
+    const latest = gpu.textureUploads.length;
+    late.resolve(new Response(delayedAsset.source));
+    await settle();
+    assert.equal(gpu.textureUploads.length, latest);
+    assert.equal(status(), "Showing JPEG.");
+    assert.equal(frames.size, 0);
+  }
+
+  control("reset").dispatchEvent(new Event("click"));
+  frame(440);
+  await settle();
+  frame(460);
+  assert.equal(status(), "Showing PNG.");
+  assert.deepEqual(gpu.uvScales.at(-1), [1, 1]);
+  assert.equal(gpu.textureBindings.at(-1)[0].format, "rgba8unorm-srgb");
+  assert.equal(gpu.textureBindings.at(-1)[1].addressModeU, "clamp-to-edge");
+  assert.equal(gpu.textureBindings.at(-1)[1].magFilter, "nearest");
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(control("image").disabled, true);
+  await open(2);
+  frame(480);
+  await settle();
+  frame(500);
+  assert.equal(status(), "Showing PNG.");
+  assert.equal(control("uv-value").textContent, "1.0");
+}
 
 async function verifyIndependentClocks(gpu, { after, rect, frame, open, frames }) {
   const mode = after.querySelector("#clock-step-mode");

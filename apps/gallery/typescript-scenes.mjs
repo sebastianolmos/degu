@@ -13,4 +13,5 @@ export const typescriptScenes = {
   "orthographic-view": () => import("@degu-gfx/demo-typescript/orthographic-view").then((scene) => scene.mountOrthographicView),
   "minimal-inspector": () => import("@degu-gfx/demo-typescript/minimal-inspector").then((scene) => scene.mountMinimalInspector),
   "independent-clocks": () => import("@degu-gfx/demo-typescript/independent-clocks").then((scene) => scene.mountIndependentClocks),
+  "texture-sampling": () => import("@degu-gfx/demo-typescript/texture-sampling").then((scene) => scene.mountTextureSampling),
 };

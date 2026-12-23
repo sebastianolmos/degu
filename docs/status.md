@@ -32,9 +32,28 @@ installed facade, declarations, bridge and Wasm matched the workspace
 artifacts. A separate build of the documented TypeScript sample resolved the
 shared chart under the same deployment prefix.
 
-**014 lesson and manual verification pending** · The next block adds the
-shared Rust lesson, TypeScript scene, controls and catalog entry. Manual
-visual verification applies after that integration.
+**014 lesson implemented** · Open `texture-sampling` in native Rust, in
+Rust/Wasm through the gallery or standalone page, or in TypeScript.
+The lesson uses the shared PNG and JPEG charts to compare UV scale, addressing,
+filtering and color interpretation. Native decoding wakes the on-demand host
+when the chart is ready. The web panel keeps the accepted chart visible during
+loading and discards a superseded request. See the
+[launch and interaction checklist](../demos/README.md#texture-sampling).
+
+**014 integration automated verification passed** · On Windows, all 18 native
+demo tests and 34 Node tests passed. The browser direct-link tests used the real
+Wasm modules with simulated WebGPU to check the placeholder, both charts,
+settings, resize, reset and reopening. The TypeScript path also checked a
+failed fetch and reversed load completions. The production gallery emitted
+the approved PNG and JPEG under the deployment subpath. Formatting, native
+and Wasm demo Clippy, the native runner, the Rust demo Wasm and its bindings,
+strict TypeScript and roadmap validation passed. The unchanged public package
+payloads matched the library block's rehearsed artifacts, and its native GPU
+readbacks remain applicable to the unchanged renderer.
+
+**014 manual verification pending** · Compare the
+[Texture sampling checklist](../demos/README.md#texture-sampling) on graphics
+hardware in native Rust, Rust/Wasm gallery and standalone, and TypeScript.
 
 **013 Independent clocks implemented** · Compare delta and fixed simulation,
 change draw cadence, and pause while the controls and draw metrics stay live.

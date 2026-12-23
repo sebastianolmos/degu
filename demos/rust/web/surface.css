@@ -48,4 +48,4 @@ canvas { display: block; width: 100%; height: 100%; }
   outline-offset: -4px;
 }
 
-#four-clocks-controls, #planar-controls { margin-top: 1rem; }
+#four-clocks-controls, #planar-controls, #texture-controls { margin-top: 1rem; }
