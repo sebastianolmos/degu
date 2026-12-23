@@ -282,6 +282,9 @@ construct a `ControlPanel` and attach it with `View::set_control_panel`.
 In TypeScript, call `setControlPanel` on a view created by `createView`.
 An attached panel draws over the scene in the same window or canvas.
 Replacing or removing the panel releases its resources and pending changes.
+In Rust, `ControlPanel::set_status_text` supplies read-only text below the
+heading on the next update. An empty string hides it. Status text emits
+no widget changes and can be used with an empty widget list.
 
 The supported widgets are a numeric slider, an opaque sRGB color picker,
 a checkbox and a button. Keys must be nonempty and unique within a panel.

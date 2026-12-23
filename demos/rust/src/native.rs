@@ -335,6 +335,9 @@ impl NativeDemo {
             .map_or(0.0, |previous| now.duration_since(previous).as_secs_f64());
         if self.lesson.tick_frame(elapsed) {
             let size = self.view.drawable_size();
+            let scale = self.window.scale_factor() as f32;
+            self.lesson
+                .set_pixels_per_point(scale * size[0] as f32 / self.drawable_size.width as f32);
             self.lesson.prepare_frame(&mut self.view, size, 0.0)?;
             self.view.draw(|| self.window.pre_present_notify())?;
         }

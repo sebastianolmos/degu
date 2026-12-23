@@ -406,6 +406,8 @@ The [standalone Rust/Wasm setup](../docs/development/setup.md#standalone-rustwas
 serves [the same lesson](http://127.0.0.1:8000/?scene=independent-clocks).
 
 1. Check that the blue hand rotates clockwise inside a centered clock face.
+   On native Rust, verify the read-only panel in the upper left matches the
+   window title for mode, pause state, draw limit, and metrics.
    Use **M** natively or **Simulation** in the browser to switch between
    **Delta** and **Fixed**. The hand keeps its position on a mode change.
 2. In **Fixed**, use **R** or **Draw rate** to select 15 FPS. After the
@@ -416,7 +418,8 @@ serves [the same lesson](http://127.0.0.1:8000/?scene=independent-clocks).
 3. Press **Space** or **Pause simulation**. The hand stays fixed. The
    steps/s reading goes to zero while FPS and ms/draw keep updating.
    While paused, change both settings. Resume and check that the hand
-   continues from its held position.
+   continues from its held position. On native Rust, click the status text
+   and verify that it has no actions and the keyboard shortcuts still work.
 4. Minimize and restore the native window or switch away from the browser
    tab and back. Check for a jump on return and confirm that controls still
    respond. Resize the view and check that the face stays circular. Reopen
