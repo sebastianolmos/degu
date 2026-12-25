@@ -3,3 +3,5 @@
 node_modules/
 /apps/gallery/dist/
 /packages/core/dist/
+/docs/planning/active.md
+/scripts/__pycache__/

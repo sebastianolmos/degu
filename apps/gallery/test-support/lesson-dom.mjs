@@ -77,7 +77,9 @@ export function lessonDom(gpuCanvas) {
     hasFocus: () => true,
   });
   globalThis.Window = class Window extends EventTarget {};
-  globalThis.window = Object.assign(new Window(), { Window, navigator, devicePixelRatio: 1 });
+  globalThis.window = Object.assign(new Window(), { Window, devicePixelRatio: 1 });
+  // Wasm can retain the first window. Resolve the active test's adapter on each mount.
+  Object.defineProperty(window, "navigator", { get: () => globalThis.navigator });
   const frames = new Map();
   let next = 0;
   globalThis.requestAnimationFrame = (draw) => {

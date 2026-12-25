@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mountPanel } from "../../../demos/rust/web/lessons/texture-sampling.mjs";
-import { lessonDom } from "./lesson-dom.mjs";
+import { lessonDom } from "../test-support/lesson-dom.mjs";
 
 test("texture controls redraw on demand, retain the accepted chart and discard late loads", async () => {
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: {} } });

@@ -50,64 +50,8 @@ view.releaseMesh(mesh);
 
 ## Texture sampling
 
-Pass explicit XY/UV vertices and a PNG or JPEG supplied by the host.
-The same vertex data maps the full image at scale 1 and repeats it twice along
-each axis at scale 2 with Repeat. See the
-[texture sampling contract](contract.md#texture-sampling--014) and the
-[runnable lesson](../../demos/README.md#texture-sampling) in Rust and TypeScript.
-
-```rust
-use degu_gfx::{
-    TextureAddress, TextureFilter, TextureImage, TextureSampling, TexturedMesh, TexturedVertex,
-    View, ViewError,
-};
-
-fn draw_texture(view: &mut View, bytes: &[u8]) -> Result<(), ViewError> {
-    let vertices = [
-        TexturedVertex { position: [-0.75, 0.75], uv: [0.0, 0.0] },
-        TexturedVertex { position: [-0.75, -0.75], uv: [0.0, 1.0] },
-        TexturedVertex { position: [0.75, -0.75], uv: [1.0, 1.0] },
-        TexturedVertex { position: [0.75, 0.75], uv: [1.0, 0.0] },
-    ];
-    let mesh = TexturedMesh::from_parts(vertices, [0, 1, 2, 0, 2, 3])?;
-    let load = view.begin_texture_load(mesh);
-    // The host can decode on its loading task and finish on the view's owner.
-    if view.finish_texture_load(load, TextureImage::decode(bytes))? {
-        view.set_texture_sampling(TextureSampling {
-            address: TextureAddress::Repeat,
-            filter: TextureFilter::Nearest,
-        });
-        view.set_texture_uv_scale([2.0, 2.0])?;
-        view.draw(|| {})?;
-    }
-    Ok(())
-}
-```
-
-```ts
-import type { TexturedCanvasView, TexturedMesh } from "@degu-gfx/core";
-
-export async function drawTexture(view: TexturedCanvasView, url: URL): Promise<void> {
-  const mesh: TexturedMesh = {
-    vertices: [
-      { position: [-0.75, 0.75], uv: [0, 0] },
-      { position: [-0.75, -0.75], uv: [0, 1] },
-      { position: [0.75, -0.75], uv: [1, 1] },
-      { position: [0.75, 0.75], uv: [1, 0] },
-    ],
-    indices: [0, 1, 2, 0, 2, 3],
-  };
-  if (await view.loadTexture(mesh, async () => {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Image request failed (${response.status}).`);
-    return new Uint8Array(await response.arrayBuffer());
-  })) {
-    view.setTextureSampling({ address: "repeat", filter: "nearest" });
-    view.setTextureUvScale([2, 2]);
-    view.draw();
-  }
-}
-```
+See the [Rust and TypeScript examples](textures.md#rust-and-typescript-examples)
+for loading and drawing a textured mesh with Repeat and Nearest sampling.
 
 ## 2D inspection
 

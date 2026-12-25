@@ -1,6 +1,6 @@
 # Compatibility, CI and distribution
 
-These workflows describe future implementation. This document grants no publication authority.
+The [integration workflow](../../.github/workflows/ci.yml) runs checks. Publication requires separate authorization.
 
 ## 6. Compatibility
 
@@ -33,9 +33,13 @@ flowchart TD
 
 | Workflow | Trigger and evidence |
 |---|---|
-| ci.yml | PR and main. Run available fast checks, native and Wasm builds, npm ci, strict types, catalog validation and gallery build. |
-| graphics.yml | Relevant PRs, manual and scheduled runs. Basics plus affected cases, broader periodic checks and full implemented matrix at milestones and releases. |
-| release.yml | Protected version tag and explicit approval. Verify versions, isolated artifacts, publication and registry installs. |
+| [ci.yml](../../.github/workflows/ci.yml) | PRs, pushes to main and manual dispatch. Windows and Linux run native builds, formatting, tests and Clippy. Linux also checks the roadmap, runs npm ci, Wasm Clippy and both module builds, then `npm run verify:web`. |
+| Planned graphics.yml | Relevant PRs, manual and scheduled runs. Basics plus affected cases, broader periodic checks and full implemented matrix at milestones and releases. |
+| Planned release.yml | Protected version tag and explicit approval. Verify versions, isolated artifacts, publication and registry installs. |
+
+The workflow caches Cargo outputs by OS, architecture, job, stable Rust version
+and lockfile. npm caches downloads by lockfile. Native GPU readbacks, interactive
+checks and isolated package verification have [separate evidence](testing.md#choose-verification-by-risk).
 
 Target Windows and Linux compilation, phase in macOS, and build Wasm and TS. Verify actual GPU execution separately. Record hardware runs manually until automation is reliable. Label software rendering. Do not run unreviewed external changes on personal GPU runners. Use least privilege, full commit hashes for third-party actions, locked tools and protected environments. Reserve id-token write for authorized publishing jobs. Cancel stale checks without interrupting a release in progress.
 
@@ -66,6 +70,10 @@ flowchart TD
 verify the Cargo and npm packages in clean projects. The rehearsal builds the
 two Wasm artifacts as part of packaging. The installed TypeScript project
 uses Node and Vite to build and run with the precompiled artifact.
+
+For a distribution candidate, run `python demos/isolated-consumers/prepare.py --cold --check`
+once on the final candidate. Record the revision and all client results. A normal
+development rehearsal reuses its dedicated Cargo target.
 
 **First authorized release.** Verify control of names and npm scope, asset rights, license, owners, metadata and current registry onboarding rules. Run `cargo publish --dry-run -p degu-gfx`. Use maintainer authentication for any required bootstrap. Set explicit public access for the scoped npm package. Avoid empty reservations.
 

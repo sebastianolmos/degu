@@ -1,9 +1,8 @@
 # Demo hosts and gallery refactor
 
-**Status** · Steps 1–5 implemented after 009 Local and world axes. Steps 5.5
-and 6 are pending. See the
-[current state](../status.md) for verification evidence.
-Suggested branch `refactor/demo-hosts-and-gallery`.
+**Historical record** · Implementation through step 6 is complete. Use the
+[authoring checklist](../../demos/README.md#add-a-lesson) for new work and
+[pending checks](../verification/pending.md) for open manual verification.
 
 ## Why this work comes now
 

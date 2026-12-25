@@ -1,0 +1,84 @@
+name: DEGU checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: stable
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  check:
+    name: ${{ matrix.path }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            path: native
+          - os: windows-latest
+            path: native
+          - os: ubuntu-latest
+            path: web
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Identify Rust toolchain
+        id: toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          echo "rust=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ matrix.path }}-${{ steps.toolchain.outputs.rust }}-${{ hashFiles('Cargo.lock') }}
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+      - name: Native runner, tests and static checks
+        if: matrix.path == 'native'
+        run: |
+          cargo fmt --all -- --check
+          cargo build --locked -p degu-demos
+          cargo test --locked --workspace
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.path == 'web'
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check roadmap and prepare web tools
+        if: matrix.path == 'web'
+        run: |
+          python3 docs/planning/render.py --check
+          npm ci
+          rustup target add wasm32-unknown-unknown
+          version=$(python3 -c 'from scripts.build_wasm import bindgen_version; print(bindgen_version())')
+          if [[ ! -x target/web-tools/bin/wasm-bindgen ]]; then
+            cargo install --locked wasm-bindgen-cli --version "=$version" --root target/web-tools
+          fi
+          echo "$PWD/target/web-tools/bin" >> "$GITHUB_PATH"
+      - name: Check both Wasm modules and the production gallery
+        if: matrix.path == 'web'
+        run: |
+          cargo clippy --locked -p degu-demos -p degu-web --lib --target wasm32-unknown-unknown -- -D warnings
+          python3 scripts/build_wasm.py both
+          npm run verify:web

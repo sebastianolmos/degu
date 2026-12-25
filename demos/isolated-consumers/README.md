@@ -4,6 +4,14 @@ Use the [isolated launch guide](../../docs/development/setup.md#run-isolated-con
 to prepare and open the packaged native Rust, Rust/Wasm, and TypeScript
 clients.
 
+For automated package verification from the repo root, run
+`python demos/isolated-consumers/prepare.py --check`. Add `--cold` for a
+distribution candidate. Both paths use a fresh crate extraction, staged npm
+build and actual tarball installation. Check the printed dependency path, the
+installed files, both Rust targets, strict TypeScript, and the production
+tests under `/degu/test/`. Compare the elapsed times on the same revision.
+Omit `--check` to retain the staged project for the following manual checks.
+
 1. Check the dark background and the red, green, blue, and white corners in
    counterclockwise order from the top left. Use **D** or **Switch diagonal**
    to switch the center between purple and light green with the same outline.

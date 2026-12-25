@@ -1,0 +1,624 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { after, before, beforeEach } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "vite";
+import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
+import { isolateBrowserGlobals, recordWebGpu } from "../test-support/webgpu.mjs";
+import { lessonDom } from "../test-support/lesson-dom.mjs";
+
+const standalone = new URL("../../../demos/rust/web/main.mjs", import.meta.url).href;
+let directory;
+let gallery;
+let output;
+
+before(async () => {
+  const rustDemo = new URL("../../../demos/rust/web/rust-demo.mjs", import.meta.url);
+  const [bundle] = await build({
+    configFile: false,
+    logLevel: "silent",
+    build: {
+      write: false,
+      lib: { entry: fileURLToPath(new URL("../main.mjs", import.meta.url)), formats: ["es"] },
+      rollupOptions: {
+        external: (id) => id === "@degu-gfx/core" || id.endsWith("/rust-demo.mjs"),
+        makeAbsoluteExternalsRelative: false,
+        output: {
+          entryFileNames: "gallery.mjs",
+          chunkFileNames: "[name]-[hash].mjs",
+          paths: (id) => id === "@degu-gfx/core" ? import.meta.resolve(id) : rustDemo.href,
+        },
+      },
+    },
+  });
+  output = bundle.output;
+  directory = await mkdtemp(join(tmpdir(), "degu-gallery-"));
+  await Promise.all(output.filter(({ type }) => type === "chunk")
+    .map(({ fileName, code }) => writeFile(join(directory, fileName), code)));
+  gallery = pathToFileURL(join(directory, "gallery.mjs")).href;
+});
+
+after(async () => {
+  if (directory) await rm(directory, { recursive: true, force: true });
+});
+
+beforeEach(isolateBrowserGlobals);
+
+for (const { key, title, clients } of catalog) {
+  if (!clients.includes("rust-wasm") && !clients.includes("typescript")) continue;
+  test("direct links for " + key, async () => {
+    const gpu = recordWebGpu();
+    const fetchModule = globalThis.fetch;
+    const textureRequests = [];
+    const serveTexture = ({ source }) => new Response(source);
+    let fetchTexture = serveTexture;
+    globalThis.fetch = async (url, options) => {
+      const path = new URL(url, "https://example.test/degu/gallery/").pathname;
+      const name = path.split("/").at(-1);
+      if (/^texture-sampling(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
+        const asset = output.find(({ fileName }) => fileName.split("/").at(-1) === name);
+        assert.equal(asset?.type, "asset", path);
+        textureRequests.push({ name, signal: options.signal });
+        return fetchTexture(asset);
+      }
+      return fetchModule(url);
+    };
+    for (const [mode, client, entry] of [
+      ["rust", "rust-wasm", gallery],
+      ["typescript", "typescript", gallery],
+      [null, "rust-wasm", standalone],
+    ]) {
+      if (!clients.includes(client)) continue;
+      const { canvas, before, after, status, frames } = lessonDom(gpu.canvas);
+      const search = new URLSearchParams({ scene: key });
+      if (mode) search.set("mode", mode);
+      window.location = { search: `?${search}` };
+      const open = (visit) => import(`${entry}#${search}&visit=${visit}`);
+      const frame = (time, message = "") => {
+        assert.equal(frames.size, 1, `${search}: ${status.textContent}`);
+        const [[id, draw]] = frames;
+        frames.delete(id);
+        draw(time);
+        assert.equal(status.textContent, message, String(search));
+      };
+
+      const rect = { left: 16, top: 80, width: 160, height: 128 };
+      if (key === "orthographic-view") Object.assign(rect, { width: 960, height: 600 });
+      if (key === "minimal-inspector") Object.assign(rect, { width: 640, height: 480 });
+      if (["input-recovery", "orthographic-view", "minimal-inspector", "independent-clocks"].includes(key)) {
+        canvas.getBoundingClientRect = () => rect;
+      }
+      await open(1);
+      assert.equal(document.title, `DEGU | ${title}`);
+      const firstPass = gpu.clearColors.length;
+      const firstDraw = gpu.drawTransforms.length;
+      const firstOverlay = gpu.overlays.length;
+      frame(100);
+      assert.equal(gpu.clearColors.length, firstPass + 1, String(search));
+      const animated = ["pivot", "four-clocks", "independent-clocks"].includes(key);
+      assert.equal(frames.size, animated ? 1 : 0);
+      const hasExtent = ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"].includes(key);
+      const extent = before.querySelector("#extent");
+      assert.equal(Boolean(extent), hasExtent);
+      assert.equal(Boolean(before.querySelector("#triangle-display")), key === "triangle-edges");
+
+      if (extent) {
+        if (key === "rgb-triangle") {
+          const original = gpu.vertexUploads.at(-1);
+          before.querySelectorAll("[data-vertex]")[0].dispatchEvent(new Event("click"));
+          frame(120);
+          assert.notDeepEqual(gpu.vertexUploads.at(-1), original, String(search));
+        }
+        const passes = gpu.clearColors.length;
+        extent.value = "width";
+        extent.dispatchEvent(new Event("change"));
+        frame(150, "Rendering paused at zero size.");
+        assert.equal(gpu.clearColors.length, passes, String(search));
+        window.dispatchEvent(new Event("pagehide"));
+        await open(2);
+        assert.equal(before.querySelector("#extent").value, "canvas");
+        frame(10_000);
+        assert.equal(gpu.clearColors.length, passes + 1, String(search));
+      } else if (key === "input-recovery") {
+        const feedback = () => before.querySelector("#input-recovery-state").textContent;
+        const emit = (target, type, props) =>
+          target.dispatchEvent(Object.assign(new Event(type), props));
+        const pointer = (type, x, y) =>
+          emit(canvas, type, {
+            isPrimary: true, pointerType: "mouse", pointerId: 7, button: 0,
+            buttons: type === "pointerup" ? 0 : 1,
+            clientX: rect.left + x, clientY: rect.top + y,
+          });
+        const keyEvent = (type, repeat = false) => emit(canvas, type, { code: "ShiftLeft", repeat });
+        function center(x, y, message) {
+          const [actualX, actualY] = gpu.drawTransforms.at(-1).slice(8, 10);
+          assert.ok(Math.abs(actualX - x) < 1e-6, `${search}: x = ${actualX}`);
+          assert.ok(Math.abs(actualY - y) < 1e-6, `${search}: y = ${actualY}`);
+          assert.equal(feedback(), message, String(search));
+        }
+
+        assert.deepEqual(gpu.draws.slice(-2), [["triangle-list", 108], ["triangle-list", 6]]);
+        assert.deepEqual(gpu.vertexUploads.slice(-2).map((vertices) => vertices.slice(2, 5)),
+          [[0.07, 0.08, 0.09], [0.055, 0.66, 0.55]].map((color) => color.map(Math.fround)));
+        center(0, 0, "Waiting · Shift off");
+        canvas.focus();
+        keyEvent("keydown");
+        pointer("pointerdown", 88, 60);
+        pointer("pointermove", 104, 44);
+        frame(120);
+        center(0.2, 0, "Dragging · Shift on");
+
+        emit(window, "blur");
+        pointer("pointerup", -30, 40);
+        emit(window, "focus");
+        keyEvent("keydown", true);
+        keyEvent("keyup");
+        pointer("pointermove", 115, 30);
+        frame(140);
+        center(0.2, 0, "Drag cancelled · Shift off");
+
+        pointer("pointerdown", 100, 68);
+        pointer("pointermove", 108, 52);
+        frame(160);
+        center(0.3, 0.25, "Dragging · Shift off");
+
+        rect.top -= 100;
+        window.devicePixelRatio = 1.5;
+        emit(document, "scroll");
+        frame(180);
+        center(0.3, 0.25, "Drag cancelled · Shift off");
+        pointer("pointerup", -10, 30);
+        pointer("pointerdown", 104, 48);
+        pointer("pointerup", -10, 30);
+        frame(200);
+        center(0.3, 0.25, "Drag cancelled · Shift off");
+
+        Object.assign(rect, { width: 128, height: 160 });
+        emit(window, "resize");
+        pointer("pointerdown", 88, 64);
+        pointer("pointermove", 88, 56);
+        pointer("pointerup", 88, 56);
+        frame(220);
+        center(0.375, 0.3, "Waiting · Shift off");
+        assert.equal(canvas.attributes.get("tabindex"), "0");
+        emit(window, "pagehide");
+        await open(2);
+        frame(240);
+        center(0, 0, "Waiting · Shift off");
+      } else if (key === "orthographic-view") {
+        await verifyOrthographicLesson(gpu, { canvas, before, rect, frame, open });
+      } else if (key === "minimal-inspector") {
+        assert.ok(gpu.overlays.length > firstOverlay, "the scene is followed by the egui overlay");
+        await verifyInspectorLesson(gpu, { canvas, before, rect, frame, open, firstDraw });
+      } else if (key === "independent-clocks") {
+        await verifyIndependentClocks(gpu, { after, rect, frame, open, frames });
+      } else if (key === "texture-sampling") {
+        await verifyTextureSampling(gpu, {
+          after, canvas, frame, frames, open, mode, textureRequests,
+          interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
+        });
+      } else if (animated) {
+        const initialPose = structuredClone(gpu.drawTransforms.slice(firstDraw));
+        frame(150);
+        const pause = before.querySelector("#pivot-pause") ?? after.querySelectorAll("[data-clock-pause]")[0];
+        pause.dispatchEvent(new Event("click"));
+        assert.match(pause.textContent, /^Resume/);
+        window.dispatchEvent(new Event("pagehide"));
+        assert.equal(frames.size, 0);
+        assert.equal(pause.disabled, true);
+        await open(2);
+        const freshPause = before.querySelector("#pivot-pause") ?? after.querySelectorAll("[data-clock-pause]")[0];
+        assert.match(freshPause.textContent, /^(Pause|Freeze)/);
+        const reopenedDraw = gpu.drawTransforms.length;
+        frame(10_000);
+        assert.deepEqual(gpu.drawTransforms.slice(reopenedDraw), initialPose);
+        assert.equal(frames.size, 1);
+      }
+      window.dispatchEvent(new Event("pagehide"));
+      assert.equal(frames.size, 0);
+    }
+  });
+}
+
+async function verifyTextureSampling(gpu, {
+  after, canvas, frame, frames, open, mode, textureRequests, interceptTexture,
+}) {
+  const control = (id) => after.querySelector(`#texture-${id}`);
+  const status = () => control("load-status").textContent;
+  const event = (id, value, type = "change") => {
+    const element = control(id);
+    element.value = value;
+    element.dispatchEvent(new Event(type));
+  };
+  const settle = () => new Promise(setImmediate);
+  const pixel = (x, y) => {
+    const start = (y * 32 + x) * 4;
+    return Array.from(gpu.textureUploads.at(-1).subarray(start, start + 4));
+  };
+
+  assert.equal(gpu.drawBindings.at(-1).vertex.label, "Vertex colors and positions", "draw the neutral placeholder first");
+  await settle();
+  assert.equal(status(), "Showing PNG.");
+  frame(200);
+  assert.equal(gpu.drawBindings.at(-1).vertex.label, "Textured vertices");
+  assert.deepEqual(pixel(3, 3), [247, 72, 78, 255]);
+  assert.deepEqual(pixel(15, 15), [128, 128, 128, 255]);
+  assert.deepEqual(gpu.uvScales.at(-1), [1, 1]);
+  const uploadCount = gpu.textureUploads.length;
+
+  event("uv", "0", "input");
+  frame(220);
+  assert.deepEqual(gpu.uvScales.at(-1), [0, 0]);
+  event("uv", "2", "input");
+  event("address", "repeat");
+  event("filter", "linear");
+  event("color", "linear");
+  frame(240);
+  assert.equal(control("uv-value").textContent, "2.0");
+  assert.deepEqual(gpu.uvScales.at(-1), [2, 2]);
+  const [image, sampler] = gpu.textureBindings.at(-1);
+  assert.equal(image.format, undefined);
+  assert.equal(sampler.addressModeU, "repeat");
+  assert.equal(sampler.magFilter, "linear");
+  assert.equal(gpu.textureUploads.length, uploadCount);
+
+  let size = [256, 128];
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: size[0], height: size[1] });
+  window.dispatchEvent(new Event("resize"));
+  frame(260);
+  assert.equal(gpu.drawTransforms.at(-1)[0], 0.5);
+  assert.equal(gpu.drawTransforms.at(-1)[5], 1);
+  size = [0, 128];
+  window.dispatchEvent(new Event("resize"));
+  const passes = gpu.clearColors.length;
+  frame(280, "Rendering paused at zero size.");
+  assert.equal(gpu.clearColors.length, passes);
+  size = [128, 256];
+  window.dispatchEvent(new Event("resize"));
+  frame(300);
+  assert.equal(gpu.drawTransforms.at(-1)[0], 1);
+  assert.equal(gpu.drawTransforms.at(-1)[5], 0.5);
+
+  if (mode === "typescript") {
+    interceptTexture(() => new Response(null, { status: 404 }));
+    event("image", "jpeg");
+    frame(320);
+    await settle();
+    assert.equal(status(), "Could not load JPEG. Showing PNG.");
+    assert.equal(control("image").value, "png");
+    assert.equal(gpu.textureUploads.length, uploadCount);
+    interceptTexture();
+  }
+  event("image", "jpeg");
+  frame(340);
+  await settle();
+  frame(360);
+  assert.equal(status(), "Showing JPEG.");
+  assert.equal(gpu.textureUploads.length, uploadCount + 1);
+  assert.ok(pixel(3, 3)[0] > 210);
+  assert.equal(pixel(3, 3)[3], 255);
+
+  if (mode === "typescript") {
+    const late = Promise.withResolvers();
+    let delayedAsset;
+    interceptTexture((asset) => {
+      delayedAsset = asset;
+      return late.promise;
+    });
+    event("image", "png");
+    frame(380);
+    const { signal } = textureRequests.at(-1);
+    interceptTexture();
+    event("image", "jpeg");
+    assert.equal(signal.aborted, true);
+    frame(400);
+    await settle();
+    frame(420);
+    const latest = gpu.textureUploads.length;
+    late.resolve(new Response(delayedAsset.source));
+    await settle();
+    assert.equal(gpu.textureUploads.length, latest);
+    assert.equal(status(), "Showing JPEG.");
+    assert.equal(frames.size, 0);
+  }
+
+  control("reset").dispatchEvent(new Event("click"));
+  frame(440);
+  await settle();
+  frame(460);
+  assert.equal(status(), "Showing PNG.");
+  assert.deepEqual(gpu.uvScales.at(-1), [1, 1]);
+  assert.equal(gpu.textureBindings.at(-1)[0].format, "rgba8unorm-srgb");
+  assert.equal(gpu.textureBindings.at(-1)[1].addressModeU, "clamp-to-edge");
+  assert.equal(gpu.textureBindings.at(-1)[1].magFilter, "nearest");
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(control("image").disabled, true);
+  await open(2);
+  frame(480);
+  await settle();
+  frame(500);
+  assert.equal(status(), "Showing PNG.");
+  assert.equal(control("uv-value").textContent, "1.0");
+}
+
+async function verifyIndependentClocks(gpu, { after, rect, frame, open, frames }) {
+  const mode = after.querySelector("#clock-step-mode");
+  const rate = after.querySelector("#clock-draw-rate");
+  const pause = after.querySelector("#clock-pause");
+  const metrics = () => after.querySelector("#clock-metrics").textContent;
+  const hand = () => gpu.drawTransforms.at(-1);
+  const initial = hand();
+  function select(control, value) {
+    control.value = value;
+    control.dispatchEvent(new Event("change"));
+  }
+  function visibility(hidden) {
+    document.hidden = hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+  select(mode, "fixed");
+  select(rate, "15");
+  visibility(true);
+  assert.equal(frames.size, 0);
+  visibility(false);
+  frame(200);
+  assert.deepEqual(hand(), initial);
+  const passes = gpu.clearColors.length;
+  for (let tick = 1; tick <= 120; tick++) frame(200 + tick * 1000 / 120);
+  assert.equal(gpu.clearColors.length - passes, 15);
+  assert.equal(metrics(), "60.0 steps/s · 15.0 FPS · 66.7 ms/draw · 4 steps last draw");
+  assert.ok(Math.abs(hand()[0]) < 1e-6, "the hand has turned a quarter revolution");
+  assert.ok(hand()[1] < -2.49);
+
+  const moving = hand();
+  pause.dispatchEvent(new Event("click"));
+  assert.equal(pause.textContent, "Resume simulation");
+  select(mode, "delta");
+  select(rate, "30");
+  frame(1200);
+  for (let tick = 1; tick <= 120; tick++) frame(1200 + tick * 1000 / 120);
+  assert.deepEqual(hand(), moving);
+  assert.match(metrics(), /^0\.0 steps\/s · 30\.0 FPS · 33\.3 ms\/draw · 0 steps last draw$/);
+
+  pause.dispatchEvent(new Event("click"));
+  visibility(true);
+  assert.equal(frames.size, 0);
+  visibility(false);
+  frame(15_000);
+  assert.deepEqual(hand(), moving, "hidden time is discarded");
+  frame(15_040);
+  assert.notDeepEqual(hand(), moving, "simulation resumes from the held pose");
+  const resumed = hand();
+
+  const beforeZero = gpu.clearColors.length;
+  rect.height = 0;
+  window.dispatchEvent(new Event("resize"));
+  frame(15_050, "Rendering paused at zero size.");
+  assert.equal(gpu.clearColors.length, beforeZero);
+  assert.equal(frames.size, 0);
+  rect.height = 128;
+  window.dispatchEvent(new Event("resize"));
+  frame(30_000);
+  assert.deepEqual(hand(), resumed, "zero-size time is discarded");
+
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(frames.size, 0);
+  assert.ok([mode, rate, pause].every((control) => control.disabled));
+  await open(2);
+  assert.equal(after.querySelector("#clock-step-mode").value, "delta");
+  assert.equal(after.querySelector("#clock-draw-rate").value, "0");
+  frame(31_000);
+  assert.deepEqual(hand(), initial);
+}
+
+async function verifyInspectorLesson(gpu, { canvas, before, rect, frame, open, firstDraw }) {
+  const emit = (target, type, props) =>
+    target.dispatchEvent(Object.assign(new Event(type), props));
+  const pointer = (type, x, y) => emit(canvas, type, {
+    isPrimary: true, pointerType: "mouse", pointerId: 7, button: 0,
+    buttons: type === "pointerup" ? 0 : 1, clientX: rect.left + x, clientY: rect.top + y,
+  });
+  const click = (x, y) => {
+    pointer("pointerdown", x, y);
+    pointer("pointerup", x, y);
+  };
+  let first = firstDraw;
+  function pose() {
+    return gpu.drawTransforms.slice(first).map((matrix) => matrix.slice(8, 10).map((value) => value + 0));
+  }
+  function next(time, message) {
+    first = gpu.drawTransforms.length;
+    frame(time, message);
+    return pose();
+  }
+  const initial = pose();
+  assert.deepEqual(initial, [[0, 0], [0, 0]]);
+  const initialTint = gpu.vertexUploads.at(-1).slice(2, 5);
+
+  pointer("pointerdown", 55, 48);
+  pointer("pointermove", 330, 220);
+  pointer("pointerup", 330, 220);
+  const [grid, moved] = next(120);
+  assert.deepEqual(grid, initial[0], "a drag beginning in the inspector never moves the camera");
+  assert.ok(moved[0] > 0, "the slider updates the object");
+
+  click(60, 64);
+  next(125);
+  click(130, 170);
+  assert.deepEqual(next(130), [grid, moved], "the color picker keeps the camera and position fixed");
+  assert.notDeepEqual(gpu.vertexUploads.at(-1).slice(2, 5), initialTint, "the picker recolors the object");
+  click(400, 220);
+  next(135);
+
+  click(24, 87);
+  const beforeWireframe = gpu.draws.length;
+  next(140);
+  assert.deepEqual(gpu.draws.slice(beforeWireframe), [
+    ["line-list", 148], ["triangle-list", 6], ["line-list", 12],
+  ]);
+
+  pointer("pointerdown", 350, 215);
+  pointer("pointermove", 390, 230);
+  pointer("pointerup", 390, 230);
+  const [panned] = next(160);
+  assert.notDeepEqual(panned, grid, "a fresh scene drag pans the camera");
+
+  const reset = before.querySelector("#inspector-reset");
+  reset.dispatchEvent(new Event("click"));
+  assert.deepEqual(next(180), [panned, panned]);
+  assert.deepEqual(gpu.vertexUploads.at(-1).slice(2, 5), initialTint);
+  assert.deepEqual(gpu.draws.at(-1), ["triangle-list", 6], "external reset hides wireframe");
+
+  pointer("pointerdown", 55, 48);
+  next(200);
+  emit(canvas, "lostpointercapture", { pointerId: 7 });
+  pointer("pointermove", 345, 210);
+  pointer("pointerup", 345, 210);
+  assert.deepEqual(next(220)[0], panned);
+  click(60, 123);
+  assert.deepEqual(next(230), [panned, panned], "the in-canvas reset preserves the panned camera");
+
+  rect.height = 0;
+  emit(window, "resize");
+  assert.deepEqual(next(240, "Rendering paused at zero size."), []);
+  rect.height = 480;
+  emit(window, "resize");
+  assert.deepEqual(next(260)[0], panned);
+
+  emit(window, "pagehide");
+  assert.equal(reset.disabled, true);
+  await open(2);
+  assert.deepEqual(next(280), initial);
+}
+
+async function verifyOrthographicLesson(gpu, { canvas, before, rect, frame, open }) {
+  const emit = (target, type, props) =>
+    target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), props));
+  const pointer = (type, x, y) => emit(canvas, type, {
+    isPrimary: true, pointerType: "mouse", pointerId: 7, button: 0,
+    buttons: type === "pointerup" ? 0 : 1, clientX: rect.left + x, clientY: rect.top + y,
+  });
+  const zoom = (x, y, props = {}) => emit(canvas, "wheel", {
+    clientX: rect.left + x, clientY: rect.top + y, deltaY: -1, deltaMode: 1, ...props,
+  });
+  const grid = () => gpu.drawTransforms.at(-5);
+  const gridVertices = () => gpu.drawBindings.at(-5).vertex.vertices;
+  const project = ([x, y]) => {
+    const transform = grid();
+    return [
+      (1 + transform[8] + transform[0] * x) * rect.width / 2,
+      (1 - transform[9] - transform[5] * y) * rect.height / 2,
+    ];
+  };
+  const assertPoint = (actual, expected) => actual.forEach((value, axis) => {
+    assert.ok(Math.abs(value - expected[axis]) < 1e-4, `${actual} should equal ${expected}`);
+  });
+
+  assert.deepEqual(gpu.draws.slice(-5), [300, 192, 192, 6, 24].map((count) => ["triangle-list", count]));
+  assert.deepEqual(gpu.scissors.slice(-2), [[280, 0, 400, 600], [0, 0, 960, 600]]);
+  const initial = grid();
+  assert.equal(zoom(540, 270), true, "an unfocused canvas leaves wheel input to the page");
+  canvas.focus();
+  assert.equal(zoom(100, 300), true, "a margin leaves wheel input to the page");
+  assert.equal(zoom(540, 270, { ctrlKey: true }), true, "browser zoom stays available");
+  pointer("pointerdown", 100, 300);
+  pointer("pointermove", 500, 300);
+  pointer("pointerup", 500, 300);
+  frame(120);
+  assert.deepEqual(grid(), initial);
+
+  pointer("pointerdown", 500, 300);
+  pointer("pointermove", 540, 270);
+  assert.equal(zoom(540, 270), false, "the focused frame consumes the wheel");
+  pointer("pointermove", 560, 260);
+  pointer("pointerup", 560, 260);
+  frame(140);
+  assertPoint(project([30, 0]), [560, 260]);
+  assert.ok(Math.abs(grid()[0] / initial[0] - 1.15) < 1e-6);
+
+  pointer("pointerdown", 500, 300);
+  emit(window, "blur");
+  const moved = grid();
+  emit(window, "focus");
+  pointer("pointermove", 570, 280);
+  pointer("pointerup", -20, 280);
+  frame(160);
+  assert.deepEqual(grid(), moved);
+
+  pointer("pointerdown", 500, 300);
+  frame(170);
+  Object.assign(rect, { width: 600, height: 1000, top: -50 });
+  window.devicePixelRatio = 1.5;
+  emit(document, "scroll");
+  emit(window, "resize");
+  pointer("pointermove", 530, 320);
+  pointer("pointerup", 530, 320);
+  frame(180);
+  assert.deepEqual(gpu.scissors.slice(-2), [[0, 75, 900, 1350], [0, 0, 900, 1500]]);
+  const anchor = project([30, 0]);
+  assertPoint(anchor, [420, 440]);
+  assert.equal(zoom(...anchor, { deltaY: -40, deltaMode: 0 }), false);
+  frame(200);
+  assertPoint(project([30, 0]), anchor);
+  assert.equal(zoom(300, 25), true, "top margin leaves wheel input to the page");
+  const reset = before.querySelector("#orthographic-reset");
+  emit(reset, "click");
+  frame(220);
+  assertPoint(project([0, 0]), [300, 500]);
+  assert.ok(Math.abs(grid()[0] - 1 / 300) < 1e-8);
+
+  assert.equal(zoom(330, 400), false);
+  emit(canvas, "keydown", { code: "KeyR" });
+  emit(canvas, "keyup", { code: "KeyR" });
+  frame(240);
+  assertPoint(project([0, 0]), [300, 500]);
+  assert.ok(Math.abs(grid()[0] - 1 / 300) < 1e-8);
+
+  assert.equal(zoom(330, 400), false);
+  frame(260);
+  const zoomed = grid();
+  Object.assign(rect, { height: 0 });
+  emit(window, "resize");
+  const passes = gpu.clearColors.length;
+  frame(280, "Rendering paused at zero size.");
+  assert.equal(gpu.clearColors.length, passes);
+  Object.assign(rect, { height: 1000 });
+  emit(window, "resize");
+  frame(300);
+  assert.deepEqual(grid(), zoomed);
+
+  emit(window, "pagehide");
+  assert.equal(reset.disabled, true);
+  await open(2);
+  frame(320);
+  assertPoint(project([0, 0]), [300, 500]);
+  assert.ok(Math.abs(grid()[0] - 1 / 300) < 1e-8);
+
+  Object.assign(rect, { width: 640, height: 384 });
+  window.devicePixelRatio = 1;
+  emit(window, "resize");
+  canvas.focus();
+  assert.equal(zoom(320, 192, { deltaY: 100 }), false);
+  frame(340);
+  const vertices = gridVertices();
+  const xWidth = vertices[30] - vertices[20];
+  const yWidth = vertices[1] - vertices[6];
+  assertPoint([xWidth * grid()[0] * rect.width / 2, yWidth * grid()[5] * rect.height / 2],
+    [1.25, 1.25]);
+  assertPoint([(vertices[20] + vertices[30]) / 2, (vertices[1] + vertices[6]) / 2],
+    [-1200, -1200]);
+  assertPoint([vertices[60] - vertices[20], vertices[41] - vertices[1]], [100, 100]);
+
+  pointer("pointerdown", 320, 192);
+  pointer("pointermove", 333, 199);
+  pointer("pointerup", 333, 199);
+  frame(360);
+  assert.equal(gridVertices(), vertices, "panning does not upload the grid again");
+
+  assert.equal(zoom(320, 192, { deltaY: -100 }), false);
+  frame(380);
+  const zoomedIn = gridVertices();
+  assertPoint([zoomedIn[30] - zoomedIn[20], zoomedIn[1] - zoomedIn[6]], [1.25, 1.25]);
+}

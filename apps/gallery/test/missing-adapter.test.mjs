@@ -5,7 +5,7 @@ import { createView, DeguError } from "@degu-gfx/core";
 import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
 import { mountDemoPage } from "../../../demos/rust/web/demo-page.mjs";
 import { mountRustDemo } from "../../../demos/rust/web/rust-demo.mjs";
-import { lessonDom } from "./lesson-dom.mjs";
+import { lessonDom } from "../test-support/lesson-dom.mjs";
 
 test("both web clients report a missing adapter without starting rendering", async () => {
   let adapterRequests = 0;

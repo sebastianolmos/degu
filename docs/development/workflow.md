@@ -1,58 +1,47 @@
 # One increment at a time
 
-Start with [AGENTS.md](../../AGENTS.md) and [current state](../status.md). The status file records observed progress. The plan owns acceptance. The user's task establishes scope. If these differ, check the working tree, preserve user edits and resolve only the discrepancy blocking the requested action.
+[AGENTS.md](../../AGENTS.md) routes the task. [Status](../status.md) records progress. The [roadmap](../planning/README.md) defines acceptance. The user's request establishes scope.
 
-## Choose the lightest useful specification
+## Temporary plan
 
-Use one brief in the current issue, the active status section or an existing linked task. For a documentation fix, the request itself can serve as the brief. Record a short design and checklist where the change calls for them. Skip automatic creation of `spec.md`, `plan.md`, `tasks.md` and other per-example planning files. Create a standalone specification only when the user requests one or the task's complexity, duration or cross-cutting scope calls for one. Record a consequential decision once in the [decision log](../decisions/README.md).
+For a numbered planning request, use **one local file** at `docs/planning/active.md`. Git ignores it. It persists across sessions in this checkout and can be written in the user's language. During planning, inspect the working tree and the relevant code and tests. Return the full plan in chat and save the same decisions, steps and acceptance criteria in the file. Confirm the path after writing. Skip builds, project edits and implementation. Honor an explicit read-only request.
 
-| Brief field | What to capture |
+Use these headings so a later session can open the overview and its block directly.
+
+| Heading | Record once |
 |---|---|
-| Goal | Step or issue, user action and observable outcome. Link to the canonical acceptance row. |
-| Boundary | Existing consumers to preserve, allowed changes and explicit exclusions. |
-| Design | Consumer sketch, reused contract, smallest missing operation, ownership and failure behavior. |
-| Plan | Ordered edits across the core, adapter, demos and tests where applicable. |
-| Verification | Success case, highest-risk negative case, previous behavior and required clients. |
-| Handoff | What changed, evidence location, remaining risk and next authorized action. |
+| Step NNN · title | ID, branch and base revision, relevant local edits, roadmap reference, proposed or approved scope, next block |
+| Experience | Initial scene, concept, controls, expected results and relevant differences by client |
+| Scope and decisions | Direct prerequisites verified in code, closest example, public contracts to preserve, smallest missing operation, ownership, exclusions and consequential open choices |
+| Block N · outcome | Dependencies, ordered changes by path, affected consumers, observable success, highest-risk failure or regression, required checks, evidence to reuse and what invalidates it |
+| Progress | Per block, record pending, in progress, blocked or delivered, tested revision or working-tree context, commands and results, evidence paths and remaining work |
+
+Prefer one block. Split when a contract or risk can be verified independently. Assign each expensive check to the block that stabilizes its inputs. Keep the complete plan through revisions. Update decisions and progress in place, preserving later blocks and earlier evidence. Keep logs and transcripts outside the file.
+
+A proposal grants no authority to implement. A request to implement a named block authorizes that block. Record any user amendments before coding. On resumption, check the ID, decisions, relevant changes since the recorded revision and prerequisite results. A branch switch can leave an ignored file in place. If the plan is missing, recover it from the approved chat or supplied reference. Ask for the missing decision if recovery is ambiguous. Resolve a conflicting live plan before replacing it. Use the same checkout across blocks or transfer the plan explicitly.
 
 ## Execution
 
-When the user explicitly requests implementation, analyze, implement, test, correct problems and update the relevant documentation in the same session. Pause for a decision only when an important choice is unresolved, a material incompatibility must be addressed or additional authorization is needed.
-
-1. Query only the active row. Check prerequisites against actual code. A link in the catalog is not proof of completion. Inspect the nearest relevant test and example.
-2. Describe how the consumer should use the operation. If a composition suffices, keep it in the demo. Explain any new dependency or public surface by the concrete need.
-3. Implement the narrowest complete path using the [example layout and host boundaries](../architecture/repository.md#5-dependency-boundaries). Reuse one demo project per language, including its manifest, configuration, window or canvas setup, Wasm initialization and runner. Examples and validations that explicitly teach independent external consumption may use a self-contained project when the lesson requires it.
-4. Build the affected components. Run applicable automated tests, type checks, format checks and static analysis, and fix the errors found. Cover the highest-risk invariant and affected earlier behavior, including direct consumers. Use the relevant section of the [verification guide](testing.md) for shared checks and the active [example checklist](../../demos/README.md) for the developer's handoff.
-5. Review the diff, names and public errors. Update the applicable [contracts, tests, API documentation and demo catalog](maintenance.md). Record launch and test commands from the actual project configuration, with their working directory and prerequisites.
-6. Update the compact [project status](../status.md) for substantive project work. Stop at the requested boundary.
+1. Read the overview and authorized block. Check the step with `python docs/planning/render.py --step 015` using its ID. Verify dependencies against actual symbols and callers. Future roadmap consumers indicate design pressure. Existing consumers and tests establish regression scope.
+2. Start with the observable result and highest-risk failure. Reuse an existing operation when it teaches the concept. Explain new public surface or dependencies by the consumer need. Follow [package and host boundaries](../architecture/repository.md#5-dependency-boundaries).
+3. Implement, test and correct the approved path. Apply [verification by risk](testing.md#choose-verification-by-risk), including affected prior behavior. Broaden coverage when the diff reaches another contract or consumer. Pause for a concrete incompatibility, material scope change or unresolved decision.
+4. Review the diff, new files, errors and public names. Update the [relevant documentation](maintenance.md) and [short status](../status.md) for substantive work. Checkpoint the local plan at each handoff or interruption. Keep the next block pending until requested.
 
 ## Completion criteria
 
-- Acceptance requires evidence of the stated interaction and outcome, safe failure in the negative case and regression coverage where it exists. Record a visual check as passed only with valid automated evidence or explicit confirmation from the developer.
-- A DEGU demonstration has two source implementations and evidence for Rust native, Rust/Wasm and TS. Record host-only checks separately. External P/N milestones use their own contracts in separate repositories.
-- Track **implementation complete**, **automated verification passed** and **manual verification pending** separately. Mark automated verification passed when all applicable automated checks have run and passed. Record a failing check as failed. For pending checks, identify the gap and smallest reproduction. Give a reason for any inapplicable check.
-- Public behavior, learning notes, controls and relevant tests agree. A breaking change follows the compatibility policy.
-- Inspect tracked and new files with Git. Preserve unrelated changes. No credentials, generated build directories or unlicensed assets in the change.
-- A completed step has all required evidence. Keep the last verified step unchanged until the evidence is complete. Record any regression or implementation blocker. When only the developer's manual checks remain, hand off the completed implementation with those checks pending and end the task without waiting or trying to perform them. Record explicit confirmation when the developer provides it, including with a request for the next increment.
+- Demonstrate the expected result, safe failure and affected regressions. A DEGU lesson uses two implementations with evidence for Rust native, Rust/Wasm and TypeScript. Apply host-only checks to the relevant host. External P/N milestones follow their separate [contracts](../planning/consumers.md).
+- Record implementation, automated results and manual acceptance separately. Note failed, blocked or inapplicable checks with reasons. Record an observed visual result only with matching evidence or developer confirmation. Advance the last verified step only once its required evidence is complete.
+- Keep the tree free of generated output, credentials and unlicensed assets in tracked changes. Check the relevant tests, controls, instructions and contracts agree.
+- After the final block passes its applicable automated checks, put durable outcomes and evidence references in status and transfer outstanding manual actions to [pending checks](../verification/pending.md). Then remove only the matching `docs/planning/active.md`. A manual handoff ends the implementation session. Keep a blocked or incomplete plan available for recovery. On explicit cancellation, retire the matching file. Keep no archive of temporary plans.
 
 ## Chat handoff
 
-After implementation, explain what changed and the Rust or graphics concepts needed to understand it. Keep the explanation proportional to the change. Give the exact commands to run from the repository root, interaction instructions where applicable, the expected visual result and a short manual checklist. List the automated checks actually run and their results. Report implementation, automated verification and manual verification status separately.
+Briefly explain the result and new Rust or graphics concepts. Report the block, actual checks and results, reused evidence, gaps and next authorized action. Include exact launch commands from the repo root, controls, expected outcome and a short manual checklist or its direct link when applicable. Keep detailed logs local.
 
 ## Evidence and continuity
 
-Use a short record per relevant client in the brief or PR. Include revision or working-tree context, command or manual action, environment, expected and observed outcome, status and evidence path. Keep large images and logs in artifacts. Example of a pending result only:
-
-> Rust/Wasm · build passed locally · browser lacks an adapter · successful clear and resize pending on WebGPU hardware. The missing-adapter diagnostic passed separately.
-
-Keep the [status page](../status.md) operational and rotating. Record the last verified step, active work, relevant results, risks, blockers and next action. Replace obsolete entries and link to detailed historical evidence in PRs, issues, commits or test artifacts. Record implementation progress here and use the [documentation ownership guide](maintenance.md) to decide which other documents need updates. Check for changes since the handoff before resuming. Never infer completion from step numbering.
+For each relevant client, tie evidence to its inputs, command or manual action, environment and observed outcome. When resuming, check changes to the source, tests, features, tools and artifacts it covers. Reuse valid evidence and rerun invalidated checks. Link long records from commits, PRs or test artifacts. Replace obsolete status entries and remove confirmed manual items after recording the result.
 
 ## Planning utilities
 
-From the repository root, with Python 3.10+:
-
-- `python docs/planning/render.py --step 003` prints the indexed-quad brief without writes.
-- `python docs/planning/render.py --check` verifies the two generated views.
-- `python docs/planning/render.py` regenerates those views after an intentional plan edit. Review the resulting diff.
-
-The first two commands do not invoke a GPU. Future build and launch procedures must be verified against actual manifests. For another coding assistant, explicitly ask it to read the root AGENTS.md and docs/status.md when automatic discovery is uncertain. Keep one instruction source.
+Run `python docs/planning/render.py --check` to validate the generated views. After an intentional change to `docs/planning/plan.json` or its generator, regenerate with `python docs/planning/render.py`, review the diff and check again.

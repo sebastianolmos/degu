@@ -6,7 +6,7 @@ import { build } from "vite";
 import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
 import { configureNavigation } from "../navigation.mjs";
 import { mountIndex } from "../lesson-index.mjs";
-import { galleryDom } from "./lesson-dom.mjs";
+import { galleryDom } from "../test-support/lesson-dom.mjs";
 
 test("catalog entries have distinct scene keys and match their roadmap steps", async () => {
   const { steps } = JSON.parse(await readFile(new URL("../../../docs/planning/plan.json", import.meta.url), "utf8"));

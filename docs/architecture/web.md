@@ -45,11 +45,12 @@ offers a standalone input state through `createInput()`. Native and Rust/Wasm
 consumers use the same Rust state. Each state has the lifetime of its owning
 view and remains independent of the graphics context.
 
-The demo Wasm module resolves the scene key through
-[`mount_lesson`](../../demos/rust/src/browser.rs). The two pilot lessons keep
-their bindings beside the scene and share one browser panel per lesson with
-TypeScript. A temporary panel adapter serves the remaining lessons during
-the [migration](../planning/demo-hosts-and-gallery.md).
+The [page registry](../../demos/rust/web/demo-page.mjs) loads the panel for a
+scene key in both gallery modes and standalone Rust/Wasm. Rust mounts the
+scene via [`mount_lesson`](../../demos/rust/src/browser.rs) and the panel
+adapts its bindings. The [TypeScript registry](../../apps/gallery/typescript-scenes.mjs)
+loads the independent scene through the public package. Follow the
+[authoring checklist](../../demos/README.md#add-a-lesson) to register a lesson.
 
 ## 2. Errors and recovery
 

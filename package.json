@@ -8,6 +8,7 @@
     "dev": "npm run dev -w @degu-gfx/gallery",
     "prebuild": "npm run build -w @degu-gfx/core",
     "build": "npm run build -w @degu-gfx/gallery",
-    "typecheck": "npm run build -w @degu-gfx/core && npm run typecheck -w @degu-gfx/demo-typescript"
+    "typecheck": "npm run build -w @degu-gfx/core && npm run typecheck -w @degu-gfx/demo-typescript",
+    "verify:web": "npm run typecheck && npm run build -w @degu-gfx/gallery -- --logLevel warn && npm test -w @degu-gfx/gallery -- --test-reporter=dot"
   }
 }

@@ -10,9 +10,46 @@ The agent needs an explicit user request to launch interactive graphical applica
 
 The agent may run existing automated tests that require no human interaction, including windowless GPU tests and headless visual tests. Add visual automation only when it serves a testing need beyond replacing a simple manual check.
 
+## Choose verification by risk
+
+During editing run the fastest check that exposes the intended behavior or the
+highest-risk failure. At handoff cover the affected clients, rejection path and
+prior behavior. Use the rows that match the actual diff.
+
+| Change | Start with | Close the affected path |
+|---|---|---|
+| Documentation or plan | Check the changed links, examples and diff | For plan data or generator changes, review both regenerated views and run `python docs/planning/render.py --check` |
+| Lesson or panel | Exercise the main interaction and a failure or reset | Build affected clients, check the Rust scene or panel and [direct link](#verify-a-demo-registration). Include catalog and registry checks when adding a key. Hand off the active visual checklist. |
+| Math, validation or resource ownership | Rust test for exact values and rejection without partial mutation | Test an existing consumer and resource lifetime or ordering where affected |
+| Rendering, geometry submission or WGSL | Smallest readback with independently expected pixels | Cover affected prior paths, including draw order, clipping or color. Expand to the full readback set for a pervasive renderer change or integration milestone. |
+| Web bindings or shared host | Types and the changed operation or lifecycle, including a failed call | Refresh affected Wasm modules, run relevant real-Wasm tests with simulated WebGPU and previous client behavior. Check the production bundle for entry point, asset or deployment changes. |
+| Public API or distribution | Validate usage and errors in the affected Rust and TS interfaces, including older consumers | Once the public contract or shipped payload is stable, [rehearse the packages](setup.md#run-isolated-consumers) once. Use a cold run for a distribution candidate. |
+
+Run applicable format, build, type and static checks on the changed components.
+Use [CI](release.md#8-github-actions) for broad integration. Run the relevant
+broad checks locally when required by scope, when CI cannot supply them, or to
+diagnose a failure. Keep pending CI and hardware evidence explicit.
+
+Serialize Cargo jobs that write to the same target. Reuse the build cache. A
+previous result covers the same inputs, feature flags, client and environment.
+Check the diff or artifact identity before reusing it. Repeat an expensive check
+after a failure or when its inputs change. Inspect the failing section of a
+log and keep full output local. For performance comparisons record wall time,
+cache state, command durations and reasons for repeats. Record model usage only
+when the client provides it.
+
 ## Local automated checks
 
-Run from the repository root. Use the [setup guide](setup.md) for build, type-check and production commands.
+Run from the repository root. For example, select the inspector's CPU
+regression or the texture readback on a machine with a native adapter.
+Confirm that the intended test ran. A filter that selects zero tests gives no evidence.
+
+```sh
+cargo test --locked -p degu-gfx --lib --features controls panel_fonts_cover_the_inspector_labels
+cargo test --locked -p degu-gfx --lib samples_the_texture_chart_and_preserves_rgb_replacement -- --ignored
+```
+
+Use the following Rust commands for broad integration.
 
 ```sh
 cargo fmt --all -- --check
@@ -24,34 +61,41 @@ cargo clippy --locked -p degu-demos -p degu-web --lib --target wasm32-unknown-un
 Run the windowless GPU readbacks separately with a native graphics adapter.
 
 ```sh
-cargo test --locked -p degu-gfx --lib -- --ignored --test-threads=1
+cargo test --locked -p degu-gfx --lib --features controls -- --ignored --test-threads=1
 ```
 
-Run the shared web checks after [generating both Wasm modules](setup.md#build-the-webassembly-modules).
+For web integration, [refresh the affected Wasm modules](setup.md#rebuild-after-rust-changes).
+With both modules current, one command type-checks, builds production and runs the Node suite.
 
 ```sh
-npm run typecheck
-node --test apps/gallery/test
-npm run build
+npm run verify:web
 ```
 
 ## Verify a demo registration
 
 Use the [authoring checklist](../../demos/README.md#add-a-lesson) to trace
-the same key from the catalog to each supported client. Generate both Wasm
-modules and build the gallery before running the Node suite to check the
-current production bundle as well as source entry points.
+the same key from the catalog to each supported client. With current Wasm
+modules and a built facade, substitute the lesson key in the first command.
+The second command selects its panel regression if one exists.
+
+```sh
+node --test --test-name-pattern "^direct links for texture-sampling$" apps/gallery/test/direct-links.test.mjs
+node --test apps/gallery/test/texture-sampling-controls.test.mjs
+```
 
 - The native workspace tests check every advertised native key against the
   [native registry](../../demos/rust/src/native/registry.rs).
 - The [catalog tests](../../apps/gallery/test/catalog.test.mjs) compare
   catalog data with the roadmap and cover client links, TypeScript mounts
   and deployment-subpath assets.
-- The [direct-link and rendering tests](../../apps/gallery/test/indexed-mesh.test.mjs)
-  mount every advertised browser lesson through both gallery modes and
-  standalone Rust/Wasm where applicable. They run real Wasm with simulated
-  WebGPU. Keep scene-specific control and lifecycle tests in
-  [the gallery test suite](../../apps/gallery/test/).
+- The [direct-link tests](../../apps/gallery/test/direct-links.test.mjs) build
+  the test gallery once per run, then exercise each selected key in both
+  gallery modes and standalone Rust/Wasm where applicable. They share a
+  [WebGPU simulator](../../apps/gallery/test-support/webgpu.mjs) with the
+  [rendering tests](../../apps/gallery/test/indexed-mesh.test.mjs).
+  Run the entire direct-link file for shared routing or lifecycle changes.
+  The production catalog check builds its own bundle in memory. To run the
+  full Node suite with current inputs, use `npm test -w @degu-gfx/gallery`.
 
 Use the [lesson checklists](../../demos/README.md#scene-keys-and-checklists)
 for separate native, Rust/Wasm and TypeScript visual runs. Use windowless GPU
@@ -103,22 +147,11 @@ node --test apps/gallery/test/missing-adapter.test.mjs
 
 Node supplies a WebGPU API whose adapter request returns `null`. The test checks recovery guidance and disabled controls for both web clients and verifies the public TypeScript error code `GPU_UNAVAILABLE`.
 
-## Choose verification by risk
-
-| Risk | Evidence |
-|---|---|
-| Math, geometry, or validation | Rust unit tests for exact values and rejected input |
-| Ownership, resource lifetime, or draw order | Integration tests and GPU readbacks |
-| Web bindings or host behavior | Strict TypeScript and Node regressions using the real Wasm modules with simulated WebGPU |
-| Presentation and interaction | Compare the same lesson in native Rust, Rust/Wasm, and TypeScript on graphics hardware |
-| Package compatibility | [Isolated consumer rehearsal](../../demos/isolated-consumers/README.md) |
-
-Cover the expected outcome, the highest-risk rejection path, and affected
-previous behavior. Distinguish simulated GPU submissions, offscreen pixel
-results, and interactive presentation. A successful build or missing-adapter
-diagnostic leaves successful drawing unverified.
-
 ## Visual verification and evidence
+
+Distinguish simulated GPU submissions, offscreen pixel results and interactive
+presentation. A successful build or missing-adapter diagnostic leaves successful
+drawing unverified.
 
 Verify the active lesson using its controls and observable acceptance
 criteria. Use independently predicted geometry or pixels where practical

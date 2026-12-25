@@ -6,8 +6,12 @@
 2. From the repository root, run `python docs/planning/render.py --step 008`
    with the requested three-digit ID. This read-only lookup shows acceptance,
    direct prerequisites, direct consumers, and any prior milestone checks.
-3. Check the relevant prerequisite in the implementation and tests. Query its
-   row if needed, then follow the [execution workflow](../development/workflow.md#execution).
+3. Confirm each relevant prerequisite in its implementation and nearest test.
+   Use the direct consumer list to guide a search for existing callers.
+4. Keep one local `docs/planning/active.md` for the current numbered plan.
+   See the [temporary plan protocol](../development/workflow.md#temporary-plan)
+   for planning, resumption and retirement. The [catalog](../../demos/shared/catalog.json)
+   supplies the available scene keys and clients.
 
 The plan describes expected behavior. Evidence in the status, code, and tests
 establishes what is available today. If Python is unavailable, find the
@@ -37,7 +41,7 @@ Each internal step has a Rust and TS teaching path, with Rust also running in th
 
 ## Maintenance
 
-[plan.json](plan.json) owns the ordered rows, English acceptance text, tags and links. Run `python docs/planning/render.py` from the repository root after editing, then `python docs/planning/render.py --check` with Python 3.10+. Both Markdown tables are generated. Review changes to baseline counts in the script when deliberately expanding scope. Runtime demo keys, implementation paths and results belong in the future gallery catalog. Do not invent executed results from planned rows.
+[plan.json](plan.json) owns the ordered rows, English acceptance text, tags and links. Use an existing row as written when implementing it. After changing the plan or its generator, run `python docs/planning/render.py` from the root, review both generated views, then run `python docs/planning/render.py --check` with Python 3.10+. Review baseline counts in the script when deliberately expanding scope. Keep evidence in [status](../status.md) and linked records.
 
 Each row lists immediate motivations. The historical index also covers preparatory work, so it need not be the exact inverse of those labels. The legacy table maps earlier positions to current steps. Numeric identifiers are strings with leading zeros. Tags are additive filters. Initial capture in 110 is preprocessing, repeated capture in 111 is a pass and wireframe is geometry inspection.
 

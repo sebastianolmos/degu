@@ -9,8 +9,9 @@ lesson mounts again.
 
 Use the [shared test commands](../docs/development/testing.md#local-automated-checks)
 for the full suites. For targeted regressions, pass the named readback to
-`cargo test --locked -p degu-gfx <test-name> -- --ignored` or run the linked
-Node test file after the web setup.
+`cargo test --locked -p degu-gfx --lib --features controls <test-name> -- --ignored`
+or [select a browser test by lesson key](../docs/development/testing.md#verify-a-demo-registration).
+Confirm that the named test ran.
 
 ## Add a lesson
 
@@ -18,7 +19,7 @@ Use Planar primitives as the reference for a lesson that runs in all three
 clients. During authoring, use one public key for the command, URLs and
 registries. For this lesson the key is `planar-primitives`.
 
-1. Add the roadmap entry and add the lesson's key, step, title, tags,
+1. Use the existing roadmap row. Add the lesson key, step, title, tags,
    supported clients and description to the [shared catalog](shared/catalog.json).
    The gallery derives its index, navigation order and client links from
    that entry.
@@ -51,7 +52,9 @@ registries. For this lesson the key is `planar-primitives`.
    `demos/rust/src/`. For example, Pivot and Indexed quad both import
    [`quad_geometry.rs`](rust/src/quad_geometry.rs), which loads the demo quad
    and constructs its mesh.
-7. Add the lesson key and interaction checklist to this index. Keep native
+7. Link the key here to `checklists/<scene-key>.md`. Include controls, expected
+   results and relevant tests. Follow [Texture sampling](checklists/texture-sampling.md).
+   Move older checklists when revisiting them, keeping their anchors. Keep native
    scene tests beside the Rust code and browser panel or rendering regressions
    in [`apps/gallery/test/`](../apps/gallery/test/). Use the
    [shared verification guide](../docs/development/testing.md#verify-a-demo-registration)
@@ -103,7 +106,7 @@ count. Existing host lifecycle and registration cover this control.
 | 011 | `orthographic-view` | [Orthographic view](#orthographic-view) |
 | 012 | `minimal-inspector` | [Minimal inspector](#minimal-inspector) |
 | 013 | `independent-clocks` | [Independent clocks](#independent-clocks) |
-| 014 | `texture-sampling` | [Texture sampling](#texture-sampling) |
+| 014 | `texture-sampling` | [Texture sampling](checklists/texture-sampling.md) |
 
 ## Browser host regression
 
@@ -306,7 +309,7 @@ accepts [the same scene key](http://127.0.0.1:8000/?scene=input-recovery).
 6. Reopen the lesson and switch gallery clients. Each mount starts with the
    centered square and **Waiting · Shift off**.
 
-The [browser direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs)
+The [browser direct-link regression](../apps/gallery/test/direct-links.test.mjs)
 checks drawing and the recovery sequence with both Wasm modules and simulated
 WebGPU. The [host input regressions](../apps/gallery/test/input.test.mjs)
 cover capture and drawable coordinate conversion independently.
@@ -354,7 +357,7 @@ accepts [the same scene key](http://127.0.0.1:8000/?scene=orthographic-view).
 
 The [native camera readback](../crates/degu-gfx/src/vertex_color.rs) checks a
 round disk and world clipping without a window. The [browser direct-link
-regression](../apps/gallery/test/indexed-mesh.test.mjs) checks both gallery
+regression](../apps/gallery/test/direct-links.test.mjs) checks both gallery
 modes and standalone Rust/Wasm with real Wasm and simulated WebGPU.
 [Rust scene](rust/src/scenes/orthographic_view/mod.rs) ·
 [TypeScript scene](typescript/src/scenes/orthographic-view.ts)
@@ -394,7 +397,7 @@ accepts [the same scene key](http://127.0.0.1:8000/?scene=minimal-inspector).
 Readback `renders_controls_after_clipped_geometry_in_srgb`.
 [Rust scene](rust/src/scenes/minimal_inspector/mod.rs) ·
 [TypeScript scene](typescript/src/scenes/minimal-inspector.ts) ·
-[Browser direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs)
+[Browser direct-link regression](../apps/gallery/test/direct-links.test.mjs)
 
 ## Independent clocks
 
@@ -428,37 +431,8 @@ serves [the same lesson](http://127.0.0.1:8000/?scene=independent-clocks).
 
 [Rust scene](rust/src/scenes/independent_clocks/mod.rs) ·
 [TypeScript scene](typescript/src/scenes/independent-clocks.ts) ·
-[Browser direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs)
+[Browser direct-link regression](../apps/gallery/test/direct-links.test.mjs)
 
 ## Texture sampling
 
-From the repository root, run `cargo run --locked -p degu-demos -- texture-sampling`.
-Follow the [gallery setup](../docs/development/setup.md#run-the-gallery) for
-[Rust/Wasm](http://127.0.0.1:5173/?mode=rust&scene=texture-sampling) and
-[TypeScript](http://127.0.0.1:5173/?mode=typescript&scene=texture-sampling).
-The [standalone setup](../docs/development/setup.md#standalone-rustwasm)
-serves the [same Rust lesson](http://127.0.0.1:8000/?scene=texture-sampling).
-
-1. Check the initial PNG with **UV scale 1.0**, **Clamp**, **Nearest**, and
-   **Color (sRGB)**. The white arrow points up. Read the corners clockwise
-   from the top left as the red square, green wedge, yellow cross, and blue L.
-   On native Rust, check that the title reads **Showing PNG** without pressing
-   a key after opening the window.
-2. Use **Left/Right** natively or **UV scale** in the browser. At 0 with Clamp
-   and Nearest the entire square takes the top-left texel. At 2, Clamp extends
-   the right and bottom edges. Press **A** or use **Address** to select Repeat.
-   Look for four copies. Use **F** or **Filter** to compare the hard texel
-   boundaries in Nearest with the smoother transitions in Linear.
-3. Use **I** or **Image** to load JPEG and then PNG. Check that orientation
-   stays consistent and the previous image remains during a pending load.
-   Press **C** or use **Interpretation** to compare the central patch at UV
-   scale 1.0. **Linear data** makes the same PNG gray patch lighter.
-4. Resize the view and confirm the chart stays square. Minimize and restore
-   the native window, or navigate away and reopen in the browser. Use **R**
-   or **Reset** to restore PNG and the initial sampler settings.
-
-[Rust scene](rust/src/scenes/texture_sampling/mod.rs) ·
-[TypeScript scene](typescript/src/scenes/texture-sampling.ts) ·
-[Charts and credits](shared/textures/README.md) ·
-[Browser control regression](../apps/gallery/test/texture-sampling-controls.test.mjs) ·
-[Browser direct-link regression](../apps/gallery/test/indexed-mesh.test.mjs)
+[Launch, controls and verification for 014](checklists/texture-sampling.md)

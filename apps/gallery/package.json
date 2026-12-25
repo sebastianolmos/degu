@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --strictPort",
-    "build": "vite build --base ./"
+    "build": "vite build --base ./",
+    "test": "node --test"
   },
   "dependencies": {
     "@degu-gfx/demo-typescript": "0.1.0"
