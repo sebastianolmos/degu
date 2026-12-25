@@ -1,14 +1,19 @@
-# Texture sampling · 014
+# Textures and sprites
 
-## Public behavior
+## Texture sampling · 014
+
+The main textured mesh is opaque. For overlapping images with transparency,
+see [Sprites and alpha](#sprites-and-alpha--015).
+
+### Public behavior
 
 Use a `TexturedMesh` with finite XY positions and UV coordinates and a nonempty
 list of u32 triangle indices in range. The origin of image space is the top left
 and V grows downward. UV coordinates can extend outside the unit square.
 `View::set_textured_mesh(mesh, image)` installs one opaque unlit texture as the
 main geometry. The textured draw uses the view's main transform and scene clip,
-and draws before shared placements and guides. Triangle display controls apply
-to vertex-color draws. Texture alpha is decoded and retained in the CPU pixels.
+and draws before shared placements, sprites and guides. Triangle display
+controls apply to vertex-color draws. Texture alpha is retained in the CPU pixels.
 The unlit preset writes opaque fragments.
 
 `TextureImage::decode(bytes)` takes PNG or JPEG by signature and produces
@@ -49,7 +54,7 @@ fails. The texture-specific codes are exported as `TextureErrorCode` and use
 the same `DeguError` class. See the
 [paired texture sampling examples](#rust-and-typescript-examples).
 
-## Rust and TypeScript examples
+### Rust and TypeScript examples
 
 Pass explicit XY/UV vertices and a PNG or JPEG supplied by the host.
 The same vertex data maps the full image at scale 1 and repeats it twice along
@@ -113,3 +118,130 @@ export async function drawTexture(view: TexturedCanvasView, url: URL): Promise<v
 [Rust scene](../../demos/rust/src/scenes/texture_sampling/mod.rs) ·
 [TypeScript scene](../../demos/typescript/src/scenes/texture-sampling.ts) ·
 [Shared charts](../../demos/shared/textures/README.md)
+
+## Sprites and alpha · 015
+
+### Register and draw
+
+Use `View::register_sprite_image(TextureImage)` in Rust or
+`registerSpriteImage(bytes)` on the `SpriteCanvasView` returned by `createView`.
+Both return an opaque `SpriteImageId` scoped to that view. The host supplies
+straight-alpha sRGB images. The [decoder limits](#public-behavior) apply.
+TypeScript takes a `Uint8Array` of encoded PNG or JPEG bytes synchronously.
+After registration the caller can reuse the bytes. The first draw that
+uses the registered image uploads it once. Registering the same bytes twice
+creates independent resources.
+
+`set_sprites(&[Sprite2d])` / `setSprites(draws)` copies the whole list.
+Draws run in array order, back to front, even when their alpha modes differ.
+There is no depth test or depth write. A view can draw sprites on the clear
+color alone. The full world order is grid, main geometry, shared RGB
+placements, sprites, then inspection axes. The [scene clip](contract.md#8-cameras)
+applies to all of them. Guides and controls can cover the entire drawable.
+Sprite operations leave the main geometry, any pending texture load, its
+sampler and triangle display settings unchanged.
+
+| Rust | TypeScript | Meaning |
+|---|---|---|
+| `image` | `image` | A registered image. Many draws can use the same ID and share the view's one sprite quad. |
+| `transform` | `transform` | Finite `Transform2d` from the centered square [−0.5, 0.5] on both axes to clip space. |
+| `tint` | `tint` | Linear RGB multiplier in [0, 1]. White preserves the color. |
+| `flip_x` | `flipX` | Replace U by 1 − U. The center stays fixed. V grows down from the top. |
+| `alpha` | `alpha` | `SpriteAlpha::Blend` / `"blend"` or `SpriteAlpha::Cutout` / `"cutout"`. |
+| `filter` | `filter` | `TextureFilter::Nearest` / `"nearest"` or `TextureFilter::Linear` / `"linear"`. Both axes clamp to the image edges. |
+
+An empty list clears only sprites. Remove every use of an image before
+`release_sprite_image` / `releaseSpriteImage`. A released ID stays invalid.
+Closing the view releases its remaining images and draws.
+
+### Linear color and alpha
+
+The sprite upload decodes sRGB to linear RGB, multiplies it by the linear
+alpha and encodes that RGB for sRGB texture storage. Sampling then filters
+the premultiplied values in linear light. A fully transparent green texel
+contributes no green to a neighboring red edge. Supplying already
+premultiplied input would darken partial coverage a second time.
+
+For a filtered sample with premultiplied RGB `P` and alpha `a`, the
+[sprite shader](../../crates/degu-gfx/src/shaders/sprite.wgsl) applies
+the per-draw tint in linear space.
+
+- **Blend** writes `P × tint` and `a`. Both RGB and alpha use additive
+  blending with source factor `One` and destination factor `OneMinusSrcAlpha`.
+  Half-opacity red followed by half-opacity blue over opaque black yields
+  approximately `(137, 0, 188, 255)` in 8-bit sRGB. Reversing the order
+  swaps the red and blue values.
+- **Cutout** discards `a < 0.5`. At or above the threshold it writes
+  `(P / a) × tint` with alpha 1 and blending disabled. This preserves
+  the brightness of accepted texels.
+
+### Errors and lifetime
+
+Validation runs before replacing the list. An error in any draw preserves
+the previous list and its image references. A failed release keeps the
+image registered. TypeScript throws `DeguError` synchronously. The three
+sprite-specific codes are exported as `SpriteErrorCode`.
+
+| Condition | Rust `ViewError` | TypeScript code |
+|---|---|---|
+| Nonfinite tint or channel outside [0, 1] | `InvalidSprite { index }` | `INVALID_SPRITE` |
+| Invalid list, tint shape, flip flag, filter or mode in JS | Excluded by the Rust types | `INVALID_SPRITE` |
+| Missing, foreign or released image | `InvalidSpriteImageId` | `INVALID_SPRITE_IMAGE_ID` |
+| Registered image still in the list | `SpriteImageInUse` | `SPRITE_IMAGE_IN_USE` |
+| Invalid transform | `InvalidTransform2d` | `INVALID_TRANSFORM_2D` |
+| Invalid image or exceeded image limit | `InvalidTexture` | `INVALID_TEXTURE` |
+| No further IDs available | `SceneIdExhausted` | `SCENE_ID_EXHAUSTED` |
+| Access after disposal | Excluded by ownership | `VIEW_DISPOSED` |
+
+### Sprite examples
+
+The host supplies a mounted, resized view and encoded bytes. These examples
+draw the reflected right sprite last. To change which one is in front, pass
+`[right, left]` instead. To make the right sprite a cutout, change its
+`alpha` to `SpriteAlpha::Cutout` or `"cutout"`. Keep the image registered
+while the list is in use.
+
+```rust
+use degu_gfx::{
+    Sprite2d, SpriteAlpha, SpriteImageId, TextureFilter, TextureImage, Transform2d, View, ViewError,
+};
+
+fn draw_pair(view: &mut View, bytes: &[u8]) -> Result<SpriteImageId, ViewError> {
+    let image = view.register_sprite_image(TextureImage::decode(bytes)?)?;
+    let left = Sprite2d {
+        image, transform: Transform2d::from_translation([-0.2, 0.0]),
+        tint: [0.0, 0.8, 1.0], flip_x: false,
+        alpha: SpriteAlpha::Blend, filter: TextureFilter::Linear,
+    };
+    let right = Sprite2d {
+        transform: Transform2d::from_translation([0.2, 0.0]),
+        tint: [1.0, 0.5, 0.0], flip_x: true, ..left
+    };
+    view.set_sprites(&[left, right])?;
+    view.draw(|| {})?;
+    Ok(image)
+}
+```
+
+```ts
+import type { Sprite2d, SpriteCanvasView, SpriteImageId } from "@degu-gfx/core";
+
+export function drawPair(view: SpriteCanvasView, bytes: Uint8Array): SpriteImageId {
+  const image = view.registerSpriteImage(bytes);
+  const left: Sprite2d = {
+    image, transform: [[1, 0], [0, 1], [-0.2, 0]],
+    tint: [0, 0.8, 1], flipX: false, alpha: "blend", filter: "linear",
+  };
+  const right: Sprite2d = {
+    ...left, transform: [[1, 0], [0, 1], [0.2, 0]],
+    tint: [1, 0.5, 0], flipX: true,
+  };
+  view.setSprites([left, right]);
+  view.draw();
+  return image;
+}
+```
+
+When finished, call `view.set_sprites(&[])?` then
+`view.release_sprite_image(image)?` in Rust, or `view.setSprites([])`
+then `view.releaseSpriteImage(image)` in TypeScript.

@@ -2,10 +2,10 @@
 
 **Last verified** · 010 Input recovery. The developer confirmed 009 and 010.
 
-**Latest implementation** · 014 [Texture sampling](../demos/checklists/texture-sampling.md) is integrated. The [texture API](api/textures.md), both source implementations and the three execution paths passed automated checks on Windows. The lesson reused the library block's package and GPU evidence after checking the affected artifacts. See the [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md).
+**Latest implementation** · 015 Sprites and alpha, block 1. The [Rust and TypeScript APIs](api/textures.md#sprites-and-alpha--015) support ordered sprite lists, shared images, per-draw transforms, tint, UV reflection, filtering, blending and cutout. [014 Texture sampling](../demos/checklists/texture-sampling.md) remains the latest integrated lesson. See the [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md).
 
 **Open acceptance** · [Manual checks](verification/pending.md) cover the host refactor and 011–014. Record developer confirmation per item before advancing verified status.
 
-**Development workflow** · Local Windows checks passed for the native runner, Rust tests and doctest, formatting, native and Wasm Clippy, both Wasm builds and 46 gallery tests. The isolated rehearsal passed six tests per run with an empty Cargo target (370.7 s) and a reused one (70.0 s and 50.6 s). [CI](../.github/workflows/ci.yml) passed local linting. Confirm hosted results on the PR.
+**Block 1 verification** · Windows, working tree based on `cc7a6cb`. Formatting, both Clippy targets, 47 workspace tests, two Rust doctests, both Wasm builds, TS types and the [paired examples](api/textures.md#sprite-examples) passed. All 13 [native GPU readbacks](../crates/degu-gfx/src/vertex_color.rs) passed on Intel UHD Graphics 630 with DX12, including `composites_sprites_in_order_with_clean_edges_and_cutout`. All 50 gallery tests passed, including [sprite submissions with real Wasm and simulated WebGPU](../apps/gallery/test/sprites.test.mjs). The [isolated package rehearsal](development/setup.md#run-isolated-consumers) passed six tests with the reused target (65.8 s).
 
-**Next request** · Use the [temporary plan protocol](development/workflow.md#temporary-plan) and local `docs/planning/active.md` for numbered work. Start a new increment only on request.
+**Next request** · 015 block 2 covers the lesson, assets and client verification. Resume only on request from the local `docs/planning/active.md` following the [temporary plan protocol](development/workflow.md#temporary-plan).

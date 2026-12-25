@@ -116,6 +116,24 @@ export type TextureColorSpace = "srgb" | "linear";
 /** Encoded PNG/JPEG bytes, or a host function that acquires those bytes. */
 export type TextureSource = Uint8Array | (() => PromiseLike<Uint8Array>);
 
+declare const spriteImageIdBrand: unique symbol;
+/** Identifies a sprite image in the canvas view that registered it. */
+export type SpriteImageId = { readonly [spriteImageIdBrand]: true };
+
+/** One centered unit quad. UV (0, 0) is the top left and sampling clamps to the edges. */
+export interface Sprite2d {
+  readonly image: SpriteImageId;
+  /** Maps the unit square to clip space independently of the main geometry. */
+  readonly transform: Transform2d;
+  /** Linear RGB multiplier in [0, 1]. */
+  readonly tint: VertexColor;
+  /** Reflect U without moving the quad. */
+  readonly flipX: boolean;
+  /** Blend over earlier draws, or discard alpha below 0.5 and write opaque color. */
+  readonly alpha: "blend" | "cutout";
+  readonly filter: TextureSampling["filter"];
+}
+
 declare const meshIdBrand: unique symbol;
 declare const placementIdBrand: unique symbol;
 /** Identifies an indexed mesh registered in one view. */
@@ -147,7 +165,8 @@ export type DeguErrorCode =
   | "VIEW_DISPOSED";
 
 export type TextureErrorCode = "INVALID_TEXTURE" | "INVALID_TEXTURE_UV_SCALE" | "TEXTURE_LOAD_FAILED";
-type ErrorCode = DeguErrorCode | TextureErrorCode;
+export type SpriteErrorCode = "INVALID_SPRITE" | "INVALID_SPRITE_IMAGE_ID" | "SPRITE_IMAGE_IN_USE";
+type ErrorCode = DeguErrorCode | TextureErrorCode | SpriteErrorCode;
 
 export class DeguError<Code extends ErrorCode = DeguErrorCode> extends Error {
   constructor(readonly code: Code, message: string, options?: ErrorOptions) {
@@ -245,6 +264,15 @@ export interface TexturedCanvasView extends CanvasControlsView {
   setTextureUvScale(scale: readonly [number, number]): void;
 }
 
+export interface SpriteCanvasView extends TexturedCanvasView {
+  /** Decode encoded PNG/JPEG bytes synchronously. The source may be reused after return. */
+  registerSpriteImage(bytes: Uint8Array): SpriteImageId;
+  /** Copy a back-to-front list after placements and before axes. Failure preserves the old list. */
+  setSprites(draws: readonly Sprite2d[]): void;
+  /** Remove all uses of the image from the list before releasing it. */
+  releaseSpriteImage(image: SpriteImageId): void;
+}
+
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
 
 function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<ErrorCode> {
@@ -260,6 +288,9 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<Erro
     case "INVALID_INDEXED_MESH":
     case "INVALID_TEXTURE":
     case "INVALID_TEXTURE_UV_SCALE":
+    case "INVALID_SPRITE":
+    case "INVALID_SPRITE_IMAGE_ID":
+    case "SPRITE_IMAGE_IN_USE":
     case "INVALID_TRANSFORM_2D":
     case "INVALID_CAMERA_2D":
     case "INVALID_SCENE_CLIP":
@@ -498,14 +529,34 @@ function encodeTransform2d(
 function resolveHandle<Id, Handle>(
   handles: Map<Id, Handle>,
   id: Id,
-  code: "INVALID_MESH_ID" | "INVALID_PLACEMENT_ID",
+  code: "INVALID_MESH_ID" | "INVALID_PLACEMENT_ID" | "INVALID_SPRITE_IMAGE_ID",
 ): Handle {
   const handle = handles.get(id);
   if (handle === undefined) {
-    const kind = code === "INVALID_MESH_ID" ? "mesh" : "placement";
+    const kind = code === "INVALID_MESH_ID" ? "mesh" :
+      code === "INVALID_SPRITE_IMAGE_ID" ? "sprite image" : "placement";
     throw new DeguError(code, `This view has no ${kind} with that identifier.`);
   }
   return handle;
+}
+
+function encodeSprites(draws: readonly Sprite2d[], images: Map<SpriteImageId, number>): [Uint32Array, Float32Array] {
+  if (!Array.isArray(draws)) throw new DeguError("INVALID_SPRITE", "Provide a sprite array.");
+  const options = new Uint32Array(draws.length * 4);
+  const values = new Float32Array(draws.length * 9);
+  for (let i = 0; i < draws.length; i++) {
+    const draw: Sprite2d = draws[i];
+    if (!draw || !isColor(draw.tint) || typeof draw.flipX !== "boolean" ||
+        (draw.alpha !== "blend" && draw.alpha !== "cutout") ||
+        (draw.filter !== "nearest" && draw.filter !== "linear")) {
+      throw new DeguError("INVALID_SPRITE", `Check tint, flipX, alpha and filter for sprite ${i}.`);
+    }
+    const key = resolveHandle(images, draw.image, "INVALID_SPRITE_IMAGE_ID");
+    options.set([key, Number(draw.flipX), Number(draw.alpha === "cutout"), Number(draw.filter === "linear")], i * 4);
+    values.set(encodeTransform2d(draw.transform), i * 9);
+    values.set(draw.tint, i * 9 + 6);
+  }
+  return [options, values];
 }
 
 /** Return a regular polygon mesh centered at XY zero. A positive inner radius leaves a hole. */
@@ -566,7 +617,7 @@ export async function createRectangle(options: RectangleOptions): Promise<Indexe
 }
 
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<TexturedCanvasView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<SpriteCanvasView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -585,6 +636,7 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
 
   const meshes = new Map<MeshId, MeshHandle>();
   const placements = new Map<PlacementId, PlacementHandle>();
+  const spriteImages = new Map<SpriteImageId, number>();
   let pendingTexture: symbol | undefined;
 
   function withView<Result>(operation: (mounted: CanvasView) => Result): Result {
@@ -726,6 +778,26 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
         pendingTexture = undefined;
       });
     },
+    registerSpriteImage(bytes) {
+      return withView((mounted) => {
+        if (!(bytes instanceof Uint8Array)) {
+          throw new DeguError("INVALID_TEXTURE", "Expected encoded image bytes.");
+        }
+        const key = mounted.register_sprite_image(bytes);
+        const id = Object.freeze({}) as SpriteImageId;
+        spriteImages.set(id, key);
+        return id;
+      });
+    },
+    setSprites(draws) {
+      withView((mounted) => mounted.set_sprites(...encodeSprites(draws, spriteImages)));
+    },
+    releaseSpriteImage(image) {
+      withView((mounted) => {
+        mounted.release_sprite_image(resolveHandle(spriteImages, image, "INVALID_SPRITE_IMAGE_ID"));
+        spriteImages.delete(image);
+      });
+    },
     async loadTexture(mesh, source) {
       const geometry = withView(() => encodeTexturedMesh(mesh));
       if (!(source instanceof Uint8Array) && typeof source !== "function") {
@@ -827,6 +899,7 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
       for (const handle of meshes.values()) handle.free();
       placements.clear();
       meshes.clear();
+      spriteImages.clear();
       mounted?.free();
     },
   };

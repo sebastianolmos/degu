@@ -152,9 +152,9 @@ placement's pose for the next acquired frame, including after a zero-size
 pause. The first draw of a mesh uploads its geometry once. Its placements
 share that geometry and use independent transforms.
 
-Placements draw in insertion order after the main geometry and before the
-guide. The main geometry setters keep their existing scope. The view owns
-both kinds of identifiers. Removing a placement with `remove_placement` or
+Placements draw in insertion order after the main geometry and before
+sprites and guides. The main geometry setters keep their existing scope.
+The view owns both kinds of identifiers. Removing a placement with `remove_placement` or
 `removePlacement` invalidates its identifier and keeps the mesh registered
 for later use. Releasing a mesh with `release_mesh` or `releaseMesh` invalidates
 its identifier after its last placement has been removed. Closing the view
@@ -174,6 +174,13 @@ transforms. See the [paired usage examples](examples.md#shared-geometry--003007)
 
 See [texture sampling](textures.md) for XY/UV meshes, image limits, sampling,
 color interpretation, asynchronous replacement, errors and paired examples.
+
+### Sprites and alpha · 015
+
+Register images on a view and supply an ordered list of centered unit quads.
+The view draws them after shared placements and before inspection axes.
+See [sprites and alpha](textures.md#sprites-and-alpha--015) for ownership,
+per-draw settings, linear blending, the cutout threshold and errors.
 
 ### Planned material capabilities
 
@@ -211,7 +218,7 @@ transform and rectangle remain readable, while further conversions report
 
 Apply the rectangle with `View::set_scene_clip(Some(rect))` or
 `setSceneClip(rect)`. It applies to world draws (main geometry, placements,
-grid and axes) and leaves the full drawable available to the clear and
+sprites, grid and axes) and leaves the full drawable available to the clear and
 clip-space guides. The rectangle persists across resizes and is intersected
 with the current drawable on each draw. When the intersection is empty,
 world draws are skipped. `None` or `null` restores full drawable drawing,
@@ -370,9 +377,9 @@ separately for world inspection.
 The optional white grid is centered on the world origin. The half extent
 defines the square's bounds and the spacing defines the integer offsets from
 zero in both directions. Both use world units. The view draws the grid before
-geometry, then the world and local axes after the main geometry and shared
-placements. Existing guide meshes draw last. Triangle display and its override
-apply to triangle geometry and guide meshes as before. Inspection lines use
+geometry, then the world and local axes after the main geometry, shared
+placements and sprites. Existing guide meshes draw last. Triangle display
+and its override apply to vertex-color geometry and guide meshes. Inspection lines use
 their own display settings.
 
 Axis length, grid half extent and spacing must be positive and finite in

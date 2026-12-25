@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
+
 use degu_gfx::{
-    Grid2d, IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, QuadDiagonal,
-    TextureAddress, TextureColorSpace, TextureFilter, TextureImage, TextureSampling, TexturedMesh,
-    TexturedVertex, Transform2d, Triangle, TriangleDisplay, TriangleVertex, View, ViewError,
+    Grid2d, IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, QuadDiagonal, Sprite2d,
+    SpriteAlpha, SpriteImageId, TextureAddress, TextureColorSpace, TextureFilter, TextureImage,
+    TextureSampling, TexturedMesh, TexturedVertex, Transform2d, Triangle, TriangleDisplay,
+    TriangleVertex, View, ViewError,
 };
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -24,6 +27,9 @@ pub(crate) fn js_error(error: ViewError) -> JsValue {
         | ViewError::IndexedMeshTooLarge => "INVALID_INDEXED_MESH",
         ViewError::InvalidTexture(_) => "INVALID_TEXTURE",
         ViewError::InvalidTextureUvScale => "INVALID_TEXTURE_UV_SCALE",
+        ViewError::InvalidSprite { .. } => "INVALID_SPRITE",
+        ViewError::InvalidSpriteImageId => "INVALID_SPRITE_IMAGE_ID",
+        ViewError::SpriteImageInUse => "SPRITE_IMAGE_IN_USE",
         ViewError::InvalidMeshId => "INVALID_MESH_ID",
         ViewError::InvalidPlacementId => "INVALID_PLACEMENT_ID",
         ViewError::MeshInUse => "MESH_IN_USE",
@@ -125,6 +131,15 @@ fn transform_2d(columns: &[f32]) -> Result<Transform2d, JsValue> {
     Ok(Transform2d::from_columns([[a, b], [c, d], [tx, ty]]))
 }
 
+fn decode_image(bytes: js_sys::Uint8Array) -> Result<TextureImage, JsValue> {
+    if bytes.length() as usize > TextureImage::MAX_ENCODED_BYTES {
+        return Err(js_error(ViewError::InvalidTexture(
+            "encoded image exceeds 32 MiB".into(),
+        )));
+    }
+    TextureImage::decode(&bytes.to_vec()).map_err(js_error)
+}
+
 #[wasm_bindgen]
 pub struct MeshHandle(MeshId);
 
@@ -134,6 +149,10 @@ pub struct PlacementHandle(PlacementId);
 #[wasm_bindgen]
 pub struct CanvasView {
     view: View,
+    // Private, view-local keys let a typed array refer to the same image repeatedly
+    // without moving a wasm-bindgen handle into the array.
+    sprite_images: BTreeMap<u32, SpriteImageId>,
+    last_sprite_key: u32,
 }
 
 #[wasm_bindgen]
@@ -167,7 +186,11 @@ impl CanvasView {
 
     pub async fn mount(canvas: HtmlCanvasElement) -> Result<CanvasView, JsValue> {
         let view = View::from_canvas(canvas).await.map_err(js_error)?;
-        Ok(Self { view })
+        Ok(Self {
+            view,
+            sprite_images: BTreeMap::new(),
+            last_sprite_key: 0,
+        })
     }
 
     pub fn set_clear_color(
@@ -274,13 +297,73 @@ impl CanvasView {
             })
             .collect();
         let mesh = TexturedMesh::from_parts(vertices, indices).map_err(js_error)?;
-        if bytes.length() as usize > TextureImage::MAX_ENCODED_BYTES {
-            return Err(js_error(ViewError::InvalidTexture(
-                "encoded image exceeds 32 MiB".into(),
-            )));
-        }
-        let image = TextureImage::decode(&bytes.to_vec()).map_err(js_error)?;
+        let image = decode_image(bytes)?;
         self.view.set_textured_mesh(mesh, image).map_err(js_error)
+    }
+
+    pub fn register_sprite_image(&mut self, bytes: js_sys::Uint8Array) -> Result<u32, JsValue> {
+        let key = self
+            .last_sprite_key
+            .checked_add(1)
+            .ok_or_else(|| js_error(ViewError::SceneIdExhausted))?;
+        let image = self
+            .view
+            .register_sprite_image(decode_image(bytes)?)
+            .map_err(js_error)?;
+        self.sprite_images.insert(key, image);
+        self.last_sprite_key = key;
+        Ok(key)
+    }
+
+    pub fn release_sprite_image(&mut self, key: u32) -> Result<(), JsValue> {
+        let image = self
+            .sprite_images
+            .get(&key)
+            .ok_or_else(|| js_error(ViewError::InvalidSpriteImageId))?;
+        self.view.release_sprite_image(*image).map_err(js_error)?;
+        self.sprite_images.remove(&key);
+        Ok(())
+    }
+
+    pub fn set_sprites(&mut self, options: &[u32], values: &[f32]) -> Result<(), JsValue> {
+        // One options row (image, flip, cutout, linear) and one XY/XY/XY/RGB row per draw.
+        let (options, trailing_options) = options.as_chunks::<4>();
+        let (values, trailing_values) = values.as_chunks::<9>();
+        if !trailing_options.is_empty()
+            || !trailing_values.is_empty()
+            || options.len() != values.len()
+        {
+            return Err(
+                JsError::new("Expected options and transform/tint rows for each sprite").into(),
+            );
+        }
+        let mut draws = Vec::with_capacity(options.len());
+        for (&[key, flip, cutout, linear], row) in options.iter().zip(values) {
+            let image = self
+                .sprite_images
+                .get(&key)
+                .ok_or_else(|| js_error(ViewError::InvalidSpriteImageId))?;
+            if flip > 1 || cutout > 1 || linear > 1 {
+                return Err(JsError::new("Expected binary sprite options").into());
+            }
+            draws.push(Sprite2d {
+                image: *image,
+                transform: transform_2d(&row[..6])?,
+                tint: [row[6], row[7], row[8]],
+                flip_x: flip == 1,
+                alpha: if cutout == 1 {
+                    SpriteAlpha::Cutout
+                } else {
+                    SpriteAlpha::Blend
+                },
+                filter: if linear == 1 {
+                    TextureFilter::Linear
+                } else {
+                    TextureFilter::Nearest
+                },
+            });
+        }
+        self.view.set_sprites(&draws).map_err(js_error)
     }
 
     pub fn set_texture_sampling(&mut self, repeat: bool, linear: bool) {

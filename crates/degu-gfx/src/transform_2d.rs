@@ -44,6 +44,10 @@ impl Transform2d {
         self.columns
     }
 
+    pub(crate) fn is_finite(self) -> bool {
+        self.columns.into_iter().flatten().all(f32::is_finite)
+    }
+
     fn transform_vector(self, [x, y]: [f32; 2]) -> [f32; 2] {
         let [[a, b], [c, d], _] = self.columns;
         [a * x + c * y, b * x + d * y]

@@ -7,6 +7,8 @@ mod indexed_mesh;
 mod input;
 mod inspection_2d;
 mod shared_draws;
+mod sprite_draw;
+mod sprites;
 mod texture;
 mod texture_draw;
 mod time;
@@ -24,6 +26,7 @@ pub use indexed_mesh::{IndexedMesh, QuadDiagonal};
 pub use input::{CanvasMetrics, InputEvent, InputState};
 pub use inspection_2d::{Grid2d, Inspection2d};
 pub use shared_draws::{MeshId, PlacementId};
+pub use sprites::{Sprite2d, SpriteAlpha, SpriteImageId};
 pub use texture::{
     TextureAddress, TextureColorSpace, TextureFilter, TextureImage, TextureLoad, TextureSampling,
     TexturedMesh, TexturedVertex,

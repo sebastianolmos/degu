@@ -11,6 +11,7 @@ use crate::{
     TextureLoad, TextureSampling, TexturedMesh, Transform2d, Triangle, TriangleDisplay,
     inspection_2d::InspectionDraw,
     shared_draws::SharedDraws,
+    sprites::{Sprite2d, SpriteImageId, Sprites},
     vertex_color::{VertexColorDraw, VertexColorPipelines},
 };
 
@@ -74,6 +75,12 @@ pub enum ViewError {
     InvalidTexture(String),
     #[error("Texture UV scale components must be finite")]
     InvalidTextureUvScale,
+    #[error("Sprite {index} requires finite linear RGB tint components in [0, 1]")]
+    InvalidSprite { index: usize },
+    #[error("This view has no registered sprite image with that identifier")]
+    InvalidSpriteImageId,
+    #[error("Remove all uses of this image from the sprite list before releasing it")]
+    SpriteImageInUse,
     #[error("This view has no registered mesh with that identifier")]
     InvalidMeshId,
     #[error("This view has no placement with that identifier")]
@@ -151,6 +158,7 @@ pub struct View {
     inspection: InspectionDraw,
     guides: VertexColorDraw,
     shared_draws: SharedDraws,
+    sprites: Sprites,
     pipelines: Option<VertexColorPipelines>,
     geometry_display: TriangleDisplay,
     guide_display: TriangleDisplay,
@@ -249,6 +257,7 @@ impl View {
             inspection: InspectionDraw::default(),
             guides: VertexColorDraw::default(),
             shared_draws: SharedDraws::default(),
+            sprites: Sprites::default(),
             pipelines: None,
             geometry_display: TriangleDisplay::Fill,
             guide_display: TriangleDisplay::Fill,
@@ -332,7 +341,49 @@ impl View {
             .finish_texture_load(&self.device, &self.queue, load, image)
     }
 
-    /// Set the address and filter modes for the current and later textured draws.
+    /// Register straight-alpha sRGB pixels for reuse by sprites in this view.
+    /// The image is uploaded once on first use, independently of the main texture.
+    pub fn register_sprite_image(
+        &mut self,
+        image: TextureImage,
+    ) -> Result<SpriteImageId, ViewError> {
+        self.sprites
+            .register(image, self.device.limits().max_texture_dimension_2d)
+    }
+
+    /// Replace the sprite list, drawn back to front after placements and before axes.
+    /// A rejected list leaves the previous one intact. An empty slice clears only sprites.
+    ///
+    /// ```
+    /// use degu_gfx::{Sprite2d, SpriteAlpha, TextureFilter, TextureImage, Transform2d, View, ViewError};
+    ///
+    /// fn overlay(view: &mut View, bytes: &[u8]) -> Result<(), ViewError> {
+    ///     let image = view.register_sprite_image(TextureImage::decode(bytes)?)?;
+    ///     let left = Sprite2d {
+    ///         image, transform: Transform2d::from_translation([-0.2, 0.0]),
+    ///         tint: [0.0, 0.8, 1.0], flip_x: false,
+    ///         alpha: SpriteAlpha::Blend, filter: TextureFilter::Linear,
+    ///     };
+    ///     let right = Sprite2d {
+    ///         transform: Transform2d::from_translation([0.2, 0.0]),
+    ///         tint: [1.0, 0.5, 0.0], flip_x: true, ..left
+    ///     };
+    ///     view.set_sprites(&[left, right])?;
+    ///     view.draw(|| {})?;
+    ///     view.set_sprites(&[])?;
+    ///     view.release_sprite_image(image)
+    /// }
+    /// ```
+    pub fn set_sprites(&mut self, draws: &[Sprite2d]) -> Result<(), ViewError> {
+        self.sprites.set(draws)
+    }
+
+    /// Release a registered sprite image after removing its last use from the list.
+    pub fn release_sprite_image(&mut self, image: SpriteImageId) -> Result<(), ViewError> {
+        self.sprites.release(image)
+    }
+
+    /// Set the address and filter modes for the current and later main textured draws.
     pub fn set_texture_sampling(&mut self, sampling: TextureSampling) {
         self.geometry.texture_settings.sampling = sampling;
     }
@@ -524,6 +575,7 @@ impl View {
         if has_geometry
             || self.guides.has_geometry()
             || self.shared_draws.has_placements()
+            || self.sprites.has_draws()
             || self.inspection.has_draws(has_geometry)
         {
             let pipelines = self
@@ -538,6 +590,8 @@ impl View {
                 format,
                 placement_display,
             );
+            self.sprites
+                .prepare(&self.device, &self.queue, pipelines, format);
             self.guides
                 .prepare(&self.device, &self.queue, pipelines, format);
             self.inspection
@@ -573,6 +627,7 @@ impl View {
                 self.geometry.draw(&mut pass, pipelines);
                 self.shared_draws
                     .draw(&mut pass, pipelines, placement_display);
+                self.sprites.draw(&mut pass);
                 self.inspection
                     .draw_axes(&mut pass, pipelines, &self.geometry);
                 if self.scene_clip.is_some() && self.guides.has_geometry() {
