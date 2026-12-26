@@ -122,8 +122,10 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
     ["?mode=typescript&scene=sprites-and-alpha"]);
   index.query("#016");
   assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=scene-tree");
+  index.query("#017");
+  assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=moon-orbit");
   index.query("animation");
-  assert.equal(index.feedback(), "3 lessons");
+  assert.equal(index.feedback(), "4 lessons");
   const topic = index.topics.find((link) => link.textContent === "Transforms and animation");
   const filtered = open(topic.href);
   assert.equal(filtered.groups().length, 1);

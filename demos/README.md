@@ -109,6 +109,7 @@ count. Existing host lifecycle and registration cover this control.
 | 014 | `texture-sampling` | [Texture sampling](checklists/texture-sampling.md) |
 | 015 | `sprites-and-alpha` | [Sprites and alpha](checklists/sprites-and-alpha.md) |
 | 016 | `scene-tree` | [Scene tree](checklists/scene-tree.md) |
+| 017 | `moon-orbit` | [Moon orbit](checklists/moon-orbit.md) |
 
 ## Browser host regression
 

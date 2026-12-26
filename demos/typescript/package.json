@@ -17,7 +17,8 @@
     "./independent-clocks": "./src/scenes/independent-clocks.ts",
     "./texture-sampling": "./src/scenes/texture-sampling.ts",
     "./sprites-and-alpha": "./src/scenes/sprites-and-alpha.ts",
-    "./scene-tree": "./src/scenes/scene-tree.ts"
+    "./scene-tree": "./src/scenes/scene-tree.ts",
+    "./moon-orbit": "./src/scenes/moon-orbit.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
