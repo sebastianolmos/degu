@@ -4,7 +4,7 @@ use degu_gfx::{
     Grid2d, IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, QuadDiagonal, Sprite2d,
     SpriteAlpha, SpriteImageId, TextureAddress, TextureColorSpace, TextureFilter, TextureImage,
     TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh, TexturedVertex, Transform2d,
-    Triangle, TriangleDisplay, TriangleVertex, View, ViewError,
+    Triangle, TriangleDisplay, TriangleVertex, UvDistortionParameters, View, ViewError,
 };
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -30,6 +30,7 @@ pub(crate) fn js_error(error: ViewError) -> JsValue {
         ViewError::InvalidTexture(_) => "INVALID_TEXTURE",
         ViewError::InvalidTextureUvScale => "INVALID_TEXTURE_UV_SCALE",
         ViewError::InvalidTexturePairParameters => "INVALID_TEXTURE_PAIR_PARAMETERS",
+        ViewError::InvalidUvDistortionParameters => "INVALID_UV_DISTORTION_PARAMETERS",
         ViewError::InvalidSprite { .. } => "INVALID_SPRITE",
         ViewError::InvalidSpriteImageId => "INVALID_SPRITE_IMAGE_ID",
         ViewError::SpriteImageInUse => "SPRITE_IMAGE_IN_USE",
@@ -319,6 +320,37 @@ impl CanvasView {
         let images = [decode_image(a)?, decode_image(b)?];
         self.view
             .set_texture_pair_mesh(mesh, images)
+            .map_err(js_error)
+    }
+
+    pub fn set_uv_distortion_mesh(
+        &mut self,
+        vertices: &[f32],
+        indices: &[u32],
+        color: js_sys::Uint8Array,
+        noise: js_sys::Uint8Array,
+    ) -> Result<(), JsValue> {
+        let mesh = textured_mesh(vertices, indices)?;
+        let images = [decode_image(color)?, decode_image(noise)?];
+        self.view
+            .set_uv_distortion_mesh(mesh, images)
+            .map_err(js_error)
+    }
+
+    pub fn set_uv_distortion_parameters(
+        &mut self,
+        strength_x: f32,
+        strength_y: f32,
+        phase_x: f32,
+        phase_y: f32,
+        noise_enabled: bool,
+    ) -> Result<(), JsValue> {
+        self.view
+            .set_uv_distortion_parameters(UvDistortionParameters {
+                strength: [strength_x, strength_y],
+                phase: [phase_x, phase_y],
+                noise_enabled,
+            })
             .map_err(js_error)
     }
 

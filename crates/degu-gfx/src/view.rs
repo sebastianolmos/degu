@@ -9,7 +9,7 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use crate::{
     IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, TextureColorSpace, TextureImage,
     TextureLoad, TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh, Transform2d,
-    Triangle, TriangleDisplay,
+    Triangle, TriangleDisplay, UvDistortionParameters,
     inspection_2d::InspectionDraw,
     shared_draws::SharedDraws,
     sprites::{Sprite2d, SpriteImageId, Sprites},
@@ -82,6 +82,10 @@ pub enum ViewError {
     InvalidTextureUvScale,
     #[error("Texture pair blend weight must be finite and between 0 and 1")]
     InvalidTexturePairParameters,
+    #[error(
+        "UV distortion strengths must be finite and between 0 and 1, and phases must be finite and between 0 and 1"
+    )]
+    InvalidUvDistortionParameters,
     #[error("Sprite {index} requires finite linear RGB tint components in [0, 1]")]
     InvalidSprite { index: usize },
     #[error("This view has no registered sprite image with that identifier")]
@@ -431,6 +435,30 @@ impl View {
         parameters: TexturePairParameters,
     ) -> Result<(), ViewError> {
         self.geometry.set_texture_pair_parameters(parameters)
+    }
+
+    /// Replace the main geometry with an opaque XY/UV mesh that shifts color
+    /// lookups using two waves and an optional linear noise map. The first image
+    /// is read as sRGB color and the second as linear `Rgba8Unorm` noise data.
+    /// Both use Repeat and Linear sampling. Validation checks both images before
+    /// replacing the accepted geometry. Success cancels pending single-texture loads.
+    pub fn set_uv_distortion_mesh(
+        &mut self,
+        mesh: TexturedMesh,
+        images: [TextureImage; 2],
+    ) -> Result<(), ViewError> {
+        self.geometry
+            .set_uv_distortion_mesh(&self.device, &self.queue, mesh, images)
+    }
+
+    /// Set displacement strengths in `[0, 1]` UV units, phases in `[0, 1)`
+    /// cycles and whether noise perturbs both waves. Rejected values preserve
+    /// the accepted parameters. Settings persist across geometry replacements.
+    pub fn set_uv_distortion_parameters(
+        &mut self,
+        parameters: UvDistortionParameters,
+    ) -> Result<(), ViewError> {
+        self.geometry.set_uv_distortion_parameters(parameters)
     }
 
     /// Register an indexed mesh that can be used by multiple placements in this view.

@@ -236,6 +236,130 @@ export function drawPair(
 [Lesson checklist](../../demos/checklists/two-samplers.md) ·
 [Source assets and credits](../../demos/shared/textures/README.md)
 
+## UV distortion · 019
+
+### Public behavior
+
+Use `set_uv_distortion_mesh(mesh, [color, noise])` in Rust or
+`setUvDistortionMesh(mesh, color, noise)` on the view returned by `createView` to
+install an opaque XY/UV mesh with a color texture and a noise map as the main
+geometry. The mesh, image limits, main transform, scene clip, draw order and
+presentation match [texture sampling](#texture-sampling--014). The first image
+is read through an sRGB view. The second is read through a linear `Rgba8Unorm`
+view, so its bytes are data rather than color. Both texture-sampler pairs always
+use Repeat and Linear sampling; the shader wraps lookup coordinates across the
+texture edges with continuous filtering. The fragment writes alpha 1.
+
+The vertex shader transforms XY and passes interpolated UVs. With one cycle per
+side, the fragment shader computes `wave_x = sin((V + phase_x) * TAU)` and
+`wave_y = sin((U + phase_y) * TAU)`. Noise uses R from the sample at
+`uv + (phase_x, 0)` and G from the sample at `uv + (0, phase_y)`. When noise is
+enabled, each wave is averaged with its channel remapped from `[0, 1]` to
+`[-1, 1]`: `(wave_x + (2R - 1)) / 2` and `(wave_y + (2G - 1)) / 2`. The final
+color lookup is `uv + (wave_x * strength_x, wave_y * strength_y)` in the color
+texture.
+
+`set_uv_distortion_parameters(parameters)` /
+`setUvDistortionParameters(parameters)` set:
+
+- `strength` — `[x, y]` in `[0, 1]` UV units. The default is `[0, 0]`. Zero
+  removes the displacement of that axis, showing the undistorted color lookup.
+- `phase` — `[x, y]` in `[0, 1)` cycles. The default is `[0, 0]`. Changing a
+  phase changes the future wave and noise lookup without discarding the other
+  axis.
+- `noise_enabled` / `noiseEnabled` — boolean, `false` by default. Toggling it
+  compares regular waves and noise-perturbed waves at the same phases.
+
+The library uploads both images once with the mesh and builds the preset
+pipeline lazily. Parameter changes write only a 24-byte uniform. Changing
+parameters does not reupload images, rebuild the pipeline or recreate the
+binding. Settings persist across geometry replacements; each material keeps its
+own parameters. Triangle display settings still apply only to vertex-color
+draws.
+
+Validation happens before publishing state or replacing geometry. Rust checks
+finite strengths in `[0, 1]` and finite phases in `[0, 1)` on the `f32` values.
+TypeScript also validates the float32-rounded values, so a phase that rounds to
+1 is rejected. A malformed mesh, an invalid image in either slot or rejected
+parameters leave the accepted geometry, settings and any pending
+[014 texture load](#texture-sampling--014) intact. A successful distortion
+installation cancels a pending 014 load. A later valid color geometry,
+single-texture or pair installation replaces the distortion material. The new
+code is exported in `TextureErrorCode` as `INVALID_UV_DISTORTION_PARAMETERS`;
+texture and mesh errors keep their existing codes.
+
+| Condition | Rust `ViewError` | TypeScript code |
+|---|---|---|
+| Malformed mesh, indices or UVs | Existing mesh variants | `INVALID_INDEXED_MESH` |
+| Invalid image or exceeded image limit in color or noise | `InvalidTexture` | `INVALID_TEXTURE` |
+| Nonfinite strength or outside `[0, 1]` | `InvalidUvDistortionParameters` | `INVALID_UV_DISTORTION_PARAMETERS` |
+| Nonfinite phase, negative or outside `[0, 1)` after float32 rounding | `InvalidUvDistortionParameters` | `INVALID_UV_DISTORTION_PARAMETERS` |
+| Malformed parameters or non-boolean noise toggle in JS | Excluded by Rust types | `INVALID_UV_DISTORTION_PARAMETERS` |
+| Access after disposal | Excluded by ownership | `VIEW_DISPOSED` |
+
+### UV distortion examples
+
+The host supplies a mounted, resized view, an XY/UV mesh, an sRGB color image
+and a linear noise map. The examples install the material, set both axis
+strengths and phases, and toggle noise. Rejected calls in the TypeScript example
+throw `DeguError`.
+
+```rust
+use degu_gfx::{
+    TextureImage, TexturedMesh, UvDistortionParameters, View, ViewError,
+};
+
+fn draw_distortion(
+    view: &mut View,
+    mesh: TexturedMesh,
+    color: &[u8],
+    noise: &[u8],
+) -> Result<(), ViewError> {
+    let images = [TextureImage::decode(color)?, TextureImage::decode(noise)?];
+    view.set_uv_distortion_mesh(mesh, images)?;
+    view.set_uv_distortion_parameters(UvDistortionParameters {
+        strength: [0.04, 0.03],
+        phase: [0.25, 0.5],
+        noise_enabled: true,
+    })?;
+    view.draw(|| {})?;
+    view.set_uv_distortion_parameters(UvDistortionParameters {
+        strength: [0.04, 0.03],
+        phase: [0.25, 0.5],
+        noise_enabled: false,
+    })?;
+    view.draw(|| {})
+}
+```
+
+```ts
+import type { TexturedCanvasView, TexturedMesh } from "@degu-gfx/core";
+
+export function drawDistortion(
+  view: TexturedCanvasView,
+  mesh: TexturedMesh,
+  color: Uint8Array,
+  noise: Uint8Array,
+): void {
+  view.setUvDistortionMesh(mesh, color, noise);
+  view.setUvDistortionParameters({
+    strength: [0.04, 0.03],
+    phase: [0.25, 0.5],
+    noiseEnabled: true,
+  });
+  view.draw();
+  view.setUvDistortionParameters({
+    strength: [0.04, 0.03],
+    phase: [0.25, 0.5],
+    noiseEnabled: false,
+  });
+  view.draw();
+}
+```
+
+[Shared distortion shader](../../crates/degu-gfx/src/shaders/uv-distortion.wgsl) ·
+[Source assets and credits](../../demos/shared/textures/README.md)
+
 ## Sprites and alpha · 015
 
 ### Register and draw

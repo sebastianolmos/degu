@@ -60,6 +60,41 @@ developer confirmed all manual checks in the
 [Two samplers checklist](../demos/checklists/two-samplers.md) for native Rust,
 gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
 
+**019 UV distortion · Block 1** · Rust and TypeScript expose an opaque UV
+distortion main material with two texture-sampler pairs: an sRGB color view and
+a linear `Rgba8Unorm` noise view, both using Repeat and Linear sampling. The
+shared WGSL preset computes one-cycle X and Y waves from the opposite UV axis
+and phase, optionally averages each with its remapped noise channel, and shifts
+the color lookup. Typed parameters carry `[x, y]` strengths in `[0, 1]` UV
+units, phases in `[0, 1)` cycles and a noise toggle; defaults are zero strength,
+zero phase and noise off. Validation runs on the values that reach the uniform.
+Existing mesh and texture errors are reused plus `InvalidUvDistortionParameters`
+/ `INVALID_UV_DISTORTION_PARAMETERS`. Parameter changes write only a 24-byte
+uniform; geometry replacement preserves each material's settings and failed
+installations keep accepted state and pending texture loads. See the
+[public contract](api/contract.md#uv-distortion--019) and
+[paired examples](api/textures.md#uv-distortion--019).
+
+**019 block 1 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `cf45275` with the two pre-created lesson PNGs
+left untracked for block 2. Formatting, 66 workspace tests, three Rust
+doctests, both Clippy targets, both Wasm builds, TypeScript types and the
+production gallery build passed. All 15 [native GPU readbacks](../crates/degu-gfx/src/vertex_color.rs)
+passed on Intel UHD Graphics 630 with DX12, including
+`samples_uv_distortion_with_linear_noise_and_fixed_coverage`, which checks
+independent interior pixels for zero strength, per-axis displacement, phase
+changes, noise on and off at equal phases, and wraparound sampling, with fixed
+coverage and background in every variant. It also covers rejected parameters,
+an invalid second image, pending load semantics and return to 018 Split, Blend
+and independent filters. All 71 gallery tests passed, including the three
+[UV distortion facade tests](../apps/gallery/test/uv-distortion.test.mjs) with
+real Wasm and simulated WebGPU covering validation, view formats, bindings,
+uniform contents and redraws without new uploads. The
+[isolated package rehearsal](development/setup.md#run-isolated-consumers)
+passed eight tests with the reused target (42.8 s), including the packaged
+`uv-distortion.wgsl` and the installed Rust and TypeScript UV distortion
+contracts.
+
 **Open acceptance** · [Manual checks](verification/pending.md) cover the
 host refactor and 011–013. Record developer confirmation per item before
 advancing verified status.
