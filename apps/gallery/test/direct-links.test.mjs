@@ -99,7 +99,7 @@ for (const { key, title, clients } of catalog) {
       const firstOverlay = gpu.overlays.length;
       frame(100);
       assert.equal(gpu.clearColors.length, firstPass + 1, String(search));
-      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha", "scene-tree"].includes(key);
+      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha", "scene-tree", "moon-orbit"].includes(key);
       assert.equal(frames.size, animated ? 1 : 0);
       const hasExtent = ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"].includes(key);
       const extent = before.querySelector("#extent");
@@ -284,6 +284,9 @@ for (const { key, title, clients } of catalog) {
       } else if (key === "scene-tree") {
         assert.equal(gpu.drawTransforms.length - firstDraw, 7);
         await verifySceneTree(gpu, { after, canvas, frame, frames, open });
+      } else if (key === "moon-orbit") {
+        assert.equal(gpu.drawTransforms.length - firstDraw, 4);
+        await verifyMoonOrbit(gpu, { after, canvas, frame, frames, open });
       } else if (animated) {
         const initialPose = structuredClone(gpu.drawTransforms.slice(firstDraw));
         frame(150);
@@ -417,6 +420,223 @@ async function verifySceneTree(gpu, { after, canvas, frame, frames, open }) {
   await open(2);
   frame(10_000);
   assert.deepEqual(poses(), initial);
+  assert.equal(frames.size, 1);
+}
+
+async function verifyMoonOrbit(gpu, { after, canvas, frame, frames, open }) {
+  const control = (id) => after.querySelector(`#moon-orbit-${id}`);
+  const click = (id) => control(id).dispatchEvent(new Event("click"));
+  const change = (id, value) => {
+    const element = control(id);
+    element.value = value;
+    element.dispatchEvent(new Event("input"));
+  };
+  const poses = () => gpu.drawTransforms.slice(-4);
+  const state = () => control("state").textContent;
+  const near = (actual, expected, label) => {
+    assert.ok(Math.abs(actual - expected) < 1e-5, `${label}: ${actual} != ${expected}`);
+  };
+  function expectPose(pose, { x, y, origin }, label) {
+    near(pose[0], x[0], `${label} X.x`);
+    near(pose[1], x[1], `${label} X.y`);
+    near(pose[4], y[0], `${label} Y.x`);
+    near(pose[5], y[1], `${label} Y.y`);
+    near(pose[8], origin[0], `${label} origin.x`);
+    near(pose[9], origin[1], `${label} origin.y`);
+  }
+  function fit(sx, sy) {
+    const planet = (degrees, scale) => {
+      const radians = degrees * Math.PI / 180;
+      const cos = Math.cos(radians);
+      const sin = Math.sin(radians);
+      const x = [scale * cos * sx, scale * sin * sy];
+      const y = [-scale * sin * sx, scale * cos * sy];
+      return { x, y, origin: [0, 0] };
+    };
+    return {
+      guide: { x: [sx, 0], y: [0, sy], origin: [0, 0] },
+      planet,
+      marker(degrees, scale) {
+        const radians = degrees * Math.PI / 180;
+        return {
+          ...planet(degrees, scale),
+          origin: [0.15 * scale * Math.cos(radians) * sx, 0.15 * scale * Math.sin(radians) * sy],
+        };
+      },
+      moon(radians) {
+        const cos = Math.cos(radians);
+        const sin = Math.sin(radians);
+        return {
+          x: [cos * sx, sin * sy],
+          y: [-sin * sx, cos * sy],
+          origin: [0.75 * cos * sx, 0.75 * sin * sy],
+        };
+      },
+    };
+  }
+  function expectAll(current, shape, degrees, scale, phase, label) {
+    expectPose(current[0], shape.guide, `${label} guide`);
+    expectPose(current[1], shape.planet(degrees, scale), `${label} planet`);
+    expectPose(current[2], shape.marker(degrees, scale), `${label} marker`);
+    expectPose(current[3], shape.moon(phase), `${label} moon`);
+  }
+  const running = "Planet rotation 0° · Planet scale 1.00× · Center distance 0.75 · Running";
+  const paused = "Planet rotation 90° · Planet scale 0.50× · Center distance 0.75 · Paused";
+
+  const initial = poses();
+  assert.deepEqual(gpu.draws.slice(-4), [
+    ["triangle-list", 384], ["triangle-list", 192],
+    ["triangle-list", 192], ["triangle-list", 192],
+  ]);
+  const bindings = gpu.drawBindings.slice(-4);
+  for (const key of ["vertex", "index", "uniform"]) {
+    assert.equal(new Set(bindings.map((binding) => binding[key])).size, 4, key);
+  }
+  const unit = fit(1, 1);
+  expectAll(initial, unit, 0, 1, 0, "initial");
+  assert.equal(state(), running);
+
+  for (let i = 1; i <= 10; i++) frame(100 + i * 100);
+  const quarter = poses();
+  expectPose(quarter[0], unit.guide, "quarter guide");
+  expectPose(quarter[1], unit.planet(0, 1), "quarter planet");
+  expectPose(quarter[2], unit.marker(0, 1), "quarter marker");
+  expectPose(quarter[3], unit.moon(Math.PI / 2), "quarter moon");
+  assert.match(state(), /Center distance 0\.75 · Running$/);
+
+  click("pause");
+  assert.equal(control("pause").textContent, "Resume orbit");
+  frame(1200);
+  assert.equal(frames.size, 0);
+  const held = poses();
+  expectPose(held[3], unit.moon(Math.PI / 2), "paused moon");
+
+  change("rotation", "90");
+  assert.equal(control("rotation").value, "90");
+  assert.equal(state(),
+    "Planet rotation 90° · Planet scale 1.00× · Center distance 0.75 · Paused");
+  frame(1300);
+  assert.equal(frames.size, 0);
+  let current = poses();
+  expectPose(current[1], unit.planet(90, 1), "rotated planet");
+  expectPose(current[2], unit.marker(90, 1), "rotated marker");
+  assert.deepEqual(current[0], held[0]);
+  assert.deepEqual(current[3], held[3]);
+
+  change("scale", "1.5");
+  assert.equal(control("scale").value, "1.5");
+  assert.equal(state(),
+    "Planet rotation 90° · Planet scale 1.50× · Center distance 0.75 · Paused");
+  frame(1400);
+  current = poses();
+  expectPose(current[1], unit.planet(90, 1.5), "expanded planet");
+  expectPose(current[2], unit.marker(90, 1.5), "expanded marker");
+  assert.deepEqual(current[0], held[0]);
+  assert.deepEqual(current[3], held[3]);
+
+  change("scale", "0.5");
+  frame(1500);
+  const half = poses();
+  expectPose(half[1], unit.planet(90, 0.5), "shrunk planet");
+  expectPose(half[2], unit.marker(90, 0.5), "shrunk marker");
+  assert.deepEqual(half[0], held[0]);
+  assert.deepEqual(half[3], held[3]);
+  assert.equal(state(), paused);
+
+  change("rotation", "7");
+  assert.equal(control("rotation").value, "90");
+  change("scale", "NaN");
+  assert.equal(control("scale").value, "0.5");
+  change("scale", "2");
+  assert.equal(control("scale").value, "0.5");
+  frame(1600);
+  assert.equal(frames.size, 0);
+  assert.deepEqual(poses(), half);
+  assert.equal(state(), paused);
+
+  click("pause");
+  assert.equal(control("pause").textContent, "Pause orbit");
+  frame(6000);
+  assert.deepEqual(poses(), half, "resuming starts from the held pose");
+  assert.equal(frames.size, 1);
+  frame(6050);
+  expectAll(poses(), unit, 90, 0.5, Math.PI / 2 + 0.05 * Math.PI / 2, "resumed");
+
+  click("reset");
+  assert.equal(control("rotation").value, "0");
+  assert.equal(control("scale").value, "1");
+  assert.equal(control("pause").textContent, "Pause orbit");
+  assert.equal(state(), running);
+  frame(7000);
+  assert.deepEqual(poses(), initial);
+  assert.equal(frames.size, 1);
+
+  click("pause");
+  frame(7100);
+  assert.equal(frames.size, 0);
+  let size = [600, 300];
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: size[0], height: size[1] });
+  window.dispatchEvent(new Event("resize"));
+  assert.equal(frames.size, 1);
+  frame(7200);
+  assert.equal(frames.size, 0);
+  const wide = fit(0.5, 1);
+  expectAll(poses(), wide, 0, 1, 0, "wide");
+  near(poses()[0][0] * size[0], poses()[0][5] * size[1], "wide pixel scale");
+  assert.equal(state(),
+    "Planet rotation 0° · Planet scale 1.00× · Center distance 0.75 · Paused");
+
+  size = [300, 600];
+  window.dispatchEvent(new Event("resize"));
+  frame(7300);
+  assert.equal(frames.size, 0);
+  const tall = fit(1, 0.5);
+  expectAll(poses(), tall, 0, 1, 0, "tall");
+  near(poses()[0][0] * size[0], poses()[0][5] * size[1], "tall pixel scale");
+  assert.equal(state(),
+    "Planet rotation 0° · Planet scale 1.00× · Center distance 0.75 · Paused");
+
+  const drawCount = gpu.draws.length;
+  size = [0, 600];
+  window.dispatchEvent(new Event("resize"));
+  frame(7400, "Rendering paused at zero size.");
+  assert.equal(gpu.draws.length, drawCount);
+  assert.equal(frames.size, 0);
+  size = [300, 600];
+  window.dispatchEvent(new Event("resize"));
+  frame(7500);
+  assert.equal(frames.size, 0);
+  expectAll(poses(), tall, 0, 1, 0, "after zero size");
+  assert.equal(state(),
+    "Planet rotation 0° · Planet scale 1.00× · Center distance 0.75 · Paused");
+
+  click("pause");
+  frame(8000);
+  assert.equal(frames.size, 1);
+  expectAll(poses(), tall, 0, 1, 0, "running after resize");
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(frames.size, 0);
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(frames.size, 1);
+  frame(15_000);
+  assert.equal(frames.size, 1);
+  expectAll(poses(), tall, 0, 1, 0, "visible without hidden time");
+  frame(15_100);
+  expectAll(poses(), tall, 0, 1, 0.1 * Math.PI / 2, "visibility then advance");
+  assert.equal(frames.size, 1);
+
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 128, height: 128 });
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(frames.size, 0);
+  assert.ok(["rotation", "scale", "pause", "reset"].every((id) => control(id).disabled));
+  await open(2);
+  frame(20_000);
+  assert.deepEqual(poses(), initial);
+  assert.equal(control("rotation").value, "0");
+  assert.equal(control("scale").value, "1");
+  assert.equal(state(), running);
   assert.equal(frames.size, 1);
 }
 

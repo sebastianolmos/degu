@@ -4,6 +4,7 @@ pub(crate) mod indexed_quad;
 pub(crate) mod input_recovery;
 pub(crate) mod local_world_axes;
 pub(crate) mod minimal_inspector;
+pub(crate) mod moon_orbit;
 pub(crate) mod orthographic_view;
 pub(crate) mod pivot;
 pub(crate) mod planar_primitives;

@@ -15,5 +15,6 @@ export const typescriptScenes = {
   "independent-clocks": () => import("@degu-gfx/demo-typescript/independent-clocks").then((scene) => scene.mountIndependentClocks),
   "sprites-and-alpha": () => import("@degu-gfx/demo-typescript/sprites-and-alpha").then((scene) => scene.mountSpritesAndAlpha),
   "scene-tree": () => import("@degu-gfx/demo-typescript/scene-tree").then((scene) => scene.mountSceneTree),
+  "moon-orbit": () => import("@degu-gfx/demo-typescript/moon-orbit").then((scene) => scene.mountMoonOrbit),
   "texture-sampling": () => import("@degu-gfx/demo-typescript/texture-sampling").then((scene) => scene.mountTextureSampling),
 };

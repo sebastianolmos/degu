@@ -15,6 +15,7 @@ export const lessonPanels = new Map([
   ["independent-clocks", () => import("./lessons/independent-clocks.mjs")],
   ["sprites-and-alpha", () => import("./lessons/sprites-and-alpha.mjs")],
   ["scene-tree", () => import("./lessons/scene-tree.mjs")],
+  ["moon-orbit", () => import("./lessons/moon-orbit.mjs")],
   ["texture-sampling", () => import("./lessons/texture-sampling.mjs")],
 ]);
 

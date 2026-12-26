@@ -1,16 +1,19 @@
 # Current state
 
-**Last verified** · 016 [Scene tree](../demos/checklists/scene-tree.md).
+**Last verified** · 017 [Moon orbit](../demos/checklists/moon-orbit.md).
 The developer confirmed all manual checks for native Rust, gallery Rust/Wasm
 and TypeScript, and standalone Rust/Wasm.
 
-**Previous acceptance** · On 2026-12-26, the developer confirmed the manual checks for 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
+**Previous acceptance** · On 2026-12-26, the developer confirmed the manual checks for 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 
-**Latest implementation** · 016 [Scene tree](../demos/checklists/scene-tree.md)
+**Latest implementation** · 017 [Moon orbit](../demos/checklists/moon-orbit.md)
 is integrated in native Rust, gallery Rust/Wasm and TypeScript, and
-standalone Rust/Wasm. Two vehicles share geometry and each has its own tree
-nodes. Four wheels share a phase. The selection ring and readout follow
-the selected wheel's world origin.
+standalone Rust/Wasm. A shared center has independent planet and orbit
+branches. The planet branch carries rotation and uniform scale with a marker
+child; the orbit branch carries the phase with the moon at radius 0.75.
+Four procedural meshes draw in guide, planet, marker and moon order. Pausing,
+rotating or scaling the planet, resuming, resets, resize and hidden time keep
+the lunar orbit radius and guide fixed.
 
 **Open acceptance** · [Manual checks](verification/pending.md) cover the
 host refactor and 011–013. Record developer confirmation per item before
@@ -46,5 +49,27 @@ The rebuilt demo Wasm has SHA-256 prefix `dafff1b79e65`. The bridge Wasm
 matched block 1 (`67a8299828c8`), and the library, distribution and render
 inputs were unchanged in block 2. The isolated-package and SCN2 readback
 evidence still applies.
+
+**017 Moon orbit · Block 1** · The lesson composes the two branches through
+the existing scene tree and circle primitives in Rust and TypeScript. No
+library contract changed. See the
+[manual checklist](../demos/checklists/moon-orbit.md).
+
+**017 block 1 verification** · Windows, Rust 1.100.1 and Node 26.13.1,
+working tree based on `1046180`. Formatting, 27 demo tests including four
+moon orbit scene tests, the native build and both Clippy targets passed. The
+rebuilt demo Wasm has SHA-256 prefix `f03c4368a47d609d`, and the bridge Wasm
+still matches its unchanged inputs (`67a8299828c8`). The
+[panel test](../apps/gallery/test/moon-orbit-controls.test.mjs) and
+[direct-link test](../apps/gallery/test/direct-links.test.mjs) passed for
+gallery Rust/Wasm, gallery TypeScript and standalone Rust/Wasm with real Wasm
+and simulated WebGPU. They check four submissions in guide, planet, marker
+and moon order, quarter-turn phases from controlled frames, paused edits at
+both scale extremes, rejected values, pause, resume, reset, 600×300 and
+300×600 fit, zero-size and visibility recovery, and remount. `npm.cmd run
+verify:web` passed type checking, the production build and 61 tests. The core,
+distribution and render inputs did not change, so the prior scene tree tests,
+readbacks and isolated package evidence remain applicable. The developer
+confirmed the manual checklist for the four clients.
 
 **Next request** · Start additional work only on request.
