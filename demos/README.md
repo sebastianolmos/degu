@@ -107,6 +107,7 @@ count. Existing host lifecycle and registration cover this control.
 | 012 | `minimal-inspector` | [Minimal inspector](#minimal-inspector) |
 | 013 | `independent-clocks` | [Independent clocks](#independent-clocks) |
 | 014 | `texture-sampling` | [Texture sampling](checklists/texture-sampling.md) |
+| 015 | `sprites-and-alpha` | [Sprites and alpha](checklists/sprites-and-alpha.md) |
 
 ## Browser host regression
 

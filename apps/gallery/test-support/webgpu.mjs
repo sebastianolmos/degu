@@ -32,7 +32,11 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
   const textureUploads = [];
   const textureBindings = [];
   const uvScales = [];
+  const spriteWrites = [];
   let topology;
+  let boundPipeline;
+  let boundMaterial;
+  let boundParameters;
   let boundVertex;
   let boundIndex;
   let boundTransform;
@@ -59,6 +63,12 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
         const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         uvScales.push([payload.getFloat32(0, true), payload.getFloat32(4, true)]);
       }
+      if (buffer.label === "Sprite parameters") {
+        assert.equal(bytes.byteLength, 16);
+        const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        buffer.parameters = Array.from({ length: 4 }, (_, i) => payload.getFloat32(i * 4, true));
+        spriteWrites.push(buffer.parameters);
+      }
     },
     writeTexture({ texture }, bytes) {
       if (texture.label === "Texture image") textureUploads.push(Uint8Array.from(bytes));
@@ -71,12 +81,19 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
     },
     setPipeline(pipeline) {
       topology = pipeline.topology;
+      boundPipeline = pipeline;
     },
     setVertexBuffer(_slot, buffer) {
       boundVertex = buffer;
     },
     setBindGroup(slot, group) {
+      if (slot === 2) {
+        boundParameters = group?.entries[0].resource.buffer;
+        if (group) assert.equal(boundParameters.label, "Sprite parameters");
+        return;
+      }
       if (slot === 1) {
+        boundMaterial = group;
         if (group) textureBindings.push(group.entries.map((entry) => entry.resource));
         return;
       }
@@ -96,7 +113,11 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
     drawIndexed(count) {
       draws.push([topology, count]);
       drawTransforms.push(boundTransform.transform);
-      drawBindings.push({ vertex: boundVertex, index: boundIndex, uniform: boundTransform });
+      drawBindings.push({
+        vertex: boundVertex, index: boundIndex, uniform: boundTransform,
+        pipeline: boundPipeline, material: boundMaterial,
+        spriteBuffer: boundParameters, sprite: boundParameters?.parameters,
+      });
     },
     draw(count) {
       draws.push([topology, count]);
@@ -118,9 +139,9 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
     createBindGroup: (descriptor) => descriptor,
     createPipelineLayout: (descriptor) => descriptor,
     createShaderModule: () => ({}),
-    createRenderPipeline: ({ primitive, fragment }) => {
+    createRenderPipeline: ({ primitive, fragment, depthStencil }) => {
       pipelineFormats.push(fragment.targets[0].format);
-      return { topology: primitive.topology };
+      return { topology: primitive.topology, entry: fragment.entryPoint, blend: fragment.targets[0].blend, depthStencil };
     },
     createCommandEncoder: () => ({
       label: "",
@@ -162,5 +183,5 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
   });
   return { canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
     configurations, attachmentFormats, pipelineFormats, clearColors, scissors, overlays,
-    textureUploads, textureBindings, uvScales };
+    textureUploads, textureBindings, uvScales, spriteWrites };
 }

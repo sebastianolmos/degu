@@ -53,6 +53,12 @@ view.releaseMesh(mesh);
 See the [Rust and TypeScript examples](textures.md#rust-and-typescript-examples)
 for loading and drawing a textured mesh with Repeat and Nearest sampling.
 
+## Sprites and alpha
+
+The [Rust and TypeScript sprite examples](textures.md#sprite-examples)
+draw two overlapping quads from one image. Reverse their order, reflect
+one and compare partial transparency with a cutout.
+
 ## 2D inspection
 
 On a mounted view with main geometry, apply the same world-to-clip correction

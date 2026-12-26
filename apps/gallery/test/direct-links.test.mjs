@@ -57,7 +57,7 @@ for (const { key, title, clients } of catalog) {
     globalThis.fetch = async (url, options) => {
       const path = new URL(url, "https://example.test/degu/gallery/").pathname;
       const name = path.split("/").at(-1);
-      if (/^texture-sampling(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
+      if (/^(?:texture-sampling|sprites-and-alpha-(?:ground|fish))(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
         const asset = output.find(({ fileName }) => fileName.split("/").at(-1) === name);
         assert.equal(asset?.type, "asset", path);
         textureRequests.push({ name, signal: options.signal });
@@ -90,14 +90,16 @@ for (const { key, title, clients } of catalog) {
       if (["input-recovery", "orthographic-view", "minimal-inspector", "independent-clocks"].includes(key)) {
         canvas.getBoundingClientRect = () => rect;
       }
+      const textureCount = gpu.textureUploads.length;
       await open(1);
       assert.equal(document.title, `DEGU | ${title}`);
+      if (key === "sprites-and-alpha") await new Promise(setImmediate);
       const firstPass = gpu.clearColors.length;
       const firstDraw = gpu.drawTransforms.length;
       const firstOverlay = gpu.overlays.length;
       frame(100);
       assert.equal(gpu.clearColors.length, firstPass + 1, String(search));
-      const animated = ["pivot", "four-clocks", "independent-clocks"].includes(key);
+      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha"].includes(key);
       assert.equal(frames.size, animated ? 1 : 0);
       const hasExtent = ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"].includes(key);
       const extent = before.querySelector("#extent");
@@ -199,6 +201,86 @@ for (const { key, title, clients } of catalog) {
           after, canvas, frame, frames, open, mode, textureRequests,
           interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
         });
+      } else if (key === "sprites-and-alpha") {
+        const control = (name) => after.querySelector(`#sprite-${name}`);
+        const click = (name) => control(name).dispatchEvent(new Event("click"));
+        const pose = () => gpu.drawTransforms.slice(-3).map((m) => m.slice(8, 10).map((n) => n || 0));
+        const sprites = () => gpu.drawBindings.slice(-2);
+        const initial = pose();
+        const uploads = gpu.textureUploads.length;
+        assert.equal(uploads - textureCount, 2);
+        const quad = sprites()[0].vertex;
+        assert.equal(gpu.drawTransforms.length - firstDraw, 3);
+        assert.deepEqual(initial, [[0, 0], [Math.fround(-0.2), 0], [Math.fround(0.2), 0]]);
+        assert.equal(sprites()[1].vertex, quad);
+        assert.equal(sprites()[0].material, sprites()[1].material);
+        assert.equal(gpu.textureUploads.at(-2).length, 64 * 64 * 4);
+        assert.equal(gpu.textureUploads.at(-1).length, 160 * 96 * 4);
+        assert.equal(gpu.drawBindings.at(-3).material.entries[1].resource.addressModeU, "repeat");
+        for (let i = 1; i <= 10; i++) frame(100 + i * 100);
+        const moving = pose();
+        assert.ok(Math.abs(moving[1][1] - 0.1) < 1e-6);
+        assert.ok(Math.abs(moving[2][1] + 0.1) < 1e-6);
+        click("pause");
+        click("order");
+        click("flip");
+        control("alpha").value = "cutout";
+        control("alpha").dispatchEvent(new Event("change"));
+        control("filter").value = "nearest";
+        control("filter").dispatchEvent(new Event("change"));
+        frame(1200);
+        assert.deepEqual(pose(), [moving[0], moving[2], moving[1]]);
+        assert.deepEqual(sprites().map(({ sprite, pipeline }) => [sprite[3], pipeline.entry]), [[0, "cutout"], [1, "cutout"]]);
+        assert.ok(sprites().every(({ material }) => material.entries[1].resource.magFilter === "nearest"));
+        assert.equal(frames.size, 0);
+        canvas.getBoundingClientRect = () => ({ width: 0, height: 128 });
+        window.dispatchEvent(new Event("resize"));
+        const count = gpu.draws.length;
+        frame(1300, "Rendering paused at zero size.");
+        assert.equal(gpu.draws.length, count);
+        canvas.getBoundingClientRect = () => ({ width: 256, height: 128 });
+        window.dispatchEvent(new Event("resize"));
+        frame(1400);
+        assert.equal(gpu.drawTransforms.at(-1)[0], 0.5);
+        assert.equal(gpu.drawTransforms.at(-1)[5], Math.fround(0.6));
+        assert.equal(frames.size, 0);
+        click("reset");
+        frame(1500);
+        assert.deepEqual(pose().map((m) => m[1]), [0, 0, 0]);
+        assert.ok(sprites().every(({ sprite, pipeline, vertex }) => sprite[3] === 0 && pipeline.entry === "blend" && vertex === quad));
+        assert.equal(gpu.textureUploads.length, uploads);
+        window.dispatchEvent(new Event("pagehide"));
+        await open(2);
+        await new Promise(setImmediate);
+        frame(10_000);
+        assert.deepEqual(pose().map((m) => m[1]), [0, 0, 0]);
+        assert.match(control("state").textContent, /A \u2192 B.*Blend.*Linear.*Running/);
+        assert.equal(frames.size, 1);
+        if (mode === "typescript") {
+          window.dispatchEvent(new Event("pagehide"));
+          fetchTexture = (asset) => asset.fileName.includes("-fish")
+            ? new Response(null, { status: 404 }) : serveTexture(asset);
+          const drawCount = gpu.draws.length;
+          await open(3);
+          await new Promise(setImmediate);
+          assert.match(status.textContent, /fish texture/);
+          assert.equal(control("pause").disabled, true);
+          assert.equal(frames.size, 0);
+          assert.equal(gpu.draws.length, drawCount);
+
+          const delayed = Promise.withResolvers();
+          fetchTexture = () => delayed.promise;
+          await open(4);
+          const request = textureRequests.at(-1);
+          assert.equal(request.signal.aborted, false);
+          window.dispatchEvent(new Event("pagehide"));
+          assert.equal(request.signal.aborted, true);
+          delayed.resolve(new Response(null, { status: 404 }));
+          await new Promise(setImmediate);
+          assert.equal(frames.size, 0);
+          assert.equal(gpu.draws.length, drawCount);
+          fetchTexture = serveTexture;
+        }
       } else if (animated) {
         const initialPose = structuredClone(gpu.drawTransforms.slice(firstDraw));
         frame(150);

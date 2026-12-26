@@ -1,0 +1,217 @@
+use std::collections::BTreeMap;
+
+use crate::{
+    TextureFilter, TextureImage, Transform2d, ViewError,
+    shared_draws::next_id,
+    sprite_draw::{SpriteImage, SpriteRenderer},
+    vertex_color::VertexColorPipelines,
+};
+
+/// An image registered in one view. Copying the ID does not extend the image's lifetime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SpriteImageId(u64);
+
+/// How a sprite contributes to the pixels already drawn beneath it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpriteAlpha {
+    /// Composite premultiplied linear color over the destination.
+    Blend,
+    /// Discard samples below 0.5 alpha and write the remaining colors as opaque.
+    Cutout,
+}
+
+/// One draw of a centered unit square with the full image, top left at UV (0, 0).
+/// The view draws these in slice order without depth testing or depth writes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sprite2d {
+    pub image: SpriteImageId,
+    /// Maps the unit square to clip space independently of the main geometry.
+    pub transform: Transform2d,
+    /// Linear RGB multiplier in [0, 1]. White preserves the original color.
+    pub tint: [f32; 3],
+    /// Sample 1 - U instead of U without moving the quad.
+    pub flip_x: bool,
+    pub alpha: SpriteAlpha,
+    /// Sprites always clamp to the image edges.
+    pub filter: TextureFilter,
+}
+
+#[derive(Default)]
+pub(crate) struct Sprites {
+    images: BTreeMap<SpriteImageId, SpriteImage>,
+    draws: Vec<Sprite2d>,
+    renderer: Option<Box<SpriteRenderer>>,
+}
+
+impl Sprites {
+    pub(crate) fn register(
+        &mut self,
+        image: TextureImage,
+        limit: u32,
+    ) -> Result<SpriteImageId, ViewError> {
+        image.check_dimensions(limit)?;
+        let id = SpriteImageId(next_id()?);
+        self.images.insert(id, SpriteImage::Pending(image));
+        Ok(id)
+    }
+
+    pub(crate) fn release(&mut self, id: SpriteImageId) -> Result<(), ViewError> {
+        if self.draws.iter().any(|draw| draw.image == id) {
+            return Err(ViewError::SpriteImageInUse);
+        }
+        self.images
+            .remove(&id)
+            .ok_or(ViewError::InvalidSpriteImageId)?;
+        Ok(())
+    }
+
+    pub(crate) fn set(&mut self, draws: &[Sprite2d]) -> Result<(), ViewError> {
+        // Validate the entire replacement before changing either order or resource users.
+        for (index, draw) in draws.iter().enumerate() {
+            if !self.images.contains_key(&draw.image) {
+                return Err(ViewError::InvalidSpriteImageId);
+            }
+            if !draw.transform.is_finite() {
+                return Err(ViewError::InvalidTransform2d);
+            }
+            if !draw.tint.iter().all(|v| (0.0..=1.0).contains(v)) {
+                return Err(ViewError::InvalidSprite { index });
+            }
+        }
+        self.draws.clear();
+        self.draws.extend_from_slice(draws);
+        Ok(())
+    }
+
+    pub(crate) fn has_draws(&self) -> bool {
+        !self.draws.is_empty()
+    }
+
+    pub(crate) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &VertexColorPipelines,
+        format: wgpu::TextureFormat,
+    ) {
+        if !self.has_draws() {
+            return;
+        }
+        let renderer = self
+            .renderer
+            .get_or_insert_with(|| Box::new(SpriteRenderer::new(device, &pipelines.bindings)));
+        renderer.prepare(
+            device,
+            queue,
+            pipelines,
+            format,
+            &mut self.images,
+            &self.draws,
+        );
+    }
+
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if self.has_draws() {
+            self.renderer
+                .as_ref()
+                .expect("prepared sprites")
+                .draw(pass, &self.images, &self.draws);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{ImageEncoder, codecs::png::PngEncoder};
+
+    fn image() -> TextureImage {
+        let mut bytes = Vec::new();
+        PngEncoder::new(&mut bytes)
+            .write_image(&[255; 8], 2, 1, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        TextureImage::decode(&bytes).unwrap()
+    }
+
+    #[test]
+    fn sprite_replacement_validates_every_draw_before_changing_order_or_image_users() {
+        let mut sprites = Sprites::default();
+        assert!(matches!(
+            sprites.register(image(), 1),
+            Err(ViewError::InvalidTexture(_))
+        ));
+        let first = sprites.register(image(), 2).unwrap();
+        let next = sprites.register(image(), 2).unwrap();
+        let foreign = Sprites::default().register(image(), 2).unwrap();
+        let a = Sprite2d {
+            image: first,
+            transform: Transform2d::IDENTITY,
+            tint: [1.0; 3],
+            flip_x: false,
+            alpha: SpriteAlpha::Blend,
+            filter: TextureFilter::Linear,
+        };
+        let b = Sprite2d {
+            flip_x: true,
+            tint: [0.0, 0.5, 1.0],
+            ..a
+        };
+        let mut input = [a, b];
+        sprites.set(&input).unwrap();
+        input.reverse();
+        assert_eq!(sprites.draws, [a, b]);
+        sprites.set(&input).unwrap();
+        let new = Sprite2d { image: next, ..a };
+        for v in [-0.1, 1.1, f32::NAN, f32::INFINITY] {
+            let invalid = Sprite2d {
+                tint: [1.0, v, 0.0],
+                ..a
+            };
+            assert!(matches!(
+                sprites.set(&[new, invalid]),
+                Err(ViewError::InvalidSprite { index: 1 })
+            ));
+        }
+        let invalid = Sprite2d {
+            transform: Transform2d::from_translation([0.0, f32::NAN]),
+            ..a
+        };
+        assert!(matches!(
+            sprites.set(&[new, invalid]),
+            Err(ViewError::InvalidTransform2d)
+        ));
+        assert!(matches!(
+            sprites.set(&[
+                new,
+                Sprite2d {
+                    image: foreign,
+                    ..a
+                }
+            ]),
+            Err(ViewError::InvalidSpriteImageId)
+        ));
+        assert_eq!(sprites.draws, [b, a]);
+        assert!(matches!(
+            sprites.release(first),
+            Err(ViewError::SpriteImageInUse)
+        ));
+        assert!(matches!(
+            sprites.release(foreign),
+            Err(ViewError::InvalidSpriteImageId)
+        ));
+        sprites.release(next).unwrap();
+        assert!(matches!(
+            sprites.set(&[new]),
+            Err(ViewError::InvalidSpriteImageId)
+        ));
+        assert_eq!(sprites.draws, [b, a]);
+        sprites.set(&[]).unwrap();
+        assert!(!sprites.has_draws());
+        sprites.release(first).unwrap();
+        assert_ne!(sprites.register(image(), 2).unwrap(), first);
+        assert!(matches!(
+            sprites.release(first),
+            Err(ViewError::InvalidSpriteImageId)
+        ));
+    }
+}

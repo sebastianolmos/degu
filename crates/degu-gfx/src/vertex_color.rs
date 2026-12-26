@@ -50,7 +50,7 @@ pub(crate) struct VertexColorGeometry {
 }
 
 pub(crate) struct VertexColorPipelines {
-    bindings: wgpu::BindGroupLayout,
+    pub(crate) bindings: wgpu::BindGroupLayout,
     layout: wgpu::PipelineLayout,
     fill: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     lines: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
@@ -172,7 +172,7 @@ pub(crate) struct DrawTransform {
 
 impl DrawTransform {
     pub(crate) fn set(&mut self, value: Transform2d) -> Result<(), ViewError> {
-        if !value.to_columns().into_iter().flatten().all(f32::is_finite) {
+        if !value.is_finite() {
             return Err(ViewError::InvalidTransform2d);
         }
         self.dirty |= self.value != value;
@@ -596,6 +596,7 @@ mod tests {
     struct Layers<'a> {
         guides: Option<&'a mut VertexColorDraw>,
         shared: Option<&'a mut SharedDraws>,
+        sprites: Option<&'a mut crate::sprites::Sprites>,
         inspection: Option<&'a mut InspectionDraw>,
         clip: Option<PixelRect>,
         #[cfg(feature = "controls")]
@@ -611,6 +612,7 @@ mod tests {
         let instance = wgpu::Instance::new(descriptor);
         let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
             .expect("a native graphics adapter is required");
+        eprintln!("Readback adapter: {:?}", adapter.get_info());
         let (device, queue) =
             pollster::block_on(adapter.request_device(&Default::default())).unwrap();
         (device, queue)
@@ -661,6 +663,7 @@ mod tests {
         Layers {
             mut guides,
             mut shared,
+            mut sprites,
             mut inspection,
             clip,
             #[cfg(feature = "controls")]
@@ -701,6 +704,9 @@ mod tests {
         if let Some(shared) = &mut shared {
             shared.prepare(device, queue, &mut pipelines, format, TriangleDisplay::Fill);
         }
+        if let Some(sprites) = &mut sprites {
+            sprites.prepare(device, queue, &pipelines, format);
+        }
         if let Some(guides) = &mut guides {
             guides.prepare(device, queue, &mut pipelines, format);
         }
@@ -733,6 +739,9 @@ mod tests {
                 draw.draw(&mut pass, &pipelines);
                 if let Some(shared) = shared {
                     shared.draw(&mut pass, &pipelines, TriangleDisplay::Fill);
+                }
+                if let Some(sprites) = sprites {
+                    sprites.draw(&mut pass);
                 }
                 if let Some(inspection) = inspection {
                     inspection.draw_axes(&mut pass, &pipelines, draw);
@@ -783,6 +792,186 @@ mod tests {
     fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 4] {
         let start = y * 256 + x * 4;
         pixels[start..start + 4].try_into().unwrap()
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn composites_sprites_in_order_with_clean_edges_and_cutout() {
+        use crate::{Sprite2d, SpriteAlpha, TextureFilter, TexturedVertex, sprites::Sprites};
+        use image::{ImageEncoder, codecs::png::PngEncoder};
+
+        fn row(pixels: &[[u8; 4]]) -> TextureImage {
+            let mut bytes = Vec::new();
+            PngEncoder::new(&mut bytes)
+                .write_image(
+                    pixels.as_flattened(),
+                    pixels.len() as u32,
+                    1,
+                    image::ExtendedColorType::Rgba8,
+                )
+                .unwrap();
+            TextureImage::decode(&bytes).unwrap()
+        }
+        fn check(actual: [u8; 4], expected: [u8; 4]) {
+            assert!(
+                actual
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| a.abs_diff(b) <= 2),
+                "expected {expected:?}, read {actual:?}"
+            );
+        }
+
+        let (device, queue) = test_device();
+        let mut sprites = Sprites::default();
+        let half = sprites.register(row(&[[255, 255, 255, 128]]), 64).unwrap();
+        let fringe = sprites
+            .register(row(&[[255, 0, 0, 255], [0, 255, 0, 0]]), 64)
+            .unwrap();
+        let ramp = sprites
+            .register(row(&[0, 127, 128, 255].map(|a| [255, 255, 255, a])), 64)
+            .unwrap();
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let mut render = |draws: &[Sprite2d]| {
+            sprites.set(draws).unwrap();
+            read_target_pixels(
+                &device,
+                &queue,
+                &mut VertexColorDraw::default(),
+                Layers {
+                    sprites: Some(&mut sprites),
+                    ..Default::default()
+                },
+                format,
+                wgpu::Color::BLACK,
+            )
+        };
+
+        let full = Transform2d::from_columns([[2.0, 0.0], [0.0, 2.0], [0.0, 0.0]]);
+        let red = Sprite2d {
+            image: half,
+            transform: full,
+            tint: [1.0, 0.0, 0.0],
+            flip_x: false,
+            alpha: SpriteAlpha::Blend,
+            filter: TextureFilter::Nearest,
+        };
+        let blue = Sprite2d {
+            tint: [0.0, 0.0, 1.0],
+            ..red
+        };
+        // Over opaque black: 0.5 linear encodes to 188 and 0.25 to 137.
+        check(pixel(&render(&[red]), 32, 31), [188, 0, 0, 255]);
+        check(pixel(&render(&[red, blue]), 32, 31), [137, 0, 188, 255]);
+        check(pixel(&render(&[blue, red]), 32, 31), [188, 0, 137, 255]);
+        let green = Sprite2d {
+            tint: [0.0, 1.0, 0.0],
+            alpha: SpriteAlpha::Cutout,
+            ..red
+        };
+        check(
+            pixel(&render(&[red, green, blue]), 32, 31),
+            [0, 187, 188, 255],
+        );
+
+        let cut = Sprite2d {
+            image: ramp,
+            ..green
+        };
+        let pixels = render(&[cut]);
+        for x in [8, 24] {
+            check(pixel(&pixels, x, 32), [0, 0, 0, 255]);
+        }
+        for x in [40, 56] {
+            check(pixel(&pixels, x, 32), [0, 255, 0, 255]);
+        }
+
+        // Shift half a target pixel so the center of pixel 32 samples exactly U = 0.5.
+        let edge = Sprite2d {
+            image: fringe,
+            tint: [1.0; 3],
+            filter: TextureFilter::Linear,
+            transform: full.then(Transform2d::from_translation([1.0 / 64.0, 0.0])),
+            ..red
+        };
+        check(pixel(&render(&[edge]), 32, 31), [188, 0, 0, 255]);
+        check(
+            pixel(
+                &render(&[Sprite2d {
+                    alpha: SpriteAlpha::Cutout,
+                    ..edge
+                }]),
+                32,
+                31,
+            ),
+            [255, 0, 0, 255],
+        );
+
+        // Two placements of the same image must retain independent UVs and transforms.
+        let left = Sprite2d {
+            transform: Transform2d::from_translation([-0.5, 0.0]),
+            ..cut
+        };
+        let right = Sprite2d {
+            transform: Transform2d::from_translation([0.5, 0.0]),
+            flip_x: true,
+            ..cut
+        };
+        let pixels = render(&[left, right]);
+        for x in [4, 60] {
+            check(pixel(&pixels, x, 32), [0, 0, 0, 255]);
+        }
+        for x in [28, 36] {
+            check(pixel(&pixels, x, 32), [0, 255, 0, 255]);
+        }
+
+        // A translucent PNG remains opaque in the main draw. Sprites obey the
+        // scene clip, but a guide can still draw over or outside that clip.
+        let mut main = VertexColorDraw::default();
+        let vertices =
+            [[-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0], [1.0, 1.0]].map(|position| TexturedVertex {
+                position,
+                uv: [0.5, 0.5],
+            });
+        main.set_textured_mesh(
+            &device,
+            &queue,
+            TexturedMesh::from_parts(vertices, [0, 1, 2, 0, 2, 3]).unwrap(),
+            row(&[[255, 0, 0, 64]]),
+        )
+        .unwrap();
+        let mut guide = VertexColorDraw::default();
+        guide.set_indexed_mesh(
+            IndexedMesh::rectangle(
+                2.0,
+                0.25,
+                [[0.0, 1.0, 0.0]; 4],
+                QuadDiagonal::TopLeftToBottomRight,
+            )
+            .unwrap(),
+        );
+        sprites.set(&[blue]).unwrap();
+        let pixels = read_target_pixels(
+            &device,
+            &queue,
+            &mut main,
+            Layers {
+                sprites: Some(&mut sprites),
+                guides: Some(&mut guide),
+                clip: Some(PixelRect {
+                    origin: [32, 0],
+                    size: [32, 64],
+                }),
+                ..Default::default()
+            },
+            format,
+            wgpu::Color::BLACK,
+        );
+        check(pixel(&pixels, 8, 8), [0, 0, 0, 255]);
+        check(pixel(&pixels, 48, 8), [187, 0, 188, 255]);
+        for x in [8, 48] {
+            check(pixel(&pixels, x, 32), [0, 255, 0, 255]);
+        }
     }
 
     #[test]

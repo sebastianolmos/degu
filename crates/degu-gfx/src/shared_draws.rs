@@ -16,7 +16,7 @@ pub struct MeshId(u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlacementId(u64);
 
-fn next_id() -> Result<u64, ViewError> {
+pub(crate) fn next_id() -> Result<u64, ViewError> {
     // Never recycle a value, including across views.
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let mut id = NEXT.load(Ordering::Relaxed);

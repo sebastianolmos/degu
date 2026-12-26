@@ -102,5 +102,13 @@
     "tags": ["2D", "resources"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Sweep UV coordinates over a PNG or JPEG chart and compare address modes, filters and color interpretation."
+  },
+  {
+    "key": "sprites-and-alpha",
+    "step": "015",
+    "title": "Sprites and alpha",
+    "tags": ["2D", "alpha"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Swap two overlapping sprites and compare blending, cutout and filtering over a tiled floor."
   }
 ]

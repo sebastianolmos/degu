@@ -75,6 +75,45 @@ impl TextureImage {
     pub fn rgba(&self) -> &[u8] {
         &self.rgba
     }
+
+    pub(crate) fn check_dimensions(&self, limit: u32) -> Result<(), ViewError> {
+        let [width, height] = self.size;
+        if width > limit || height > limit {
+            return Err(ViewError::InvalidTexture(format!(
+                "{width} × {height} exceeds the device dimension limit of {limit}"
+            )));
+        }
+        Ok(())
+    }
+
+    // The sRGB view decodes RGB before interpolation. Associate alpha in linear
+    // light first, then encode for storage. Never change the main texture path.
+    pub(crate) fn premultiply_for_sprite(&mut self) {
+        for [red, green, blue, alpha] in self.rgba.as_chunks_mut::<4>().0 {
+            match *alpha {
+                255 => continue,
+                0 => (*red, *green, *blue) = (0, 0, 0),
+                a => {
+                    let opacity = f32::from(a) / 255.0;
+                    for channel in [red, green, blue] {
+                        let srgb = f32::from(*channel) / 255.0;
+                        let linear = if srgb <= 0.04045 {
+                            srgb / 12.92
+                        } else {
+                            ((srgb + 0.055) / 1.055).powf(2.4)
+                        };
+                        let associated = linear * opacity;
+                        let encoded = if associated <= 0.0031308 {
+                            associated * 12.92
+                        } else {
+                            1.055 * associated.powf(1.0 / 2.4) - 0.055
+                        };
+                        *channel = (encoded * 255.0).round() as u8;
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn decode_error(error: image::ImageError) -> ViewError {
@@ -171,6 +210,16 @@ mod tests {
         ImageEncoder,
         codecs::{jpeg::JpegEncoder, png::PngEncoder},
     };
+
+    #[test]
+    fn sprite_rgb_is_associated_in_linear_light_before_filtering() {
+        let mut image = TextureImage {
+            size: [3, 1],
+            rgba: vec![255, 128, 8, 128, 0, 255, 0, 0, 42, 17, 9, 255],
+        };
+        image.premultiply_for_sprite();
+        assert_eq!(image.rgba(), [188, 93, 4, 128, 0, 0, 0, 0, 42, 17, 9, 255]);
+    }
 
     #[test]
     fn decodes_png_and_jpeg_to_rgba_in_source_row_order() {

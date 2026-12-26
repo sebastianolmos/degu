@@ -8,6 +8,7 @@ pub(crate) mod orthographic_view;
 pub(crate) mod pivot;
 pub(crate) mod planar_primitives;
 pub(crate) mod rgb_triangle;
+pub(crate) mod sprites_and_alpha;
 pub(crate) mod surface_clear;
 pub(crate) mod texture_sampling;
 

@@ -95,3 +95,26 @@ Separate platform steppers would duplicate timing and recovery rules.
 keep scheduling, input and drawing, and lessons define their own metrics.
 See the [time contract](../api/contract.md#9-time-and-interaction) and the
 [Independent clocks checks](../../demos/README.md#independent-clocks).
+
+## ADR-013 · Ordered sprites and linear alpha
+
+**Context.** The main texture preset draws opaque fragments. Multiple sprites
+need independent poses and sampling while sharing the same image. The color
+of an overlap depends on which draw reaches the attachment last.
+
+**Decision.** Keep the main texture path intact. Accept an ordered sprite
+list per view, validate it as a unit and draw it after shared placements
+and before inspection axes. Use no depth test or writes. Premultiply in
+linear light before filtering. Blend with premultiplied source color, or
+discard below 0.5 alpha and restore opaque color on surviving samples.
+
+**Alternatives.** Sorting by pipeline can reverse layers. Premultiplying
+after interpolation can introduce color from fully transparent texels.
+Changing the existing preset would alter the output of older consumers.
+
+**Consequences.** Applications control layering by replacing the list.
+They can share one image across draws and must remove all references before
+release. Check both orders, edge interpolation, the cutout boundary and
+opaque main textures in the [GPU readback](../../crates/degu-gfx/src/vertex_color.rs).
+See the [public contract](../api/textures.md#sprites-and-alpha--015) and
+[facade tests](../../apps/gallery/test/sprites.test.mjs).
