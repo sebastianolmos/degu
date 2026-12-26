@@ -1,9 +1,12 @@
 use std::sync::Arc;
 
 use crate::{
-    IndexedMesh, TextureImage, TextureLoad, TexturedMesh, Transform2d, Triangle, TriangleVertex,
-    ViewError,
-    texture_draw::{TextureDrawSettings, TexturePipeline, TexturedGeometry},
+    IndexedMesh, TextureImage, TextureLoad, TexturePairParameters, TextureSampling, TextureSlot,
+    TexturedMesh, Transform2d, Triangle, TriangleVertex, ViewError,
+    texture_draw::{
+        TextureDrawSettings, TexturePairGeometry, TexturePairPipeline, TexturePairSettings,
+        TexturePipeline, TexturedGeometry,
+    },
 };
 
 pub(crate) const VERTEX_STRIDE: usize = 5 * size_of::<f32>();
@@ -56,6 +59,7 @@ pub(crate) struct VertexColorPipelines {
     lines: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     colored_lines: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     textured: Option<TexturePipeline>,
+    paired: Option<TexturePairPipeline>,
 }
 
 impl VertexColorPipelines {
@@ -86,6 +90,7 @@ impl VertexColorPipelines {
             lines: None,
             colored_lines: None,
             textured: None,
+            paired: None,
         }
     }
 
@@ -320,23 +325,30 @@ pub(crate) struct VertexColorDraw {
     transform: DrawTransform,
     pub(crate) display: TriangleDisplay,
     textured: Option<TexturedGeometry>,
+    paired: Option<TexturePairGeometry>,
     pending_texture: Option<Arc<()>>,
     pub(crate) texture_settings: TextureDrawSettings,
+    pub(crate) pair_settings: TexturePairSettings,
 }
 
 impl VertexColorDraw {
     pub(crate) fn has_geometry(&self) -> bool {
-        self.pending.is_some() || self.geometry.vertex_buffer.is_some() || self.textured.is_some()
+        self.pending.is_some()
+            || self.geometry.vertex_buffer.is_some()
+            || self.textured.is_some()
+            || self.paired.is_some()
     }
 
     pub(crate) fn set_triangle(&mut self, triangle: Triangle) {
         self.textured = None;
+        self.paired = None;
         self.pending_texture = None;
         self.pending = Some(Geometry::Triangle(triangle));
     }
 
     pub(crate) fn set_indexed_mesh(&mut self, mesh: IndexedMesh) {
         self.textured = None;
+        self.paired = None;
         self.pending_texture = None;
         self.pending = Some(Geometry::Indexed(mesh));
     }
@@ -353,7 +365,39 @@ impl VertexColorDraw {
         self.geometry = VertexColorGeometry::default();
         self.pending_texture = None;
         self.textured = Some(candidate);
+        self.paired = None;
         Ok(())
+    }
+
+    pub(crate) fn set_texture_pair_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mesh: TexturedMesh,
+        images: [TextureImage; 2],
+    ) -> Result<(), ViewError> {
+        let candidate = TexturePairGeometry::new(device, queue, mesh, images)?;
+        self.pending = None;
+        self.geometry = VertexColorGeometry::default();
+        self.pending_texture = None;
+        self.textured = None;
+        self.paired = Some(candidate);
+        Ok(())
+    }
+
+    pub(crate) fn set_texture_pair_sampling(
+        &mut self,
+        slot: TextureSlot,
+        sampling: TextureSampling,
+    ) {
+        self.pair_settings.sampling[slot.index()] = sampling;
+    }
+
+    pub(crate) fn set_texture_pair_parameters(
+        &mut self,
+        parameters: TexturePairParameters,
+    ) -> Result<(), ViewError> {
+        self.pair_settings.set_parameters(parameters)
     }
 
     pub(crate) fn begin_texture_load(&mut self, mesh: TexturedMesh) -> TextureLoad {
@@ -392,6 +436,17 @@ impl VertexColorDraw {
         pipelines: &mut VertexColorPipelines,
         format: wgpu::TextureFormat,
     ) {
+        if let Some(paired) = &mut self.paired {
+            let pipeline = TexturePairPipeline::prepare(
+                &mut pipelines.paired,
+                device,
+                &pipelines.bindings,
+                format,
+            );
+            paired.prepare(device, queue, pipeline, &self.pair_settings);
+            self.transform.prepare(device, queue, pipelines);
+            return;
+        }
         if let Some(textured) = &mut self.textured {
             let pipeline = TexturePipeline::prepare(
                 &mut pipelines.textured,
@@ -414,7 +469,16 @@ impl VertexColorDraw {
     }
 
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &VertexColorPipelines) {
-        if let Some(textured) = &self.textured {
+        if let Some(paired) = &self.paired {
+            self.bind_transform(pass);
+            paired.draw(
+                pass,
+                pipelines
+                    .paired
+                    .as_ref()
+                    .expect("prepared texture pair pipeline"),
+            );
+        } else if let Some(textured) = &self.textured {
             self.bind_transform(pass);
             textured.draw(
                 pass,
@@ -1646,5 +1710,224 @@ mod tests {
             ));
             assert_eq!(render_pixels(&device, &queue, &mut draw), overlay);
         }
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn samples_two_texture_pairs_with_split_blend_filters_and_safe_replacement() {
+        use crate::{
+            Sprite2d, SpriteAlpha, TextureAddress, TextureFilter, TexturePairParameters,
+            TextureSampling, TextureSlot, TexturedVertex, sprites::Sprites,
+        };
+
+        let (device, queue) = test_device();
+        let mesh = TexturedMesh::from_parts(
+            [
+                TexturedVertex {
+                    position: [-1.0, 1.0],
+                    uv: [0.0, 0.0],
+                },
+                TexturedVertex {
+                    position: [-1.0, -1.0],
+                    uv: [0.0, 1.0],
+                },
+                TexturedVertex {
+                    position: [1.0, -1.0],
+                    uv: [1.0, 1.0],
+                },
+                TexturedVertex {
+                    position: [1.0, 1.0],
+                    uv: [1.0, 0.0],
+                },
+            ],
+            [0, 1, 2, 0, 2, 3],
+        )
+        .unwrap();
+        let solid = |rgba: [u8; 4]| TextureImage::from_rgba_for_test([1, 1], rgba.to_vec());
+        let red = || solid([255, 0, 0, 255]);
+        let blue = || solid([0, 0, 255, 255]);
+        let green = || solid([0, 255, 0, 255]);
+        let limit = device.limits().max_texture_dimension_2d;
+        let oversized =
+            || TextureImage::from_rgba_for_test([limit + 1, 1], vec![0; (limit as usize + 1) * 4]);
+        let mut draw = VertexColorDraw::default();
+        let render = |draw: &mut VertexColorDraw| {
+            read_target_pixels(
+                &device,
+                &queue,
+                draw,
+                Layers::default(),
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+                wgpu::Color::BLACK,
+            )
+        };
+
+        draw.set_texture_pair_mesh(&device, &queue, mesh.clone(), [red(), blue()])
+            .unwrap();
+        draw.set_texture_pair_parameters(TexturePairParameters::Split { x: 32 })
+            .unwrap();
+        let split = render(&mut draw);
+        assert_eq!(pixel(&split, 31, 32), [255, 0, 0, 255]);
+        assert_eq!(pixel(&split, 32, 32), [0, 0, 255, 255]);
+        assert_eq!(pixel(&split, 0, 0), [255, 0, 0, 255]);
+        assert_eq!(pixel(&split, 63, 63), [0, 0, 255, 255]);
+
+        draw.set_texture_pair_parameters(TexturePairParameters::Split { x: 33 })
+            .unwrap();
+        let moved = render(&mut draw);
+        assert_eq!(pixel(&moved, 31, 32), [255, 0, 0, 255]);
+        assert_eq!(pixel(&moved, 32, 32), [255, 0, 0, 255]);
+        assert_eq!(pixel(&moved, 33, 32), [0, 0, 255, 255]);
+        draw.set_texture_pair_parameters(TexturePairParameters::Split { x: 0 })
+            .unwrap();
+        assert_eq!(pixel(&render(&mut draw), 0, 0), [0, 0, 255, 255]);
+        draw.set_texture_pair_parameters(TexturePairParameters::Split { x: 64 })
+            .unwrap();
+        assert_eq!(pixel(&render(&mut draw), 63, 63), [255, 0, 0, 255]);
+
+        for (weight, expected) in [
+            (0.0, [255, 0, 0, 255]),
+            (0.25, [225, 0, 137, 255]),
+            (0.5, [188, 0, 188, 255]),
+            (1.0, [0, 0, 255, 255]),
+        ] {
+            draw.set_texture_pair_parameters(TexturePairParameters::Blend { weight })
+                .unwrap();
+            let actual = pixel(&render(&mut draw), 32, 32);
+            assert!(
+                actual
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| a.abs_diff(b) <= 2),
+                "weight {weight}: expected {expected:?}, read {actual:?}"
+            );
+        }
+
+        let pattern_a =
+            TextureImage::from_rgba_for_test([2, 1], vec![255, 0, 0, 255, 255, 255, 0, 255]);
+        let pattern_b =
+            TextureImage::from_rgba_for_test([2, 1], vec![0, 0, 255, 255, 0, 255, 255, 255]);
+        let sampling = |filter| TextureSampling {
+            address: TextureAddress::Clamp,
+            filter,
+        };
+        draw.set_texture_pair_mesh(&device, &queue, mesh.clone(), [pattern_a, pattern_b])
+            .unwrap();
+        draw.set_texture_pair_parameters(TexturePairParameters::Split { x: 32 })
+            .unwrap();
+        draw.set_texture_pair_sampling(TextureSlot::A, sampling(TextureFilter::Nearest));
+        draw.set_texture_pair_sampling(TextureSlot::B, sampling(TextureFilter::Nearest));
+        let nearest = render(&mut draw);
+        assert_eq!(pixel(&nearest, 28, 32), [255, 0, 0, 255]);
+        assert_eq!(pixel(&nearest, 36, 32), [0, 255, 255, 255]);
+
+        draw.set_texture_pair_sampling(TextureSlot::A, sampling(TextureFilter::Linear));
+        let a_linear = render(&mut draw);
+        assert_ne!(pixel(&a_linear, 28, 32), pixel(&nearest, 28, 32));
+        assert_eq!(pixel(&a_linear, 36, 32), pixel(&nearest, 36, 32));
+
+        draw.set_texture_pair_sampling(TextureSlot::B, sampling(TextureFilter::Linear));
+        let both_linear = render(&mut draw);
+        assert_eq!(pixel(&both_linear, 28, 32), pixel(&a_linear, 28, 32));
+        assert_ne!(pixel(&both_linear, 36, 32), pixel(&nearest, 36, 32));
+
+        draw.set_texture_pair_parameters(TexturePairParameters::Blend { weight: 1.0 })
+            .unwrap();
+        let b_only_linear_a = render(&mut draw);
+        draw.set_texture_pair_sampling(TextureSlot::A, sampling(TextureFilter::Nearest));
+        assert_eq!(render(&mut draw), b_only_linear_a);
+
+        draw.set_texture_pair_parameters(TexturePairParameters::Blend { weight: 0.0 })
+            .unwrap();
+        let a_only_linear_b = render(&mut draw);
+        draw.set_texture_pair_sampling(TextureSlot::B, sampling(TextureFilter::Nearest));
+        assert_eq!(render(&mut draw), a_only_linear_b);
+
+        draw.set_texture_pair_parameters(TexturePairParameters::Split { x: 32 })
+            .unwrap();
+        let accepted = render(&mut draw);
+        for weight in [f32::NAN, f32::INFINITY, -0.1, 1.1] {
+            assert!(matches!(
+                draw.set_texture_pair_parameters(TexturePairParameters::Blend { weight }),
+                Err(ViewError::InvalidTexturePairParameters)
+            ));
+            assert_eq!(render(&mut draw), accepted);
+        }
+        assert!(matches!(
+            draw.set_texture_pair_mesh(&device, &queue, mesh.clone(), [oversized(), blue()]),
+            Err(ViewError::InvalidTexture(_))
+        ));
+        assert_eq!(render(&mut draw), accepted);
+        assert!(matches!(
+            draw.set_texture_pair_mesh(&device, &queue, mesh.clone(), [red(), oversized()]),
+            Err(ViewError::InvalidTexture(_))
+        ));
+        assert_eq!(render(&mut draw), accepted);
+
+        let pending = draw.begin_texture_load(mesh.clone());
+        assert!(matches!(
+            draw.set_texture_pair_mesh(&device, &queue, mesh.clone(), [red(), oversized()]),
+            Err(ViewError::InvalidTexture(_))
+        ));
+        assert!(
+            draw.finish_texture_load(&device, &queue, pending, Ok(green()))
+                .unwrap()
+        );
+        assert_eq!(pixel(&render(&mut draw), 32, 32), [0, 255, 0, 255]);
+
+        draw.set_texture_pair_mesh(&device, &queue, mesh.clone(), [red(), blue()])
+            .unwrap();
+        draw.set_texture_pair_parameters(TexturePairParameters::Split { x: 32 })
+            .unwrap();
+        let canceled = draw.begin_texture_load(mesh.clone());
+        draw.set_texture_pair_mesh(&device, &queue, mesh.clone(), [red(), blue()])
+            .unwrap();
+        assert!(
+            !draw
+                .finish_texture_load(&device, &queue, canceled, Ok(green()))
+                .unwrap()
+        );
+        assert_eq!(pixel(&render(&mut draw), 31, 32), [255, 0, 0, 255]);
+        assert_eq!(pixel(&render(&mut draw), 32, 32), [0, 0, 255, 255]);
+
+        let mut sprites = Sprites::default();
+        let image = sprites.register(green(), limit).unwrap();
+        sprites
+            .set(&[Sprite2d {
+                image,
+                transform: Transform2d::from_columns([[1.0, 0.0], [0.0, 2.0], [-0.5, 0.0]]),
+                tint: [1.0; 3],
+                flip_x: false,
+                alpha: SpriteAlpha::Blend,
+                filter: TextureFilter::Nearest,
+            }])
+            .unwrap();
+        let overlaid = read_target_pixels(
+            &device,
+            &queue,
+            &mut draw,
+            Layers {
+                sprites: Some(&mut sprites),
+                ..Default::default()
+            },
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            wgpu::Color::BLACK,
+        );
+        assert_eq!(pixel(&overlaid, 16, 32), [0, 255, 0, 255]);
+        assert_eq!(pixel(&overlaid, 48, 32), [0, 0, 255, 255]);
+
+        draw.set_indexed_mesh(
+            IndexedMesh::quad([[0.0, 1.0, 0.0]; 4], QuadDiagonal::TopLeftToBottomRight).unwrap(),
+        );
+        assert_eq!(pixel(&render(&mut draw), 32, 32), [0, 255, 0, 255]);
+        draw.set_texture_pair_mesh(&device, &queue, mesh.clone(), [red(), blue()])
+            .unwrap();
+        draw.set_textured_mesh(&device, &queue, mesh, solid([128, 128, 128, 255]))
+            .unwrap();
+        let simple = pixel(&render(&mut draw), 32, 32);
+        assert!(
+            simple[..3].iter().all(|&value| value.abs_diff(128) <= 1),
+            "{simple:?}"
+        );
     }
 }

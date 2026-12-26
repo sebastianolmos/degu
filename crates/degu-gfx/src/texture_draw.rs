@@ -5,6 +5,58 @@ use crate::{
     ViewError,
 };
 
+/// Selects one texture and sampler pair in a two-sampler material.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextureSlot {
+    A,
+    B,
+}
+
+impl TextureSlot {
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::A => 0,
+            Self::B => 1,
+        }
+    }
+}
+
+/// Selects how a two-sampler material combines its two samples.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TexturePairParameters {
+    /// Show texture A left of the integer drawable X column and texture B from that column on.
+    Split { x: u32 },
+    /// Blend A and B in linear RGB. A weight of 0 shows A and 1 shows B.
+    Blend { weight: f32 },
+}
+
+impl Default for TexturePairParameters {
+    fn default() -> Self {
+        Self::Blend { weight: 0.0 }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct TexturePairSettings {
+    pub(crate) sampling: [TextureSampling; 2],
+    pub(crate) parameters: TexturePairParameters,
+}
+
+impl TexturePairSettings {
+    pub(crate) fn set_parameters(
+        &mut self,
+        parameters: TexturePairParameters,
+    ) -> Result<(), ViewError> {
+        if let TexturePairParameters::Blend { weight } = parameters
+            && (!weight.is_finite() || !(0.0..=1.0).contains(&weight))
+        {
+            return Err(ViewError::InvalidTexturePairParameters);
+        }
+        self.parameters = parameters;
+        Ok(())
+    }
+}
+
 pub(crate) struct TextureDrawSettings {
     pub(crate) sampling: TextureSampling,
     pub(crate) color_space: TextureColorSpace,
@@ -73,6 +125,88 @@ impl TexturePipeline {
         }
         cached.as_ref().expect("prepared texture pipeline")
     }
+}
+
+pub(crate) struct TexturePairPipeline {
+    layout: wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl TexturePairPipeline {
+    pub(crate) fn prepare<'a>(
+        cached: &'a mut Option<Self>,
+        device: &wgpu::Device,
+        transform_layout: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+    ) -> &'a Self {
+        if cached.as_ref().is_none_or(|state| state.format != format) {
+            let layout = cached
+                .as_ref()
+                .map_or_else(|| pair_texture_layout(device), |state| state.layout.clone());
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("Two samplers and 2D transform"),
+                bind_group_layouts: &[Some(transform_layout), Some(&layout)],
+                immediate_size: 0,
+            });
+            let shader =
+                device.create_shader_module(wgpu::include_wgsl!("shaders/two-samplers.wgsl"));
+            let pipeline = textured_pipeline(
+                device,
+                &pipeline_layout,
+                &shader,
+                format,
+                None,
+                None,
+                "Two samplers",
+            );
+            *cached = Some(Self {
+                layout,
+                format,
+                pipeline,
+            });
+        }
+        cached.as_ref().expect("prepared texture pair pipeline")
+    }
+}
+
+fn pair_texture_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let texture = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    };
+    let sampler = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        count: None,
+    };
+    let entries = [
+        texture(0),
+        sampler(1),
+        texture(2),
+        sampler(3),
+        wgpu::BindGroupLayoutEntry {
+            binding: 4,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: wgpu::BufferSize::new(size_of::<[u32; 4]>() as u64),
+            },
+            count: None,
+        },
+    ];
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("Texture pair material"),
+        entries: &entries,
+    })
 }
 
 pub(crate) fn textured_pipeline(
@@ -247,6 +381,122 @@ impl TextureBuffers {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..self.index_count, 0, 0..1);
+    }
+}
+
+// Matches PairParameters in shaders/two-samplers.wgsl (16 bytes):
+// split_x @ 0 as u32, weight @ 4 as f32 bits, mode @ 8 as u32, reserved @ 12 as u32.
+type PairUniform = [u32; 4];
+
+fn pair_uniform(parameters: TexturePairParameters) -> PairUniform {
+    match parameters {
+        TexturePairParameters::Split { x } => [x, 0, 0, 0],
+        TexturePairParameters::Blend { weight } => [0, weight.to_bits(), 1, 0],
+    }
+}
+
+pub(crate) struct TexturePairGeometry {
+    buffers: TextureBuffers,
+    srgb: [wgpu::TextureView; 2],
+    parameter_buffer: wgpu::Buffer,
+    parameters: Option<PairUniform>,
+    material: Option<([TextureSampling; 2], wgpu::BindGroup)>,
+}
+
+impl TexturePairGeometry {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mesh: TexturedMesh,
+        images: [TextureImage; 2],
+    ) -> Result<Self, ViewError> {
+        let limit = device.limits().max_texture_dimension_2d;
+        for image in &images {
+            image.check_dimensions(limit)?;
+        }
+        let srgb = images.map(|image| {
+            let texture = upload_image(device, queue, &image);
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+                ..Default::default()
+            })
+        });
+        let parameter_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Texture pair parameters"),
+            size: size_of::<PairUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Ok(Self {
+            buffers: TextureBuffers::new(device, &mesh),
+            srgb,
+            parameter_buffer,
+            parameters: None,
+            material: None,
+        })
+    }
+
+    pub(crate) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipeline: &TexturePairPipeline,
+        settings: &TexturePairSettings,
+    ) {
+        let uniform = pair_uniform(settings.parameters);
+        if self.parameters != Some(uniform) {
+            let bytes = uniform.map(u32::to_le_bytes);
+            queue.write_buffer(&self.parameter_buffer, 0, bytes.as_flattened());
+            self.parameters = Some(uniform);
+        }
+        let sampling = settings.sampling;
+        if self
+            .material
+            .as_ref()
+            .is_some_and(|(current, _)| *current == sampling)
+        {
+            return;
+        }
+        let samplers = sampling.map(|sampling| texture_sampler(device, sampling));
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Texture pair material"),
+            layout: &pipeline.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&self.srgb[0]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&samplers[0]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&self.srgb[1]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&samplers[1]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: self.parameter_buffer.as_entire_binding(),
+                },
+            ],
+        });
+        self.material = Some((sampling, bind_group));
+    }
+
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &TexturePairPipeline) {
+        let (_, material) = self
+            .material
+            .as_ref()
+            .expect("prepared texture pair material");
+        pass.set_pipeline(&pipeline.pipeline);
+        pass.set_bind_group(1, material, &[]);
+        self.buffers.draw(pass);
+        // Later draws in this pass can use pipelines that only bind group 0.
+        pass.set_bind_group(1, None, &[]);
     }
 }
 

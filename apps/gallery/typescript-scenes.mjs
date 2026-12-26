@@ -17,4 +17,5 @@ export const typescriptScenes = {
   "scene-tree": () => import("@degu-gfx/demo-typescript/scene-tree").then((scene) => scene.mountSceneTree),
   "moon-orbit": () => import("@degu-gfx/demo-typescript/moon-orbit").then((scene) => scene.mountMoonOrbit),
   "texture-sampling": () => import("@degu-gfx/demo-typescript/texture-sampling").then((scene) => scene.mountTextureSampling),
+  "two-samplers": () => import("@degu-gfx/demo-typescript/two-samplers").then((scene) => scene.mountTwoSamplers),
 };

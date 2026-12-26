@@ -76,6 +76,12 @@ impl TextureImage {
         &self.rgba
     }
 
+    #[cfg(test)]
+    pub(crate) fn from_rgba_for_test(size: [u32; 2], rgba: Vec<u8>) -> Self {
+        assert_eq!(size[0] as usize * size[1] as usize * 4, rgba.len());
+        Self { size, rgba }
+    }
+
     pub(crate) fn check_dimensions(&self, limit: u32) -> Result<(), ViewError> {
         let [width, height] = self.size;
         if width > limit || height > limit {

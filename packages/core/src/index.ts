@@ -130,6 +130,11 @@ export interface TextureSampling {
   readonly filter: "nearest" | "linear";
 }
 
+export type TextureSlot = "a" | "b";
+export type TexturePairParameters =
+  | { readonly mode: "split"; readonly x: number }
+  | { readonly mode: "blend"; readonly weight: number };
+
 export type TextureColorSpace = "srgb" | "linear";
 /** Encoded PNG/JPEG bytes, or a host function that acquires those bytes. */
 export type TextureSource = Uint8Array | (() => PromiseLike<Uint8Array>);
@@ -185,7 +190,8 @@ export type DeguErrorCode =
   | "INVALID_CONTROLS"
   | "VIEW_DISPOSED";
 
-export type TextureErrorCode = "INVALID_TEXTURE" | "INVALID_TEXTURE_UV_SCALE" | "TEXTURE_LOAD_FAILED";
+export type TextureErrorCode = "INVALID_TEXTURE" | "INVALID_TEXTURE_UV_SCALE" |
+  "INVALID_TEXTURE_PAIR_PARAMETERS" | "TEXTURE_LOAD_FAILED";
 export type SpriteErrorCode = "INVALID_SPRITE" | "INVALID_SPRITE_IMAGE_ID" | "SPRITE_IMAGE_IN_USE";
 type ErrorCode = DeguErrorCode | TextureErrorCode | SpriteErrorCode;
 
@@ -283,6 +289,19 @@ export interface TexturedCanvasView extends CanvasControlsView {
   setTextureColorSpace(colorSpace: TextureColorSpace): void;
   /** Multiply UV coordinates by the corresponding finite component. Defaults to [1, 1]. */
   setTextureUvScale(scale: readonly [number, number]): void;
+  /**
+   * Replace the main geometry with a mesh that samples two sRGB PNG/JPEG images
+   * through independent samplers. Failure preserves the accepted geometry and
+   * pending single-texture load. Success cancels that pending load.
+   */
+  setTexturePairMesh(mesh: TexturedMesh, a: Uint8Array, b: Uint8Array): void;
+  /** Set Clamp or Repeat and Nearest or Linear for one slot of the texture pair. */
+  setTexturePairSampling(slot: TextureSlot, sampling: TextureSampling): void;
+  /**
+   * Split at an integer drawable X column or blend by weight in linear RGB.
+   * Rejected parameters preserve the accepted mode and values.
+   */
+  setTexturePairParameters(parameters: TexturePairParameters): void;
 }
 
 export interface SpriteCanvasView extends TexturedCanvasView {
@@ -309,6 +328,7 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<Erro
     case "INVALID_INDEXED_MESH":
     case "INVALID_TEXTURE":
     case "INVALID_TEXTURE_UV_SCALE":
+    case "INVALID_TEXTURE_PAIR_PARAMETERS":
     case "INVALID_SPRITE":
     case "INVALID_SPRITE_IMAGE_ID":
     case "SPRITE_IMAGE_IN_USE":
@@ -920,6 +940,51 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
           throw new DeguError("INVALID_TEXTURE_UV_SCALE", "Provide two finite float32 UV scale components.");
         }
         mounted.set_texture_uv_scale(...scale);
+      });
+    },
+    setTexturePairMesh(mesh, a, b) {
+      withView((mounted) => {
+        const geometry = encodeTexturedMesh(mesh);
+        if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array)) {
+          throw new DeguError("INVALID_TEXTURE", "Provide encoded PNG or JPEG bytes for both texture slots.");
+        }
+        mounted.set_texture_pair_mesh(...geometry, a, b);
+        pendingTexture = undefined;
+      });
+    },
+    setTexturePairSampling(slot, sampling) {
+      withView((mounted) => {
+        if ((slot !== "a" && slot !== "b") || !sampling ||
+            !["clamp", "repeat"].includes(sampling.address) ||
+            !["nearest", "linear"].includes(sampling.filter)) {
+          throw new DeguError("INVALID_TEXTURE", "Provide texture slot a or b with an address mode and filter.");
+        }
+        mounted.set_texture_pair_sampling(slot, sampling.address === "repeat", sampling.filter === "linear");
+      });
+    },
+    setTexturePairParameters(parameters) {
+      withView((mounted) => {
+        if (!parameters || typeof parameters !== "object") {
+          throw new DeguError("INVALID_TEXTURE_PAIR_PARAMETERS", "Provide split or blend texture pair parameters.");
+        }
+        if (parameters.mode === "split") {
+          if (!isExtent(parameters.x)) {
+            throw new DeguError("INVALID_TEXTURE_PAIR_PARAMETERS",
+              "Provide a split column as a nonnegative integer u32.");
+          }
+          mounted.set_texture_pair_split(parameters.x);
+          return;
+        }
+        if (parameters.mode === "blend") {
+          const { weight } = parameters;
+          if (typeof weight !== "number" || !Number.isFinite(weight) || weight < 0 || weight > 1) {
+            throw new DeguError("INVALID_TEXTURE_PAIR_PARAMETERS",
+              "Provide a finite blend weight between 0 and 1.");
+          }
+          mounted.set_texture_pair_blend(weight);
+          return;
+        }
+        throw new DeguError("INVALID_TEXTURE_PAIR_PARAMETERS", "Provide split or blend texture pair parameters.");
       });
     },
     setGuideMesh(mesh) {

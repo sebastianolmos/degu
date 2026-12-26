@@ -57,7 +57,7 @@ for (const { key, title, clients } of catalog) {
     globalThis.fetch = async (url, options) => {
       const path = new URL(url, "https://example.test/degu/gallery/").pathname;
       const name = path.split("/").at(-1);
-      if (/^(?:texture-sampling|sprites-and-alpha-(?:ground|fish))(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
+      if (/^(?:texture-sampling|sprites-and-alpha-(?:ground|fish)|two-samplers-(?:a|b))(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
         const asset = output.find(({ fileName }) => fileName.split("/").at(-1) === name);
         assert.equal(asset?.type, "asset", path);
         textureRequests.push({ name, signal: options.signal });
@@ -87,13 +87,18 @@ for (const { key, title, clients } of catalog) {
       const rect = { left: 16, top: 80, width: 160, height: 128 };
       if (key === "orthographic-view") Object.assign(rect, { width: 960, height: 600 });
       if (key === "minimal-inspector") Object.assign(rect, { width: 640, height: 480 });
-      if (["input-recovery", "orthographic-view", "minimal-inspector", "independent-clocks"].includes(key)) {
+      if (key === "two-samplers") Object.assign(rect, { width: 256, height: 128 });
+      if (["input-recovery", "orthographic-view", "minimal-inspector", "independent-clocks",
+        "two-samplers"].includes(key)) {
         canvas.getBoundingClientRect = () => rect;
       }
       const textureCount = gpu.textureUploads.length;
       await open(1);
       assert.equal(document.title, `DEGU | ${title}`);
       if (key === "sprites-and-alpha") await new Promise(setImmediate);
+      if (key === "two-samplers") {
+        for (let turn = 0; turn < 2; turn++) await new Promise(setImmediate);
+      }
       const firstPass = gpu.clearColors.length;
       const firstDraw = gpu.drawTransforms.length;
       const firstOverlay = gpu.overlays.length;
@@ -281,6 +286,12 @@ for (const { key, title, clients } of catalog) {
           assert.equal(gpu.draws.length, drawCount);
           fetchTexture = serveTexture;
         }
+      } else if (key === "two-samplers") {
+        await verifyTwoSamplers(gpu, {
+          after, canvas, status, frame, frames, open, mode, rect,
+          textureRequests, interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
+          textureCount,
+        });
       } else if (key === "scene-tree") {
         assert.equal(gpu.drawTransforms.length - firstDraw, 7);
         await verifySceneTree(gpu, { after, canvas, frame, frames, open });
@@ -308,6 +319,297 @@ for (const { key, title, clients } of catalog) {
       assert.equal(frames.size, 0);
     }
   });
+}
+
+async function verifyTwoSamplers(gpu, {
+  after, canvas, status, frame, frames, open, mode, rect,
+  textureRequests, interceptTexture, textureCount,
+}) {
+  const control = (id) => after.querySelector(`#two-samplers-${id}`);
+  const click = (id) => control(id).dispatchEvent(new Event("click"));
+  const change = (id, value, type = "change") => {
+    const element = control(id);
+    element.value = value;
+    element.dispatchEvent(new Event(type));
+  };
+  const pointer = (type, drawableX, drawableY) => {
+    const drawableWidth = Math.round(rect.width * window.devicePixelRatio);
+    const drawableHeight = Math.round(rect.height * window.devicePixelRatio);
+    const cssX = drawableX * rect.width / drawableWidth;
+    const cssY = drawableY * rect.height / drawableHeight;
+    canvas.dispatchEvent(Object.assign(new Event(type), {
+      isPrimary: true, pointerType: "mouse", pointerId: 7, button: 0,
+      buttons: type === "pointerup" ? 0 : 1,
+      clientX: rect.left + cssX, clientY: rect.top + cssY,
+    }));
+  };
+  const settle = async () => {
+    await new Promise(setImmediate);
+    await new Promise(setImmediate);
+  };
+  const state = () => control("state").textContent;
+  const initial = "Split · Column 48 / 96 · Filter A Nearest · Filter B Linear";
+  const ids = ["mode", "split", "blend", "filter-a", "filter-b", "reset"];
+
+  assert.equal(state(), initial);
+  assert.equal(control("mode").value, "split");
+  assert.equal(control("split").max, "96");
+  assert.equal(control("split").value, "48");
+  assert.equal(control("split-value").textContent, "48 / 96");
+  assert.equal(control("split-controls").hidden, false);
+  assert.equal(control("blend-controls").hidden, true);
+  assert.equal(control("filter-a").value, "nearest");
+  assert.equal(control("filter-b").value, "linear");
+  assert.equal(gpu.textureUploads.length - textureCount, 2);
+  assert.deepEqual(gpu.textureUploads.slice(-2).map((bytes) => bytes.length), [32 * 32 * 4, 32 * 32 * 4]);
+  assert.deepEqual(gpu.draws.at(-1), ["triangle-list", 6]);
+  assert.deepEqual(gpu.pairParameterWrites.at(-1), [128, 0, 0, 0]);
+  assert.deepEqual(gpu.drawTransforms.at(-1), [0.375, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 0, 1]);
+  let material = gpu.drawBindings.at(-1).material;
+  assert.equal(material.entries.length, 5);
+  assert.equal(material.entries[0].resource.format, "rgba8unorm-srgb");
+  assert.equal(material.entries[2].resource.format, "rgba8unorm-srgb");
+  assert.equal(material.entries[1].resource.magFilter, "nearest");
+  assert.equal(material.entries[3].resource.magFilter, "linear");
+  for (const index of [1, 3]) {
+    assert.equal(material.entries[index].resource.addressModeU, "clamp-to-edge");
+    assert.equal(material.entries[index].resource.addressModeV, "clamp-to-edge");
+  }
+  const uploadCount = gpu.textureUploads.length;
+  const pipelineCount = gpu.pipelineFormats.length;
+
+  canvas.focus();
+  pointer("pointerdown", 110, 60);
+  pointer("pointermove", 150, 60);
+  frame(120);
+  assert.equal(control("split").value, "70");
+  assert.equal(state(), "Split · Column 70 / 96 · Filter A Nearest · Filter B Linear");
+  assert.deepEqual(gpu.pairParameterWrites.at(-1), [150, 0, 0, 0]);
+  pointer("pointerup", 150, 60);
+  frame(140);
+  assert.equal(control("split").value, "70");
+
+  pointer("pointerdown", 100, 60);
+  pointer("pointermove", 140, 60);
+  frame(160);
+  assert.equal(control("split").value, "60");
+  pointer("pointerup", -30, 40);
+  frame(180);
+  assert.equal(control("split").value, "60");
+  pointer("pointermove", 160, 60);
+  frame(200);
+  assert.equal(control("split").value, "60");
+
+  pointer("pointerdown", 120, 60);
+  pointer("pointermove", 146, 60);
+  frame(220);
+  assert.equal(control("split").value, "66");
+  window.dispatchEvent(new Event("blur"));
+  frame(240);
+  assert.equal(control("split").value, "66");
+  window.dispatchEvent(new Event("focus"));
+  pointer("pointermove", 160, 60);
+  frame(260);
+  assert.equal(control("split").value, "66");
+  pointer("pointerdown", 130, 60);
+  pointer("pointermove", 140, 60);
+  pointer("pointerup", 140, 60);
+  frame(280);
+  assert.equal(control("split").value, "60");
+
+  change("split", "60", "input");
+  frame(320);
+  assert.deepEqual(gpu.pairParameterWrites.at(-1), [140, 0, 0, 0]);
+  change("mode", "blend");
+  frame(340);
+  assert.equal(control("split-controls").hidden, true);
+  assert.equal(control("blend-controls").hidden, false);
+  assert.equal(control("blend").value, "50.0");
+  assert.equal(state(), "Blend · 50.0% · Filter A Nearest · Filter B Linear");
+  assert.deepEqual(gpu.pairParameterWrites.at(-1), [0, 0.5, 1, 0]);
+  for (const value of [0, 50, 100]) {
+    change("blend", String(value), "input");
+    frame(360 + value);
+    assert.match(state(), new RegExp(`^Blend · ${value.toFixed(1)}% `));
+    assert.equal(control("blend").value, value.toFixed(1));
+    assert.equal(control("blend-value").textContent, `${value.toFixed(1)}%`);
+    assert.equal(gpu.pairParameterWrites.at(-1)[2], 1);
+    assert.ok(Math.abs(gpu.pairParameterWrites.at(-1)[1] - value / 100) < 1e-6);
+  }
+  change("blend", "50", "input");
+  frame(500);
+  const blendWrites = gpu.pairParameterWrites.length;
+  pointer("pointerdown", 120, 60);
+  pointer("pointermove", 150, 60);
+  pointer("pointerup", 150, 60);
+  frame(520);
+  assert.equal(state(), "Blend · 50.0% · Filter A Nearest · Filter B Linear");
+  assert.equal(control("split").value, "60");
+  assert.equal(gpu.pairParameterWrites.length, blendWrites);
+
+  change("mode", "split");
+  frame(540);
+  assert.equal(control("split").value, "60");
+  assert.equal(state(), "Split · Column 60 / 96 · Filter A Nearest · Filter B Linear");
+  assert.deepEqual(gpu.pairParameterWrites.at(-1), [140, 0, 0, 0]);
+
+  change("filter-a", "linear");
+  frame(560);
+  assert.equal(control("filter-a").value, "linear");
+  assert.equal(state(), "Split · Column 60 / 96 · Filter A Linear · Filter B Linear");
+  material = gpu.drawBindings.at(-1).material;
+  assert.equal(material.entries[1].resource.magFilter, "linear");
+  assert.equal(material.entries[3].resource.magFilter, "linear");
+  change("filter-b", "nearest");
+  frame(580);
+  assert.equal(control("filter-b").value, "nearest");
+  assert.equal(state(), "Split · Column 60 / 96 · Filter A Linear · Filter B Nearest");
+  material = gpu.drawBindings.at(-1).material;
+  assert.equal(material.entries[1].resource.magFilter, "linear");
+  assert.equal(material.entries[3].resource.magFilter, "nearest");
+  assert.equal(gpu.textureUploads.length, uploadCount);
+  assert.equal(gpu.pipelineFormats.length, pipelineCount);
+
+  click("reset");
+  frame(600);
+  assert.equal(control("mode").value, "split");
+  assert.equal(control("split").value, "48");
+  assert.equal(control("split").max, "96");
+  assert.equal(control("blend").value, "50.0");
+  assert.equal(control("filter-a").value, "nearest");
+  assert.equal(control("filter-b").value, "linear");
+  assert.equal(state(), initial);
+  assert.deepEqual(gpu.pairParameterWrites.at(-1), [128, 0, 0, 0]);
+  material = gpu.drawBindings.at(-1).material;
+  assert.equal(material.entries[1].resource.magFilter, "nearest");
+  assert.equal(material.entries[3].resource.magFilter, "linear");
+
+  change("split", "60", "input");
+  frame(620);
+  change("mode", "blend");
+  frame(640);
+  change("blend", "25", "input");
+  frame(660);
+  change("filter-a", "linear");
+  frame(680);
+  change("filter-b", "nearest");
+  frame(700);
+  const preserved = "Blend · 25.0% · Filter A Linear · Filter B Nearest";
+  assert.equal(state(), preserved);
+  const drawCount = gpu.draws.length;
+  rect.width = 0;
+  window.dispatchEvent(new Event("resize"));
+  frame(720, "Rendering paused at zero size.");
+  assert.equal(gpu.draws.length, drawCount);
+  assert.equal(frames.size, 0);
+  rect.width = 256;
+  window.dispatchEvent(new Event("resize"));
+  frame(740);
+  assert.equal(state(), preserved);
+  assert.equal(control("mode").value, "blend");
+  assert.equal(control("blend").value, "25.0");
+  assert.equal(control("filter-a").value, "linear");
+  assert.equal(control("filter-b").value, "nearest");
+  assert.equal(gpu.draws.length, drawCount + 1);
+
+  click("reset");
+  frame(760);
+  assert.equal(state(), initial);
+  pointer("pointerdown", 120, 60);
+  pointer("pointermove", 136, 60);
+  frame(780);
+  assert.equal(control("split").value, "56");
+  assert.deepEqual(gpu.pairParameterWrites.at(-1), [136, 0, 0, 0]);
+  Object.assign(rect, { left: 10, top: 40 });
+  window.devicePixelRatio = 1.5;
+  document.dispatchEvent(new Event("scroll"));
+  window.dispatchEvent(new Event("resize"));
+  frame(800);
+  assert.equal(control("split").max, "144");
+  assert.equal(control("split").value, "84");
+  assert.equal(state(), "Split · Column 84 / 144 · Filter A Nearest · Filter B Linear");
+  assert.deepEqual(gpu.pairParameterWrites.at(-1), [204, 0, 0, 0]);
+  assert.ok(Math.abs(gpu.drawTransforms.at(-1)[0] - 0.375) < 1e-6);
+  assert.ok(Math.abs(gpu.drawTransforms.at(-1)[5] - 0.75) < 1e-6);
+  pointer("pointermove", 200, 100);
+  frame(820);
+  assert.equal(control("split").value, "84");
+  pointer("pointerdown", 160, 100);
+  pointer("pointerup", 160, 100);
+  frame(840);
+  assert.equal(control("split").value, "40");
+  assert.equal(state(), "Split · Column 40 / 144 · Filter A Nearest · Filter B Linear");
+  assert.deepEqual(gpu.pairParameterWrites.at(-1), [160, 0, 0, 0]);
+  assert.equal(gpu.textureUploads.length, uploadCount);
+  assert.equal(gpu.pipelineFormats.length, pipelineCount);
+
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(frames.size, 0);
+  for (const id of ids) assert.equal(control(id).disabled, true);
+  assert.equal(canvas.attributes.get("tabindex"), "0");
+  Object.assign(rect, { left: 16, top: 80, width: 256, height: 128 });
+  window.devicePixelRatio = 1;
+  const uploadsBeforeRemount = gpu.textureUploads.length;
+  await open(2);
+  if (mode === "typescript") await settle();
+  frame(10_000);
+  assert.equal(gpu.textureUploads.length, uploadsBeforeRemount + 2);
+  assert.equal(control("mode").value, "split");
+  assert.equal(control("split").max, "96");
+  assert.equal(control("split").value, "48");
+  assert.equal(control("filter-a").value, "nearest");
+  assert.equal(control("filter-b").value, "linear");
+  assert.equal(state(), initial);
+  assert.deepEqual(gpu.pairParameterWrites.at(-1), [128, 0, 0, 0]);
+  assert.deepEqual(gpu.drawTransforms.at(-1), [0.375, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 0, 1]);
+
+  if (mode === "typescript") {
+    window.dispatchEvent(new Event("pagehide"));
+    interceptTexture((asset) => asset.fileName.includes("two-samplers-b")
+      ? new Response(null, { status: 404 }) : new Response(asset.source));
+    const failedDraws = gpu.draws.length;
+    const failedUploads = gpu.textureUploads.length;
+    await open(3);
+    await settle();
+    assert.match(status.textContent, /two-sampler textures/);
+    assert.match(control("state").textContent, /reopen/i);
+    for (const id of ids) assert.equal(control(id).disabled, true);
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, failedDraws);
+    assert.equal(gpu.textureUploads.length, failedUploads);
+    interceptTexture();
+
+    window.dispatchEvent(new Event("pagehide"));
+    const delayedResolvers = [];
+    const delayedAssets = [];
+    interceptTexture((asset) => {
+      delayedAssets.push(asset);
+      return new Promise((resolve) => delayedResolvers.push(resolve));
+    });
+    const requestsBefore = textureRequests.length;
+    const drawsBefore = gpu.draws.length;
+    const uploadsBefore = gpu.textureUploads.length;
+    await open(4);
+    for (let turn = 0; turn < 5 && textureRequests.length < requestsBefore + 2; turn++) {
+      await new Promise(setImmediate);
+    }
+    assert.equal(textureRequests.length - requestsBefore, 2);
+    const pendingRequests = textureRequests.slice(requestsBefore);
+    assert.deepEqual(pendingRequests.map(({ name }) =>
+      name.includes("two-samplers-a") ? "a" : "b").sort(), ["a", "b"]);
+    assert.ok(pendingRequests.every(({ signal }) => !signal.aborted));
+    window.dispatchEvent(new Event("pagehide"));
+    assert.ok(pendingRequests.every(({ signal }) => signal.aborted));
+    assert.equal(delayedResolvers.length, 2);
+    for (const [index, resolve] of delayedResolvers.entries()) {
+      resolve(new Response(delayedAssets[index].source));
+    }
+    await settle();
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, drawsBefore);
+    assert.equal(gpu.textureUploads.length, uploadsBefore);
+    interceptTexture();
+  }
 }
 
 async function verifySceneTree(gpu, { after, canvas, frame, frames, open }) {

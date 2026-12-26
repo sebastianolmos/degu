@@ -8,7 +8,8 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
     IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, TextureColorSpace, TextureImage,
-    TextureLoad, TextureSampling, TexturedMesh, Transform2d, Triangle, TriangleDisplay,
+    TextureLoad, TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh, Transform2d,
+    Triangle, TriangleDisplay,
     inspection_2d::InspectionDraw,
     shared_draws::SharedDraws,
     sprites::{Sprite2d, SpriteImageId, Sprites},
@@ -79,6 +80,8 @@ pub enum ViewError {
     InvalidTexture(String),
     #[error("Texture UV scale components must be finite")]
     InvalidTextureUvScale,
+    #[error("Texture pair blend weight must be finite and between 0 and 1")]
+    InvalidTexturePairParameters,
     #[error("Sprite {index} requires finite linear RGB tint components in [0, 1]")]
     InvalidSprite { index: usize },
     #[error("This view has no registered sprite image with that identifier")]
@@ -401,6 +404,33 @@ impl View {
     /// The default is [1, 1]. A rejected value leaves the previous scale intact.
     pub fn set_texture_uv_scale(&mut self, scale: [f32; 2]) -> Result<(), ViewError> {
         self.geometry.texture_settings.set_uv_scale(scale)
+    }
+
+    /// Replace the main geometry with an opaque mesh that samples two sRGB images
+    /// through independent samplers. Validation checks both images before replacing
+    /// the accepted geometry. Success cancels pending single-texture loads.
+    pub fn set_texture_pair_mesh(
+        &mut self,
+        mesh: TexturedMesh,
+        images: [TextureImage; 2],
+    ) -> Result<(), ViewError> {
+        self.geometry
+            .set_texture_pair_mesh(&self.device, &self.queue, mesh, images)
+    }
+
+    /// Set Clamp or Repeat and Nearest or Linear for one slot of the texture pair.
+    /// Both slots read sRGB color. Settings persist across geometry replacements.
+    pub fn set_texture_pair_sampling(&mut self, slot: TextureSlot, sampling: TextureSampling) {
+        self.geometry.set_texture_pair_sampling(slot, sampling);
+    }
+
+    /// Split at an integer drawable X column or blend by weight in linear RGB.
+    /// A rejected blend weight leaves the previous mode and value intact.
+    pub fn set_texture_pair_parameters(
+        &mut self,
+        parameters: TexturePairParameters,
+    ) -> Result<(), ViewError> {
+        self.geometry.set_texture_pair_parameters(parameters)
     }
 
     /// Register an indexed mesh that can be used by multiple placements in this view.

@@ -22,7 +22,8 @@ Omit `--check` to retain the staged project for the following manual checks.
 The preparation script runs the [production smoke tests](web/test/production.test.mjs).
 From the staged `web` directory, use `npm test` to repeat them after building.
 The tests cover each packaged WebAssembly entry point under the deployment
-prefix, mesh uploads and draw order, disposal, and missing-WebGPU diagnostics.
+prefix, mesh uploads and draw order, the two-sampler contract, disposal, and
+missing-WebGPU diagnostics.
 With a native adapter, run the quad readback from the staging directory.
 
 ```sh

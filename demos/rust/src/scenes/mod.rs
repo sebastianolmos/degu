@@ -13,6 +13,7 @@ pub(crate) mod scene_tree;
 pub(crate) mod sprites_and_alpha;
 pub(crate) mod surface_clear;
 pub(crate) mod texture_sampling;
+pub(crate) mod two_samplers;
 
 /// Size shortcuts shared by the early lessons that demonstrate suspended surfaces.
 #[cfg(not(target_arch = "wasm32"))]

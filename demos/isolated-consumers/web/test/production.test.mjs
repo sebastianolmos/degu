@@ -114,6 +114,36 @@ test("the installed facade exposes opt-in controls backed by its bundled Wasm", 
   view.setControlPanel(null);
 });
 
+test("the installed facade exposes the two-sampler contract", async (t) => {
+  const canvas = {};
+  globalThis.Window = class Window {};
+  globalThis.document = {};
+  recordWebGpu(canvas, []);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.match(new URL(url).pathname, /node_modules\/@degu-gfx\/core\/dist\/wasm\/degu_web_bg\.wasm$/);
+    return new Response(await readFile(url), { headers: { "Content-Type": "application/wasm" } });
+  });
+  const view = await createView(canvas, [0.02, 0.02, 0.02, 1]);
+  t.after(() => view.dispose());
+  const mesh = {
+    vertices: [[-1, 1], [-1, -1], [1, -1]].map((position) => ({ position, uv: [0, 0] })),
+    indices: [0, 1, 2],
+  };
+  const red = Uint8Array.from(Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+    "base64",
+  ));
+  assert.throws(() => view.setTexturePairSampling("c", { address: "clamp", filter: "nearest" }),
+    (error) => error instanceof DeguError && error.code === "INVALID_TEXTURE");
+  view.setTexturePairSampling("a", { address: "clamp", filter: "linear" });
+  view.setTexturePairParameters({ mode: "split", x: 12 });
+  view.setTexturePairParameters({ mode: "blend", weight: 0.5 });
+  assert.throws(() => view.setTexturePairParameters({ mode: "blend", weight: 2 }),
+    (error) => error instanceof DeguError && error.code === "INVALID_TEXTURE_PAIR_PARAMETERS");
+  assert.throws(() => view.setTexturePairMesh(mesh, red, Uint8Array.of(0)),
+    (error) => error instanceof DeguError && error.code === "INVALID_TEXTURE");
+});
+
 test("the installed time stepper advances without WebGPU and discards paused time", async (t) => {
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
   t.mock.method(globalThis, "fetch", async (url) => {
