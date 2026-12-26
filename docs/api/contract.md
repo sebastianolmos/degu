@@ -207,6 +207,21 @@ transforms. See the [paired usage examples](examples.md#shared-geometry--003007)
 See [texture sampling](textures.md) for XY/UV meshes, image limits, sampling,
 color interpretation, asynchronous replacement, errors and paired examples.
 
+### Texture pairs · 018
+
+Install an opaque XY/UV mesh with two independent sRGB texture-sampler pairs
+through `View::set_texture_pair_mesh` or `setTexturePairMesh`. Set each slot's
+Clamp/Repeat and Nearest/Linear sampling separately, then choose typed
+parameters: Split at an integer drawable X column or Blend by a finite weight
+in `[0, 1]` in linear RGB. Both samples always run before selection. Pair
+settings persist across geometry replacements; successful pair installation
+cancels a pending 014 texture load while failure preserves the accepted
+geometry, settings and pending load. Rejected parameters preserve the accepted
+mode and value. Rust reports `InvalidTexturePairParameters` and TypeScript
+`INVALID_TEXTURE_PAIR_PARAMETERS`; existing texture and mesh errors keep their
+codes. See [texture pairs](textures.md#texture-pairs--018) for behavior, errors
+and the paired Rust and TypeScript examples.
+
 ### Sprites and alpha · 015
 
 Register images on a view and supply an ordered list of centered unit quads.

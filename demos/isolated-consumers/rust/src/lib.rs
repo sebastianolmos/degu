@@ -1,4 +1,7 @@
-use degu_gfx::{IndexedMesh, TriangleVertex, View, ViewError};
+use degu_gfx::{
+    IndexedMesh, TextureImage, TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh,
+    TriangleVertex, View, ViewError,
+};
 
 #[derive(serde::Deserialize)]
 struct QuadData {
@@ -17,6 +20,17 @@ pub fn set_quad(view: &mut View, alternate: bool) -> Result<(), ViewError> {
     let mesh = IndexedMesh::from_parts(vertices, data.indices[usize::from(alternate)])?;
     view.set_indexed_mesh(mesh);
     Ok(())
+}
+
+pub fn configure_texture_pair(
+    view: &mut View,
+    mesh: TexturedMesh,
+    images: [TextureImage; 2],
+) -> Result<(), ViewError> {
+    view.set_texture_pair_mesh(mesh, images)?;
+    view.set_texture_pair_sampling(TextureSlot::A, TextureSampling::default());
+    view.set_texture_pair_parameters(TexturePairParameters::Split { x: 1 })?;
+    view.set_texture_pair_parameters(TexturePairParameters::Blend { weight: 0.5 })
 }
 
 #[cfg(target_arch = "wasm32")]

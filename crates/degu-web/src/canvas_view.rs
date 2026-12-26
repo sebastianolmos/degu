@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use degu_gfx::{
     Grid2d, IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, QuadDiagonal, Sprite2d,
     SpriteAlpha, SpriteImageId, TextureAddress, TextureColorSpace, TextureFilter, TextureImage,
-    TextureSampling, TexturedMesh, TexturedVertex, Transform2d, Triangle, TriangleDisplay,
-    TriangleVertex, View, ViewError,
+    TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh, TexturedVertex, Transform2d,
+    Triangle, TriangleDisplay, TriangleVertex, View, ViewError,
 };
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -29,6 +29,7 @@ pub(crate) fn js_error(error: ViewError) -> JsValue {
         | ViewError::IndexedMeshTooLarge => "INVALID_INDEXED_MESH",
         ViewError::InvalidTexture(_) => "INVALID_TEXTURE",
         ViewError::InvalidTextureUvScale => "INVALID_TEXTURE_UV_SCALE",
+        ViewError::InvalidTexturePairParameters => "INVALID_TEXTURE_PAIR_PARAMETERS",
         ViewError::InvalidSprite { .. } => "INVALID_SPRITE",
         ViewError::InvalidSpriteImageId => "INVALID_SPRITE_IMAGE_ID",
         ViewError::SpriteImageInUse => "SPRITE_IMAGE_IN_USE",
@@ -140,6 +141,21 @@ fn decode_image(bytes: js_sys::Uint8Array) -> Result<TextureImage, JsValue> {
         )));
     }
     TextureImage::decode(&bytes.to_vec()).map_err(js_error)
+}
+
+fn textured_mesh(vertices: &[f32], indices: &[u32]) -> Result<TexturedMesh, JsValue> {
+    let (vertices, remainder) = vertices.as_chunks::<4>();
+    if !remainder.is_empty() {
+        return Err(JsError::new("Expected XY and UV components for each vertex").into());
+    }
+    let vertices: Vec<_> = vertices
+        .iter()
+        .map(|&[x, y, u, v]| TexturedVertex {
+            position: [x, y],
+            uv: [u, v],
+        })
+        .collect();
+    TexturedMesh::from_parts(vertices, indices).map_err(js_error)
 }
 
 #[wasm_bindgen]
@@ -287,20 +303,23 @@ impl CanvasView {
         indices: &[u32],
         bytes: js_sys::Uint8Array,
     ) -> Result<(), JsValue> {
-        let (vertices, remainder) = vertices.as_chunks::<4>();
-        if !remainder.is_empty() {
-            return Err(JsError::new("Expected XY and UV components for each vertex").into());
-        }
-        let vertices: Vec<_> = vertices
-            .iter()
-            .map(|&[x, y, u, v]| TexturedVertex {
-                position: [x, y],
-                uv: [u, v],
-            })
-            .collect();
-        let mesh = TexturedMesh::from_parts(vertices, indices).map_err(js_error)?;
+        let mesh = textured_mesh(vertices, indices)?;
         let image = decode_image(bytes)?;
         self.view.set_textured_mesh(mesh, image).map_err(js_error)
+    }
+
+    pub fn set_texture_pair_mesh(
+        &mut self,
+        vertices: &[f32],
+        indices: &[u32],
+        a: js_sys::Uint8Array,
+        b: js_sys::Uint8Array,
+    ) -> Result<(), JsValue> {
+        let mesh = textured_mesh(vertices, indices)?;
+        let images = [decode_image(a)?, decode_image(b)?];
+        self.view
+            .set_texture_pair_mesh(mesh, images)
+            .map_err(js_error)
     }
 
     pub fn register_sprite_image(&mut self, bytes: js_sys::Uint8Array) -> Result<u32, JsValue> {
@@ -394,6 +413,44 @@ impl CanvasView {
 
     pub fn set_texture_uv_scale(&mut self, u: f32, v: f32) -> Result<(), JsValue> {
         self.view.set_texture_uv_scale([u, v]).map_err(js_error)
+    }
+
+    pub fn set_texture_pair_sampling(
+        &mut self,
+        slot: &str,
+        repeat: bool,
+        linear: bool,
+    ) -> Result<(), JsValue> {
+        let slot = match slot {
+            "a" => TextureSlot::A,
+            "b" => TextureSlot::B,
+            _ => return Err(JsError::new("Expected texture slot a or b").into()),
+        };
+        let address = if repeat {
+            TextureAddress::Repeat
+        } else {
+            TextureAddress::Clamp
+        };
+        let filter = if linear {
+            TextureFilter::Linear
+        } else {
+            TextureFilter::Nearest
+        };
+        self.view
+            .set_texture_pair_sampling(slot, TextureSampling { address, filter });
+        Ok(())
+    }
+
+    pub fn set_texture_pair_split(&mut self, x: u32) {
+        self.view
+            .set_texture_pair_parameters(TexturePairParameters::Split { x })
+            .expect("valid texture pair split");
+    }
+
+    pub fn set_texture_pair_blend(&mut self, weight: f32) -> Result<(), JsValue> {
+        self.view
+            .set_texture_pair_parameters(TexturePairParameters::Blend { weight })
+            .map_err(js_error)
     }
 
     pub fn set_guide_mesh(

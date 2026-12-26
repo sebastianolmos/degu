@@ -15,6 +15,25 @@ Four procedural meshes draw in guide, planet, marker and moon order. Pausing,
 rotating or scaling the planet, resuming, resets, resize and hidden time keep
 the lunar orbit radius and guide fixed.
 
+**018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
+two-sampler main material with independent sRGB slots, typed split and blend
+parameters, existing texture errors plus `InvalidTexturePairParameters` /
+`INVALID_TEXTURE_PAIR_PARAMETERS`, lazy pipeline preparation and safe
+replacement. See the [public contract](api/contract.md#texture-pairs--018) and
+[paired examples](api/textures.md#texture-pair-examples).
+
+**018 block 1 verification** · Windows, Rust 1.100.1 and Node 26.13.1, working
+tree based on `4c35076`. Formatting, 59 workspace tests, three Rust doctests,
+both Clippy targets, both Wasm builds, TypeScript types and the production
+gallery build passed. All 14 [native GPU readbacks](../crates/degu-gfx/src/vertex_color.rs)
+passed on Intel UHD Graphics 630 with DX12, including
+`samples_two_texture_pairs_with_split_blend_filters_and_safe_replacement`.
+All 64 gallery tests passed, including the three
+[texture pair facade tests](../apps/gallery/test/texture-pair.test.mjs) with
+real Wasm and simulated WebGPU. The isolated package rehearsal passed seven
+tests with the reused target (67.4 s). Block 2 and the new lesson's manual
+acceptance remain pending.
+
 **Open acceptance** · [Manual checks](verification/pending.md) cover the
 host refactor and 011–013. Record developer confirmation per item before
 advancing verified status.

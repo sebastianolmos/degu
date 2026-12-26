@@ -119,6 +119,118 @@ export async function drawTexture(view: TexturedCanvasView, url: URL): Promise<v
 [TypeScript scene](../../demos/typescript/src/scenes/texture-sampling.ts) ·
 [Shared charts](../../demos/shared/textures/README.md)
 
+## Texture pairs · 018
+
+### Public behavior
+
+Use `set_texture_pair_mesh(mesh, [image_a, image_b])` in Rust or
+`setTexturePairMesh(mesh, a, b)` on the view returned by `createView` to install
+an opaque XY/UV mesh with two independent texture-sampler pairs as the main
+geometry. Rust takes two decoded `TextureImage` values. TypeScript takes two
+encoded PNG/JPEG `Uint8Array` values synchronously; the host still owns
+asynchronous acquisition. The mesh, image limits, sRGB decoding, main
+transform, scene clip, draw order and presentation match
+[texture sampling](#texture-sampling--014). Both slots read sRGB color and
+always sample both pairs at the same interpolated UV before choosing the
+result.
+
+`set_texture_pair_sampling(slot, sampling)` / `setTexturePairSampling(slot, sampling)`
+select Clamp or Repeat and Nearest or Linear for `TextureSlot::A` / `"a"` or
+`TextureSlot::B` / `"b"`. Both slots default to Clamp and Nearest. Settings
+persist across geometry replacements. The opaque shader writes alpha 1.
+
+`set_texture_pair_parameters(parameters)` / `setTexturePairParameters(parameters)`
+select one of two modes:
+
+- **Split** — `TexturePairParameters::Split { x }` or `{ mode: "split", x }`.
+  `x` is an integer drawable pixel column (`u32`). Fragments whose pixel center
+  is left of that column sample A; the rest sample B. Thus `x = 32` shows A in
+  columns 0–31 and B from column 32 on, and moving the value by one column
+  changes exactly that boundary column.
+- **Blend** — `TexturePairParameters::Blend { weight }` or
+  `{ mode: "blend", weight }`. A finite weight in `[0, 1]` mixes both samples
+  in linear RGB: 0 shows A, 1 shows B and 0.5 averages them. The result is
+  encoded through the sRGB presentation path. Changing the filter of the slot
+  with weight 0 or 1 leaves the visible pixels unchanged.
+
+The initial parameters are Blend at weight 0 (A). The view uploads both images
+once with the pair mesh and builds the built-in pipeline lazily. Parameter
+changes write only a 16-byte aligned uniform. Changing a slot sampler rebuilds
+that material binding without uploading images or creating the pipeline again.
+Triangle display settings still apply only to vertex-color draws.
+
+Validation happens before publishing state or replacing geometry. A malformed
+mesh or an invalid image in either slot leaves the accepted geometry, settings
+and any pending [014 texture load](#texture-sampling--014) intact. A successful
+pair installation cancels a pending 014 load. A later valid color geometry or
+single-texture installation replaces the pair. Invalid blend weights and, in
+TypeScript, non-integer or out-of-range split columns or malformed parameter
+objects preserve the accepted mode and value. The new code is exported in
+`TextureErrorCode` as `INVALID_TEXTURE_PAIR_PARAMETERS`; texture and mesh errors
+keep their existing codes.
+
+| Condition | Rust `ViewError` | TypeScript code |
+|---|---|---|
+| Malformed mesh, indices or UVs | Existing mesh variants | `INVALID_INDEXED_MESH` |
+| Invalid image or exceeded image limit in either slot | `InvalidTexture` | `INVALID_TEXTURE` |
+| Invalid slot or sampling option | Excluded by Rust types | `INVALID_TEXTURE` |
+| Nonfinite blend weight or weight outside `[0, 1]` | `InvalidTexturePairParameters` | `INVALID_TEXTURE_PAIR_PARAMETERS` |
+| Split column is not a nonnegative integer `u32` | Excluded by `u32` | `INVALID_TEXTURE_PAIR_PARAMETERS` |
+| Access after disposal | Excluded by ownership | `VIEW_DISPOSED` |
+
+### Texture pair examples
+
+The host supplies a mounted, resized view, an XY/UV mesh and two images. The
+examples install the pair, choose independent filters, split at drawable column
+320 and then blend halfway. Rejected calls in the TypeScript example throw
+`DeguError`.
+
+```rust
+use degu_gfx::{
+    TextureAddress, TextureFilter, TextureImage, TexturePairParameters, TextureSampling,
+    TextureSlot, TexturedMesh, View, ViewError,
+};
+
+fn draw_pair(
+    view: &mut View,
+    mesh: TexturedMesh,
+    a: &[u8],
+    b: &[u8],
+) -> Result<(), ViewError> {
+    let images = [TextureImage::decode(a)?, TextureImage::decode(b)?];
+    view.set_texture_pair_mesh(mesh, images)?;
+    let sampling = |filter| TextureSampling {
+        address: TextureAddress::Clamp,
+        filter,
+    };
+    view.set_texture_pair_sampling(TextureSlot::A, sampling(TextureFilter::Nearest));
+    view.set_texture_pair_sampling(TextureSlot::B, sampling(TextureFilter::Linear));
+    view.set_texture_pair_parameters(TexturePairParameters::Split { x: 320 })?;
+    view.draw(|| {})?;
+    view.set_texture_pair_parameters(TexturePairParameters::Blend { weight: 0.5 })?;
+    view.draw(|| {})
+}
+```
+
+```ts
+import type { TexturedCanvasView, TexturedMesh } from "@degu-gfx/core";
+
+export function drawPair(
+  view: TexturedCanvasView,
+  mesh: TexturedMesh,
+  a: Uint8Array,
+  b: Uint8Array,
+): void {
+  view.setTexturePairMesh(mesh, a, b);
+  view.setTexturePairSampling("a", { address: "clamp", filter: "nearest" });
+  view.setTexturePairSampling("b", { address: "clamp", filter: "linear" });
+  view.setTexturePairParameters({ mode: "split", x: 320 });
+  view.draw();
+  view.setTexturePairParameters({ mode: "blend", weight: 0.5 });
+  view.draw();
+}
+```
+
 ## Sprites and alpha · 015
 
 ### Register and draw

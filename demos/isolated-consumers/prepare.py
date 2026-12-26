@@ -50,6 +50,7 @@ def prepare(stage, target, compiler):
     require_files(stage / CRATE, [
         "Cargo.toml", "LICENSE", "README.md", "src/shaders/vertex-color.wgsl",
         "src/shaders/unlit-texture.wgsl", "src/shaders/sprite.wgsl",
+        "src/shaders/two-samplers.wgsl",
     ])
 
     # Start from the candidate's dependency versions, letting Cargo resolve the new root package.

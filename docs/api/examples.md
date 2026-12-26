@@ -93,6 +93,42 @@ try {
 See the [Rust and TypeScript examples](textures.md#rust-and-typescript-examples)
 for loading and drawing a textured mesh with Repeat and Nearest sampling.
 
+## Texture pair · 018
+
+Install one mesh with two sRGB images, filter each slot independently, split at
+a drawable column and then blend both samples in linear RGB. See the
+[texture pair contract and full examples](textures.md#texture-pairs--018).
+
+```rust
+use degu_gfx::{
+    TextureAddress, TextureFilter, TexturePairParameters, TextureSampling, TextureSlot,
+};
+
+view.set_texture_pair_mesh(mesh, [image_a, image_b])?;
+view.set_texture_pair_sampling(
+    TextureSlot::A,
+    TextureSampling { address: TextureAddress::Clamp, filter: TextureFilter::Nearest },
+);
+view.set_texture_pair_sampling(
+    TextureSlot::B,
+    TextureSampling { address: TextureAddress::Clamp, filter: TextureFilter::Linear },
+);
+view.set_texture_pair_parameters(TexturePairParameters::Split { x: 320 })?;
+view.draw(|| {})?;
+view.set_texture_pair_parameters(TexturePairParameters::Blend { weight: 0.5 })?;
+view.draw(|| {})?;
+```
+
+```ts
+view.setTexturePairMesh(mesh, imageA, imageB);
+view.setTexturePairSampling("a", { address: "clamp", filter: "nearest" });
+view.setTexturePairSampling("b", { address: "clamp", filter: "linear" });
+view.setTexturePairParameters({ mode: "split", x: 320 });
+view.draw();
+view.setTexturePairParameters({ mode: "blend", weight: 0.5 });
+view.draw();
+```
+
 ## Sprites and alpha
 
 The [Rust and TypeScript sprite examples](textures.md#sprite-examples)
