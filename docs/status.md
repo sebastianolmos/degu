@@ -10,4 +10,19 @@
 
 **Block 2 verification** · Windows, Rust 1.100.1 and Node 26.13.1, based on `56740d0`. Both lesson Rust tests and all 20 demo tests passed, along with the native build, formatting and native and Wasm Clippy. The demo Wasm was rebuilt with SHA-256 prefix `4e013dbd73034167`. The three panel tests, direct-link test for 015 and all 54 gallery tests passed, including type checking and the production build via `npm.cmd run verify:web`. Browser tests exercise Wasm and simulated WebGPU. The bridge Wasm and crate matched the block 1 artifacts (SHA-256 prefixes `44c1993dd14f0029` and `5ca78acc964dda70`). The core and distribution inputs matched `56740d0`, so the 13 readbacks and six isolated-package tests from block 1 remain applicable.
 
-**Next request** · Start additional work only on request.
+**016 Scene tree · Block 1** · Rust and TypeScript expose a CPU-only hierarchy
+with affine local poses and world-pose queries. See the
+[public contract](api/contract.md#scene-tree--016) and
+[paired examples](api/examples.md#scene-tree--016).
+
+**016 block 1 verification** · Windows, Rust 1.100.1 and Node 26.13.1, working
+tree based on `e6a2d7e`. Formatting, 52 workspace tests, three doctests, both
+Clippy targets, both Wasm builds and TypeScript type checking passed.
+The [scene tree API tests](../apps/gallery/test/scene-tree-api.test.mjs) passed
+three cases with real Wasm. The [SCN2 browser regression](../apps/gallery/test/indexed-mesh.test.mjs)
+passed with real Wasm and simulated WebGPU. The native SCN2 readback evidence
+from 015 still applies to the same rendering inputs. The
+[isolated package rehearsal](development/setup.md#run-isolated-consumers)
+passed six tests offline with the reused Cargo target and checkout npm cache.
+
+**Next request** · 016 block 2, interactive lesson integration, awaits authorization.

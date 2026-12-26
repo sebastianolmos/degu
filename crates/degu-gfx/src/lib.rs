@@ -6,6 +6,7 @@ mod controls;
 mod indexed_mesh;
 mod input;
 mod inspection_2d;
+mod scene_tree_2d;
 mod shared_draws;
 mod sprite_draw;
 mod sprites;
@@ -25,6 +26,7 @@ pub use controls::{
 pub use indexed_mesh::{IndexedMesh, QuadDiagonal};
 pub use input::{CanvasMetrics, InputEvent, InputState};
 pub use inspection_2d::{Grid2d, Inspection2d};
+pub use scene_tree_2d::{SceneNodeId, SceneTree2d};
 pub use shared_draws::{MeshId, PlacementId};
 pub use sprites::{Sprite2d, SpriteAlpha, SpriteImageId};
 pub use texture::{

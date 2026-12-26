@@ -1,4 +1,6 @@
-import type { BrowserCameraFrame, CanvasView, MeshHandle, PlacementHandle } from "#degu-web";
+import type {
+  BrowserCameraFrame, BrowserSceneTree2d, CanvasView, MeshHandle, PlacementHandle, SceneNodeHandle,
+} from "#degu-web";
 import type { Input } from "./input.js";
 import { wrapInput } from "./wrap-input.js";
 import type { ControlsUpdate, ControlsView } from "./controls.js";
@@ -41,6 +43,22 @@ export type Transform2d = readonly [
   y: readonly [number, number],
   origin: readonly [number, number],
 ];
+
+declare const sceneNodeIdBrand: unique symbol;
+/** Identifies a node in the scene tree that created it. */
+export type SceneNodeId = { readonly [sceneNodeIdBrand]: true };
+
+/** A GPU-independent hierarchy of affine poses under an implicit identity root. */
+export interface SceneTree2d {
+  /** Add under an existing parent, or omit the parent to use the implicit root. */
+  addNode(local: Transform2d, parent?: SceneNodeId): SceneNodeId;
+  /** Replace a node's pose relative to its parent. Rejected updates preserve the previous pose. */
+  setLocalTransform(node: SceneNodeId, local: Transform2d): void;
+  /** Compose the node's pose with its ancestors and return a snapshot in world space. */
+  worldTransform(node: SceneNodeId): Transform2d;
+  /** Release the tree and invalidate its node identifiers. Repeated calls are safe. */
+  dispose(): void;
+}
 /** A half-open rectangle in drawable pixels, measured from the top left. */
 export interface PixelRect {
   readonly origin: readonly [number, number];
@@ -150,6 +168,9 @@ export type DeguErrorCode =
   | "INVALID_INDEXED_MESH"
   | "INVALID_TRIANGLE_DISPLAY"
   | "INVALID_TRANSFORM_2D"
+  | "INVALID_SCENE_NODE_ID"
+  | "WORLD_TRANSFORM_OVERFLOW"
+  | "SCENE_TREE_DISPOSED"
   | "INVALID_CAMERA_2D"
   | "INVALID_SCENE_CLIP"
   | "CAMERA_FRAME_DISPOSED"
@@ -292,6 +313,8 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<Erro
     case "INVALID_SPRITE_IMAGE_ID":
     case "SPRITE_IMAGE_IN_USE":
     case "INVALID_TRANSFORM_2D":
+    case "INVALID_SCENE_NODE_ID":
+    case "WORLD_TRANSFORM_OVERFLOW":
     case "INVALID_CAMERA_2D":
     case "INVALID_SCENE_CLIP":
     case "INVALID_INSPECTION_2D":
@@ -362,6 +385,57 @@ export async function createTimeStepper(): Promise<TimeStepper> {
       if (disposed) return;
       disposed = true;
       clock.free();
+    },
+  };
+}
+
+/** Create an empty scene tree without a canvas or GPU. */
+export async function createSceneTree2d(): Promise<SceneTree2d> {
+  const bridge = await loadBridge();
+  let tree: BrowserSceneTree2d | undefined = bridge.BrowserSceneTree2d.create();
+  const nodes = new Map<SceneNodeId, SceneNodeHandle>();
+
+  function withTree<Result>(operation: (active: BrowserSceneTree2d) => Result): Result {
+    if (!tree) throw new DeguError("SCENE_TREE_DISPOSED", "The scene tree was disposed.");
+    try {
+      return operation(tree);
+    } catch (cause) {
+      throw normalizeError(cause, "INVALID_TRANSFORM_2D");
+    }
+  }
+
+  function requireNode(id: SceneNodeId): SceneNodeHandle {
+    const node = nodes.get(id);
+    if (!node) throw new DeguError("INVALID_SCENE_NODE_ID", "This scene tree has no node with that identifier.");
+    return node;
+  }
+
+  return {
+    addNode(local, parent) {
+      return withTree((active) => {
+        const parentHandle = parent === undefined ? undefined : requireNode(parent);
+        const columns = encodeTransform2d(local);
+        const handle = parentHandle ? active.add_child(columns, parentHandle) : active.add_root(columns);
+        const id = {} as SceneNodeId;
+        nodes.set(id, handle);
+        return id;
+      });
+    },
+    setLocalTransform(node, local) {
+      withTree((active) => active.set_local_transform(requireNode(node), encodeTransform2d(local)));
+    },
+    worldTransform(node) {
+      return withTree((active) => {
+        const [a, b, c, d, tx, ty] = active.world_transform(requireNode(node));
+        return [[a, b], [c, d], [tx, ty]];
+      });
+    },
+    dispose() {
+      const active = tree;
+      tree = undefined;
+      for (const node of nodes.values()) node.free();
+      nodes.clear();
+      active?.free();
     },
   };
 }
