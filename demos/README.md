@@ -110,6 +110,7 @@ count. Existing host lifecycle and registration cover this control.
 | 015 | `sprites-and-alpha` | [Sprites and alpha](checklists/sprites-and-alpha.md) |
 | 016 | `scene-tree` | [Scene tree](checklists/scene-tree.md) |
 | 017 | `moon-orbit` | [Moon orbit](checklists/moon-orbit.md) |
+| 018 | `two-samplers` | [Two samplers](checklists/two-samplers.md) |
 
 ## Browser host regression
 
@@ -439,3 +440,7 @@ serves [the same lesson](http://127.0.0.1:8000/?scene=independent-clocks).
 ## Texture sampling
 
 [Launch, controls and verification for 014](checklists/texture-sampling.md)
+
+## Two samplers
+
+[Launch, controls and verification for 018](checklists/two-samplers.md)

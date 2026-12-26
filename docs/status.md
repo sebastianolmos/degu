@@ -1,19 +1,20 @@
 # Current state
 
-**Last verified** · 017 [Moon orbit](../demos/checklists/moon-orbit.md).
+**Last verified** · 018 [Two samplers](../demos/checklists/two-samplers.md).
 The developer confirmed all manual checks for native Rust, gallery Rust/Wasm
 and TypeScript, and standalone Rust/Wasm.
 
-**Previous acceptance** · On 2026-12-26, the developer confirmed the manual checks for 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
+**Previous acceptance** · On 2026-12-26, the developer confirmed the manual checks for 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 
-**Latest implementation** · 017 [Moon orbit](../demos/checklists/moon-orbit.md)
-is integrated in native Rust, gallery Rust/Wasm and TypeScript, and
-standalone Rust/Wasm. A shared center has independent planet and orbit
-branches. The planet branch carries rotation and uniform scale with a marker
-child; the orbit branch carries the phase with the moon at radius 0.75.
-Four procedural meshes draw in guide, planet, marker and moon order. Pausing,
-rotating or scaling the planet, resuming, resets, resize and hidden time keep
-the lunar orbit radius and guide fixed.
+**Latest implementation** · 018 [Two samplers](../demos/checklists/two-samplers.md)
+is integrated in native Rust, gallery Rust/Wasm and TypeScript, and standalone
+Rust/Wasm. A centered square samples the warm checker A and cold stripe B with
+independent sRGB samplers. Split follows the pointer or keyboard column,
+Blend mixes in linear RGB while retaining the split value, filters toggle
+independently, and Reset restores both retained values and filters. The
+TypeScript scene loads both PNGs in parallel through the gallery package with
+load diagnostics and cancellation. The developer confirmed all manual checks
+for the four clients.
 
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend
@@ -31,8 +32,33 @@ passed on Intel UHD Graphics 630 with DX12, including
 All 64 gallery tests passed, including the three
 [texture pair facade tests](../apps/gallery/test/texture-pair.test.mjs) with
 real Wasm and simulated WebGPU. The isolated package rehearsal passed seven
-tests with the reused target (67.4 s). Block 2 and the new lesson's manual
-acceptance remain pending.
+tests with the reused target (67.4 s). Block 2 followed with the lesson
+integration.
+
+**018 Two samplers · Block 2** · The shared lesson data, procedural PNGs,
+native Rust scene, Rust/Wasm adapter, TypeScript facade scene and common
+browser panel live in [the lesson checklist](../demos/checklists/two-samplers.md).
+The scene keeps normalized split and blend values separately across mode
+changes and resizes, computes integer quad bounds, and routes pointer gestures
+through the existing input state and facade. The native host receives the
+scene input state for mouse drag and click, covered by a regression test.
+Catalog, registry, gallery loader, direct links and production assets include
+`two-samplers`.
+
+**018 block 2 verification** · Windows, Rust 1.100.1 and Node 26.13.1, working
+tree based on `6b2e10e`. Formatting, 66 workspace tests including 34 demo tests
+and seven two-sampler state tests, three Rust doctests, the native build, native
+and Wasm Clippy, and the demo Wasm build passed. `npm run verify:web` passed
+type checking, the production build and 68 gallery tests, including three
+[panel tests](../apps/gallery/test/two-samplers-controls.test.mjs), catalog and
+direct-link coverage for wide, tall, density, scroll, zero-size, drag
+cancellation, remount, failed download and delayed teardown on all three web
+routes with real Wasm and simulated WebGPU. Core, render and distribution
+inputs were unchanged from block 1, so its 14 native readbacks, bridge Wasm
+artifacts and seven-test isolated package rehearsal remain applicable. The
+developer confirmed all manual checks in the
+[Two samplers checklist](../demos/checklists/two-samplers.md) for native Rust,
+gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
 
 **Open acceptance** · [Manual checks](verification/pending.md) cover the
 host refactor and 011–013. Record developer confirmation per item before

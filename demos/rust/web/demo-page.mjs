@@ -17,6 +17,7 @@ export const lessonPanels = new Map([
   ["scene-tree", () => import("./lessons/scene-tree.mjs")],
   ["moon-orbit", () => import("./lessons/moon-orbit.mjs")],
   ["texture-sampling", () => import("./lessons/texture-sampling.mjs")],
+  ["two-samplers", () => import("./lessons/two-samplers.mjs")],
 ]);
 
 export function loadLessonPanel(scene) {

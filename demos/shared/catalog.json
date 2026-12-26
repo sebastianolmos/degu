@@ -126,5 +126,13 @@
     "tags": ["2D", "scene"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Rotate and scale the planet while the moon keeps its circular orbit radius."
+  },
+  {
+    "key": "two-samplers",
+    "step": "018",
+    "title": "Two samplers",
+    "tags": ["2D", "shader"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Move a pixel-aligned split between two patterns, then blend them continuously with independent filters."
   }
 ]

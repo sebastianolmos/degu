@@ -26,3 +26,19 @@ and distributed under the [repository MIT license](../../../LICENSE).
   facing right. The polygon fins have alpha 64 and the elliptical body has
   alpha 160. The contour and eye are opaque. The silhouette was supersampled
   for partial edge coverage. Both sprites use this PNG with separate tints.
+
+## Two samplers assets
+
+Both PNGs are original procedural DEGU artwork for lesson 018, drawn with flat
+colors and no antialiasing, and distributed under the
+[repository MIT license](../../../LICENSE).
+
+- `two-samplers-a.png` is a 32 ? 32 sRGB RGBA8 opaque warm pattern with a
+  one-texel checkerboard in the center and a marker in the top-left corner.
+- `two-samplers-b.png` is a 32 ? 32 sRGB RGBA8 opaque cold pattern with
+  alternating one-texel vertical stripes in the center and a different marker
+  in the top-right corner.
+
+The deliberately low resolution magnifies each texel. Nearest keeps sharp
+texel blocks, Linear smooths transitions, and the corner markers show image
+orientation in split and blend modes.

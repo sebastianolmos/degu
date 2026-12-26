@@ -231,6 +231,11 @@ export function drawPair(
 }
 ```
 
+[Rust scene](../../demos/rust/src/scenes/two_samplers/mod.rs) ·
+[TypeScript scene](../../demos/typescript/src/scenes/two-samplers.ts) ·
+[Lesson checklist](../../demos/checklists/two-samplers.md) ·
+[Source assets and credits](../../demos/shared/textures/README.md)
+
 ## Sprites and alpha · 015
 
 ### Register and draw
