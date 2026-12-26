@@ -13,3 +13,16 @@ No third-party artwork was used.
 - `texture-sampling.jpg` is a 32 × 32 RGB export of the same chart at the
   Windows JPEG encoder's highest quality setting. Allow for compression
   differences when comparing decoded pixel values.
+
+## Sprites and alpha assets
+
+Both PNGs are original DEGU artwork drawn from geometric shapes for lesson 015
+and distributed under the [repository MIT license](../../../LICENSE).
+
+- `sprites-and-alpha-ground.png` is a 64 ? 64 sRGB RGBA8 slate mosaic.
+  The opaque tile repeats in both axes. Light and dark tiles reveal changes in
+  sprite coverage.
+- `sprites-and-alpha-fish.png` is a 160 ? 96 sRGB RGBA8, straight-alpha fish
+  facing right. The polygon fins have alpha 64 and the elliptical body has
+  alpha 160. The contour and eye are opaque. The silhouette was supersampled
+  for partial edge coverage. Both sprites use this PNG with separate tints.

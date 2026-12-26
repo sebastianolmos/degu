@@ -10,6 +10,7 @@ const topics = new Map([
   ["camera", "Cameras"],
   ["UI", "Interactive controls"],
   ["resources", "Textures and resources"],
+  ["alpha", "Sprites and transparency"],
 ]);
 
 function lessonTopic({ tags }) {

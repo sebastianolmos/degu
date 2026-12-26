@@ -15,7 +15,8 @@
     "./orthographic-view": "./src/scenes/orthographic-view.ts",
     "./minimal-inspector": "./src/scenes/minimal-inspector.ts",
     "./independent-clocks": "./src/scenes/independent-clocks.ts",
-    "./texture-sampling": "./src/scenes/texture-sampling.ts"
+    "./texture-sampling": "./src/scenes/texture-sampling.ts",
+    "./sprites-and-alpha": "./src/scenes/sprites-and-alpha.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

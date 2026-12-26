@@ -89,7 +89,7 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
 
   const index = open("?view=index&mode=typescript");
   assert.equal(index.cards().length, catalog.length);
-  assert.equal(index.groups().length, 9);
+  assert.equal(index.groups().length, 10);
   for (const { step, title, description } of catalog) {
     const [, summary] = index.cards().find(({ children }) => children[0].textContent === `${step} · ${title}`).children;
     assert.equal(summary.textContent, description);
@@ -115,6 +115,11 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
     ["?mode=typescript&scene=texture-sampling"]);
   index.query("#014");
   assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=texture-sampling");
+  index.query("#015");
+  assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=sprites-and-alpha");
+  const alphaTopic = index.topics.find((link) => link.textContent === "Sprites and transparency");
+  assert.deepEqual(open(alphaTopic.href).cards().map(({ children }) => children[0].href),
+    ["?mode=typescript&scene=sprites-and-alpha"]);
   index.query("animation");
   assert.equal(index.feedback(), "2 lessons");
   const topic = index.topics.find((link) => link.textContent === "Transforms and animation");
@@ -173,7 +178,7 @@ test("production gallery keeps its navigation and assets under a deployment subp
   for (const [, path] of html.matchAll(/(?:src|href)="([^"?][^"]*)"/g)) checkAsset(path);
 
   const wasm = new Set();
-  const charts = new Map();
+  const imagePaths = new Map();
   for (const { type, fileName, imports, dynamicImports, code } of output) {
     if (type !== "chunk") continue;
     for (const dependency of [...imports, ...dynamicImports]) checkAsset(dependency);
@@ -181,17 +186,17 @@ test("production gallery keeps its navigation and assets under a deployment subp
       checkAsset(path, new URL(fileName, base));
       wasm.add(path);
     }
-    for (const [, path, ext] of code.matchAll(/new URL\("([^"]*texture-sampling-[^"]+\.(png|jpg))",\s*import\.meta\.url\)/g)) {
+    for (const [, path, name, ext] of code.matchAll(/new URL\("([^"]*(texture-sampling|sprites-and-alpha-(?:ground|fish))-[^"]+\.(png|jpg))",\s*import\.meta\.url\)/g)) {
       const location = new URL(fileName, base);
       checkAsset(path, location);
-      charts.set(ext, new URL(path, location).href.slice(base.href.length));
+      imagePaths.set(`${name}.${ext}`, new URL(path, location).href.slice(base.href.length));
     }
   }
   assert.equal(wasm.size, 2);
-  for (const ext of ["png", "jpg"]) {
-    const asset = output.find(({ fileName }) => fileName === charts.get(ext));
-    assert.equal(asset?.type, "asset", `Missing deployed texture-sampling.${ext}`);
-    const original = await readFile(new URL(`../../../demos/shared/textures/texture-sampling.${ext}`, import.meta.url));
+  for (const name of ["texture-sampling.png", "texture-sampling.jpg", "sprites-and-alpha-ground.png", "sprites-and-alpha-fish.png"]) {
+    const asset = output.find(({ fileName }) => fileName === imagePaths.get(name));
+    assert.equal(asset?.type, "asset", `Missing deployed ${name}`);
+    const original = await readFile(new URL(`../../../demos/shared/textures/${name}`, import.meta.url));
     assert.deepEqual(Buffer.from(asset.source), original);
   }
 
