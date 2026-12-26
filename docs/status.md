@@ -1,20 +1,20 @@
 # Current state
 
-**Last verified** · 018 [Two samplers](../demos/checklists/two-samplers.md).
+**Last verified** · 019 [Water on a quad](../demos/checklists/water-on-a-quad.md).
 The developer confirmed all manual checks for native Rust, gallery Rust/Wasm
 and TypeScript, and standalone Rust/Wasm.
 
-**Previous acceptance** · On 2026-12-26, the developer confirmed the manual checks for 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
+**Previous acceptance** · On 2026-12-26, the developer confirmed the manual checks for 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 
-**Latest implementation** · 018 [Two samplers](../demos/checklists/two-samplers.md)
+**Latest implementation** · 019 [Water on a quad](../demos/checklists/water-on-a-quad.md)
 is integrated in native Rust, gallery Rust/Wasm and TypeScript, and standalone
-Rust/Wasm. A centered square samples the warm checker A and cold stripe B with
-independent sRGB samplers. Split follows the pointer or keyboard column,
-Blend mixes in linear RGB while retaining the split value, filters toggle
-independently, and Reset restores both retained values and filters. The
-TypeScript scene loads both PNGs in parallel through the gallery package with
-load diagnostics and cancellation. The developer confirmed all manual checks
-for the four clients.
+Rust/Wasm. A centered opaque blue-green square uses the shared UV distortion
+material with two clocked phase offsets, optional linear noise modulation and a
+fixed 75% contour. X/Y strength and speed, Noise, Pause/Resume and Reset are
+exposed by the common browser panel and the native key controls. The TypeScript
+scene loads both PNGs in parallel with disabled controls, resource diagnostics
+and cancellation. The developer confirmed all manual checks for the four
+clients.
 
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend
@@ -59,6 +59,76 @@ artifacts and seven-test isolated package rehearsal remain applicable. The
 developer confirmed all manual checks in the
 [Two samplers checklist](../demos/checklists/two-samplers.md) for native Rust,
 gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
+
+**019 UV distortion · Block 1** · Rust and TypeScript expose an opaque UV
+distortion main material with two texture-sampler pairs: an sRGB color view and
+a linear `Rgba8Unorm` noise view, both using Repeat and Linear sampling. The
+shared WGSL preset computes one-cycle X and Y waves from the opposite UV axis
+and phase, optionally averages each with its remapped noise channel, and shifts
+the color lookup. Typed parameters carry `[x, y]` strengths in `[0, 1]` UV
+units, phases in `[0, 1)` cycles and a noise toggle; defaults are zero strength,
+zero phase and noise off. Validation runs on the values that reach the uniform.
+Existing mesh and texture errors are reused plus `InvalidUvDistortionParameters`
+/ `INVALID_UV_DISTORTION_PARAMETERS`. Parameter changes write only a 24-byte
+uniform; geometry replacement preserves each material's settings and failed
+installations keep accepted state and pending texture loads. See the
+[public contract](api/contract.md#uv-distortion--019) and
+[paired examples](api/textures.md#uv-distortion--019).
+
+**019 block 1 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `cf45275` with the two pre-created lesson PNGs
+left untracked for block 2. Formatting, 66 workspace tests, three Rust
+doctests, both Clippy targets, both Wasm builds, TypeScript types and the
+production gallery build passed. All 15 [native GPU readbacks](../crates/degu-gfx/src/vertex_color.rs)
+passed on Intel UHD Graphics 630 with DX12, including
+`samples_uv_distortion_with_linear_noise_and_fixed_coverage`, which checks
+independent interior pixels for zero strength, per-axis displacement, phase
+changes, noise on and off at equal phases, and wraparound sampling, with fixed
+coverage and background in every variant. It also covers rejected parameters,
+an invalid second image, pending load semantics and return to 018 Split, Blend
+and independent filters. All 71 gallery tests passed, including the three
+[UV distortion facade tests](../apps/gallery/test/uv-distortion.test.mjs) with
+real Wasm and simulated WebGPU covering validation, view formats, bindings,
+uniform contents and redraws without new uploads. The
+[isolated package rehearsal](development/setup.md#run-isolated-consumers)
+passed eight tests with the reused target (42.8 s), including the packaged
+`uv-distortion.wgsl` and the installed Rust and TypeScript UV distortion
+contracts.
+
+**019 Water on a quad · Block 2** · The shared lesson data, procedural PNGs,
+native Rust scene, Rust/Wasm adapter, TypeScript facade scene and common
+browser panel live in [the lesson checklist](../demos/checklists/water-on-a-quad.md).
+The scene keeps strengths in UV units and speeds in cycles per second, advances
+two phases in cycles through the shared delta `TimeStepper`, wraps them in
+`[0, 1)` and preserves phases across speed changes, pause editing, resume,
+reset, zero-size frames, visibility changes and remounts. The square uses
+integer bounds fitted at 75% of the shorter drawable dimension. Native keys
+select each parameter for arrow nudges, toggle noise and pause, reset values and
+selection, and update the terminal/title readout. Catalog, registry, gallery
+loader, panel, direct links and production assets include `water-on-a-quad`;
+the shared texture README records the original procedural assets and MIT
+license.
+
+**019 block 2 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `dee0dc1`. Formatting, the native build, 74
+workspace tests including 42 demo tests and eight new water-on-a-quad scene and
+title tests, three Rust doctests, native and Wasm Clippy passed. The demo Wasm
+was rebuilt with SHA-256 prefix `771554e1407c3912`. `npm run verify:web` passed
+type checking, the production gallery build and 75 gallery tests, including
+three [panel tests](../apps/gallery/test/water-on-a-quad-controls.test.mjs), and
+the [direct-link test](../apps/gallery/test/direct-links.test.mjs) for all three
+web routes with real Wasm and simulated WebGPU. It covers shared labels, ranges,
+units and readout, initial material formats, bindings and uniform values,
+controlled phase advances, pause editing, noise toggling at equal phases,
+resume without a jump, speed-zero and strength-zero cases, reset, rejected
+values, wide/tall/density framing, zero size, visibility, remount, TypeScript
+download and decode failures, and delayed teardown without late installation.
+The [checklist](../demos/checklists/water-on-a-quad.md) records the four
+individual client results. The developer confirmed all manual checks for
+native Rust, gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm. Core,
+bridge and distribution inputs were unchanged from block 1, so its 15 native
+GPU readbacks, bridge Wasm artifact (SHA-256 prefix `a0a0f22268b1fe33`) and
+eight-test isolated package rehearsal remain applicable.
 
 **Open acceptance** · [Manual checks](verification/pending.md) cover the
 host refactor and 011–013. Record developer confirmation per item before

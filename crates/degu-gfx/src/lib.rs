@@ -33,7 +33,7 @@ pub use texture::{
     TextureAddress, TextureColorSpace, TextureFilter, TextureImage, TextureLoad, TextureSampling,
     TexturedMesh, TexturedVertex,
 };
-pub use texture_draw::{TexturePairParameters, TextureSlot};
+pub use texture_draw::{TexturePairParameters, TextureSlot, UvDistortionParameters};
 pub use time::{StepMode, TimeStepper, TimeSteps};
 pub use transform_2d::Transform2d;
 pub use triangle::{Triangle, TriangleVertex};

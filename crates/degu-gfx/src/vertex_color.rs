@@ -2,10 +2,11 @@ use std::sync::Arc;
 
 use crate::{
     IndexedMesh, TextureImage, TextureLoad, TexturePairParameters, TextureSampling, TextureSlot,
-    TexturedMesh, Transform2d, Triangle, TriangleVertex, ViewError,
+    TexturedMesh, Transform2d, Triangle, TriangleVertex, UvDistortionParameters, ViewError,
     texture_draw::{
         TextureDrawSettings, TexturePairGeometry, TexturePairPipeline, TexturePairSettings,
-        TexturePipeline, TexturedGeometry,
+        TexturePipeline, TexturedGeometry, UvDistortionGeometry, UvDistortionPipeline,
+        UvDistortionSettings,
     },
 };
 
@@ -60,6 +61,7 @@ pub(crate) struct VertexColorPipelines {
     colored_lines: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     textured: Option<TexturePipeline>,
     paired: Option<TexturePairPipeline>,
+    distorted: Option<UvDistortionPipeline>,
 }
 
 impl VertexColorPipelines {
@@ -91,6 +93,7 @@ impl VertexColorPipelines {
             colored_lines: None,
             textured: None,
             paired: None,
+            distorted: None,
         }
     }
 
@@ -326,9 +329,11 @@ pub(crate) struct VertexColorDraw {
     pub(crate) display: TriangleDisplay,
     textured: Option<TexturedGeometry>,
     paired: Option<TexturePairGeometry>,
+    distortion: Option<UvDistortionGeometry>,
     pending_texture: Option<Arc<()>>,
     pub(crate) texture_settings: TextureDrawSettings,
     pub(crate) pair_settings: TexturePairSettings,
+    pub(crate) distortion_settings: UvDistortionSettings,
 }
 
 impl VertexColorDraw {
@@ -337,11 +342,13 @@ impl VertexColorDraw {
             || self.geometry.vertex_buffer.is_some()
             || self.textured.is_some()
             || self.paired.is_some()
+            || self.distortion.is_some()
     }
 
     pub(crate) fn set_triangle(&mut self, triangle: Triangle) {
         self.textured = None;
         self.paired = None;
+        self.distortion = None;
         self.pending_texture = None;
         self.pending = Some(Geometry::Triangle(triangle));
     }
@@ -349,6 +356,7 @@ impl VertexColorDraw {
     pub(crate) fn set_indexed_mesh(&mut self, mesh: IndexedMesh) {
         self.textured = None;
         self.paired = None;
+        self.distortion = None;
         self.pending_texture = None;
         self.pending = Some(Geometry::Indexed(mesh));
     }
@@ -366,6 +374,7 @@ impl VertexColorDraw {
         self.pending_texture = None;
         self.textured = Some(candidate);
         self.paired = None;
+        self.distortion = None;
         Ok(())
     }
 
@@ -382,7 +391,32 @@ impl VertexColorDraw {
         self.pending_texture = None;
         self.textured = None;
         self.paired = Some(candidate);
+        self.distortion = None;
         Ok(())
+    }
+
+    pub(crate) fn set_uv_distortion_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mesh: TexturedMesh,
+        images: [TextureImage; 2],
+    ) -> Result<(), ViewError> {
+        let candidate = UvDistortionGeometry::new(device, queue, mesh, images)?;
+        self.pending = None;
+        self.geometry = VertexColorGeometry::default();
+        self.pending_texture = None;
+        self.textured = None;
+        self.paired = None;
+        self.distortion = Some(candidate);
+        Ok(())
+    }
+
+    pub(crate) fn set_uv_distortion_parameters(
+        &mut self,
+        parameters: UvDistortionParameters,
+    ) -> Result<(), ViewError> {
+        self.distortion_settings.set_parameters(parameters)
     }
 
     pub(crate) fn set_texture_pair_sampling(
@@ -436,6 +470,17 @@ impl VertexColorDraw {
         pipelines: &mut VertexColorPipelines,
         format: wgpu::TextureFormat,
     ) {
+        if let Some(distortion) = &mut self.distortion {
+            let pipeline = UvDistortionPipeline::prepare(
+                &mut pipelines.distorted,
+                device,
+                &pipelines.bindings,
+                format,
+            );
+            distortion.prepare(device, queue, pipeline, &self.distortion_settings);
+            self.transform.prepare(device, queue, pipelines);
+            return;
+        }
         if let Some(paired) = &mut self.paired {
             let pipeline = TexturePairPipeline::prepare(
                 &mut pipelines.paired,
@@ -469,7 +514,16 @@ impl VertexColorDraw {
     }
 
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &VertexColorPipelines) {
-        if let Some(paired) = &self.paired {
+        if let Some(distortion) = &self.distortion {
+            self.bind_transform(pass);
+            distortion.draw(
+                pass,
+                pipelines
+                    .distorted
+                    .as_ref()
+                    .expect("prepared UV distortion pipeline"),
+            );
+        } else if let Some(paired) = &self.paired {
             self.bind_transform(pass);
             paired.draw(
                 pass,
@@ -1929,5 +1983,452 @@ mod tests {
             simple[..3].iter().all(|&value| value.abs_diff(128) <= 1),
             "{simple:?}"
         );
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn samples_uv_distortion_with_linear_noise_and_fixed_coverage() {
+        use crate::{
+            TextureAddress, TextureFilter, TextureImage, TextureSampling, TextureSlot,
+            TexturedVertex, UvDistortionParameters,
+        };
+
+        fn decode_srgb(byte: u8) -> f32 {
+            let srgb = f32::from(byte) / 255.0;
+            if srgb <= 0.04045 {
+                srgb / 12.92
+            } else {
+                ((srgb + 0.055) / 1.055).powf(2.4)
+            }
+        }
+
+        fn encode_srgb(value: f32) -> u8 {
+            let value = value.clamp(0.0, 1.0);
+            let encoded = if value <= 0.0031308 {
+                value * 12.92
+            } else {
+                1.055 * value.powf(1.0 / 2.4) - 0.055
+            };
+            (encoded * 255.0).round() as u8
+        }
+
+        fn texel(image: &TextureImage, x: i64, y: i64) -> [u8; 4] {
+            let [width, height] = image.size();
+            let x = x.rem_euclid(i64::from(width)) as usize;
+            let y = y.rem_euclid(i64::from(height)) as usize;
+            let start = (y * width as usize + x) * 4;
+            image.rgba()[start..start + 4].try_into().unwrap()
+        }
+
+        fn bilinear(image: &TextureImage, u: f32, v: f32, srgb: bool) -> [f32; 4] {
+            let [width, height] = image.size();
+            let x = u.rem_euclid(1.0) * width as f32 - 0.5;
+            let y = v.rem_euclid(1.0) * height as f32 - 0.5;
+            let x0 = x.floor();
+            let y0 = y.floor();
+            let tx = x - x0;
+            let ty = y - y0;
+            let (x0, y0) = (x0 as i64, y0 as i64);
+            let samples = [
+                (texel(image, x0, y0), (1.0 - tx) * (1.0 - ty)),
+                (texel(image, x0 + 1, y0), tx * (1.0 - ty)),
+                (texel(image, x0, y0 + 1), (1.0 - tx) * ty),
+                (texel(image, x0 + 1, y0 + 1), tx * ty),
+            ];
+            let mut out = [0.0_f32; 4];
+            for (rgba, weight) in samples {
+                for channel in 0..4 {
+                    let value = if srgb {
+                        decode_srgb(rgba[channel])
+                    } else {
+                        f32::from(rgba[channel]) / 255.0
+                    };
+                    out[channel] += value * weight;
+                }
+            }
+            out
+        }
+
+        fn expected_pixel(
+            color: &TextureImage,
+            noise: &TextureImage,
+            x: usize,
+            y: usize,
+            parameters: UvDistortionParameters,
+        ) -> [u8; 4] {
+            let u = (x as f32 - 15.5) / 32.0;
+            let v = (y as f32 - 15.5) / 32.0;
+            let mut wave_x = ((v + parameters.phase[0]) * std::f32::consts::TAU).sin();
+            let mut wave_y = ((u + parameters.phase[1]) * std::f32::consts::TAU).sin();
+            if parameters.noise_enabled {
+                let noise_r = bilinear(noise, u + parameters.phase[0], v, false)[0];
+                let noise_g = bilinear(noise, u, v + parameters.phase[1], false)[1];
+                wave_x = (wave_x + (noise_r * 2.0 - 1.0)) * 0.5;
+                wave_y = (wave_y + (noise_g * 2.0 - 1.0)) * 0.5;
+            }
+            let color_sample = bilinear(
+                color,
+                u + wave_x * parameters.strength[0],
+                v + wave_y * parameters.strength[1],
+                true,
+            );
+            [
+                encode_srgb(color_sample[0]),
+                encode_srgb(color_sample[1]),
+                encode_srgb(color_sample[2]),
+                255,
+            ]
+        }
+
+        let (device, queue) = test_device();
+        let mesh = TexturedMesh::from_parts(
+            [
+                TexturedVertex {
+                    position: [-0.5, 0.5],
+                    uv: [0.0, 0.0],
+                },
+                TexturedVertex {
+                    position: [-0.5, -0.5],
+                    uv: [0.0, 1.0],
+                },
+                TexturedVertex {
+                    position: [0.5, -0.5],
+                    uv: [1.0, 1.0],
+                },
+                TexturedVertex {
+                    position: [0.5, 0.5],
+                    uv: [1.0, 0.0],
+                },
+            ],
+            [0, 1, 2, 0, 2, 3],
+        )
+        .unwrap();
+        let color_image = || {
+            let mut bytes = Vec::with_capacity(32 * 32 * 4);
+            for y in 0..32_u8 {
+                for x in 0..32_u8 {
+                    let red = x * 8;
+                    let green = y * 8;
+                    let blue = ((x as usize * 5 + y as usize * 3) % 32) as u8 * 8;
+                    bytes.extend_from_slice(&[red, green, blue, 255]);
+                }
+            }
+            TextureImage::from_rgba_for_test([32, 32], bytes)
+        };
+        let noise_image = || {
+            let mut bytes = Vec::with_capacity(8 * 8 * 4);
+            for y in 0..8_u8 {
+                for x in 0..8_u8 {
+                    let red = 20 + x * 25 + y * 7;
+                    let green = 220 - y * 22 + x * 5;
+                    bytes.extend_from_slice(&[red, green, 0, 255]);
+                }
+            }
+            TextureImage::from_rgba_for_test([8, 8], bytes)
+        };
+        let solid = |rgba: [u8; 4]| TextureImage::from_rgba_for_test([1, 1], rgba.to_vec());
+        let limit = device.limits().max_texture_dimension_2d;
+        let oversized =
+            || TextureImage::from_rgba_for_test([limit + 1, 1], vec![0; (limit as usize + 1) * 4]);
+
+        let clear = [0.02_f64, 0.04, 0.06, 1.0];
+        let background = [
+            encode_srgb(clear[0] as f32),
+            encode_srgb(clear[1] as f32),
+            encode_srgb(clear[2] as f32),
+            255,
+        ];
+        let mut draw = VertexColorDraw::default();
+        let render = |draw: &mut VertexColorDraw| {
+            read_target_pixels(
+                &device,
+                &queue,
+                draw,
+                Layers::default(),
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+                wgpu::Color {
+                    r: clear[0],
+                    g: clear[1],
+                    b: clear[2],
+                    a: clear[3],
+                },
+            )
+        };
+        let check_variant = |pixels: &[u8], parameters: UvDistortionParameters, label: &str| {
+            let color = color_image();
+            let noise = noise_image();
+            for y in 0..64_usize {
+                for x in 0..64_usize {
+                    let actual = pixel(pixels, x, y);
+                    let expected = if (16..48).contains(&x) && (16..48).contains(&y) {
+                        expected_pixel(&color, &noise, x, y, parameters)
+                    } else {
+                        background
+                    };
+                    assert!(
+                        actual
+                            .into_iter()
+                            .zip(expected)
+                            .all(|(a, b)| a.abs_diff(b) <= 2),
+                        "{label} at ({x}, {y}): expected {expected:?}, read {actual:?}"
+                    );
+                }
+            }
+        };
+
+        draw.set_uv_distortion_mesh(
+            &device,
+            &queue,
+            mesh.clone(),
+            [color_image(), noise_image()],
+        )
+        .unwrap();
+        let initial = UvDistortionParameters::default();
+        let default_pixels = render(&mut draw);
+        check_variant(&default_pixels, initial, "default");
+
+        let cases = [
+            (
+                "zero strength",
+                UvDistortionParameters {
+                    strength: [0.0, 0.0],
+                    phase: [0.25, 0.75],
+                    noise_enabled: true,
+                },
+            ),
+            (
+                "x displacement",
+                UvDistortionParameters {
+                    strength: [0.04, 0.0],
+                    phase: [0.0, 0.0],
+                    noise_enabled: false,
+                },
+            ),
+            (
+                "y displacement",
+                UvDistortionParameters {
+                    strength: [0.0, 0.03],
+                    phase: [0.0, 0.0],
+                    noise_enabled: false,
+                },
+            ),
+            (
+                "phase a",
+                UvDistortionParameters {
+                    strength: [0.04, 0.03],
+                    phase: [0.25, 0.5],
+                    noise_enabled: false,
+                },
+            ),
+            (
+                "phase b",
+                UvDistortionParameters {
+                    strength: [0.04, 0.03],
+                    phase: [0.75, 0.125],
+                    noise_enabled: false,
+                },
+            ),
+            (
+                "noise off",
+                UvDistortionParameters {
+                    strength: [0.04, 0.03],
+                    phase: [0.2, 0.35],
+                    noise_enabled: false,
+                },
+            ),
+            (
+                "noise on",
+                UvDistortionParameters {
+                    strength: [0.04, 0.03],
+                    phase: [0.2, 0.35],
+                    noise_enabled: true,
+                },
+            ),
+            (
+                "repeat boundary",
+                UvDistortionParameters {
+                    strength: [0.12, 0.12],
+                    phase: [0.75, 0.75],
+                    noise_enabled: false,
+                },
+            ),
+            (
+                "repeat boundary noise",
+                UvDistortionParameters {
+                    strength: [0.12, 0.12],
+                    phase: [0.75, 0.75],
+                    noise_enabled: true,
+                },
+            ),
+        ];
+        let mut rendered = Vec::new();
+        for (label, parameters) in cases {
+            draw.set_uv_distortion_parameters(parameters).unwrap();
+            let pixels = render(&mut draw);
+            check_variant(&pixels, parameters, label);
+            rendered.push((label, pixels));
+        }
+        let zero = &rendered[0].1;
+        assert_eq!(
+            zero, &default_pixels,
+            "zero strength ignores phase and noise"
+        );
+        let lookup = |label: &str| &rendered.iter().find(|(name, _)| *name == label).unwrap().1;
+        assert_ne!(lookup("x displacement"), &default_pixels);
+        assert_ne!(lookup("y displacement"), &default_pixels);
+        assert_ne!(lookup("phase a"), lookup("phase b"));
+        assert_ne!(lookup("noise off"), lookup("noise on"));
+        let repeat_parameters = UvDistortionParameters {
+            strength: [0.12, 0.12],
+            phase: [0.75, 0.75],
+            noise_enabled: false,
+        };
+        let probe_u = (17.0_f32 - 15.5) / 32.0;
+        let probe_v = (17.0_f32 - 15.5) / 32.0;
+        let probe_x = probe_u
+            + ((probe_v + repeat_parameters.phase[0]) * std::f32::consts::TAU).sin()
+                * repeat_parameters.strength[0];
+        let probe_y = probe_v
+            + ((probe_u + repeat_parameters.phase[1]) * std::f32::consts::TAU).sin()
+                * repeat_parameters.strength[1];
+        assert!(
+            !(0.0..1.0).contains(&probe_x) || !(0.0..1.0).contains(&probe_y),
+            "repeat case must sample outside the unit square"
+        );
+
+        draw.set_uv_distortion_parameters(UvDistortionParameters {
+            strength: [0.04, 0.03],
+            phase: [0.2, 0.35],
+            noise_enabled: true,
+        })
+        .unwrap();
+        let accepted = render(&mut draw);
+        for parameters in [
+            UvDistortionParameters {
+                strength: [-0.01, 0.0],
+                ..initial
+            },
+            UvDistortionParameters {
+                strength: [1.01, 0.0],
+                ..initial
+            },
+            UvDistortionParameters {
+                strength: [f32::NAN, 0.0],
+                ..initial
+            },
+            UvDistortionParameters {
+                strength: [0.0, f32::INFINITY],
+                ..initial
+            },
+            UvDistortionParameters {
+                phase: [0.0, -0.01],
+                ..initial
+            },
+            UvDistortionParameters {
+                phase: [1.0, 0.0],
+                ..initial
+            },
+            UvDistortionParameters {
+                phase: [f32::NAN, 0.0],
+                ..initial
+            },
+            UvDistortionParameters {
+                phase: [0.0, f32::INFINITY],
+                ..initial
+            },
+        ] {
+            assert!(matches!(
+                draw.set_uv_distortion_parameters(parameters),
+                Err(ViewError::InvalidUvDistortionParameters)
+            ));
+        }
+        assert_eq!(render(&mut draw), accepted);
+        assert!(matches!(
+            draw.set_uv_distortion_mesh(
+                &device,
+                &queue,
+                mesh.clone(),
+                [color_image(), oversized()]
+            ),
+            Err(ViewError::InvalidTexture(_))
+        ));
+        assert_eq!(render(&mut draw), accepted);
+
+        let pending = draw.begin_texture_load(mesh.clone());
+        assert!(matches!(
+            draw.set_uv_distortion_mesh(
+                &device,
+                &queue,
+                mesh.clone(),
+                [color_image(), oversized()]
+            ),
+            Err(ViewError::InvalidTexture(_))
+        ));
+        assert!(
+            draw.finish_texture_load(&device, &queue, pending, Ok(solid([0, 255, 0, 255])))
+                .unwrap()
+        );
+        assert_eq!(pixel(&render(&mut draw), 32, 32), [0, 255, 0, 255]);
+
+        let pattern_a =
+            TextureImage::from_rgba_for_test([2, 1], vec![255, 0, 0, 255, 255, 255, 0, 255]);
+        let pattern_b =
+            TextureImage::from_rgba_for_test([2, 1], vec![0, 0, 255, 255, 0, 255, 255, 255]);
+        let sampling = |filter| TextureSampling {
+            address: TextureAddress::Clamp,
+            filter,
+        };
+        draw.set_texture_pair_sampling(TextureSlot::A, sampling(TextureFilter::Nearest));
+        draw.set_texture_pair_sampling(TextureSlot::B, sampling(TextureFilter::Nearest));
+        draw.set_texture_pair_mesh(&device, &queue, mesh.clone(), [pattern_a, pattern_b])
+            .unwrap();
+        draw.set_texture_pair_parameters(TexturePairParameters::Split { x: 32 })
+            .unwrap();
+        let nearest = render(&mut draw);
+        assert_eq!(pixel(&nearest, 28, 32), [255, 0, 0, 255]);
+        assert_eq!(pixel(&nearest, 36, 32), [0, 255, 255, 255]);
+        draw.set_texture_pair_sampling(TextureSlot::A, sampling(TextureFilter::Linear));
+        draw.set_texture_pair_sampling(TextureSlot::B, sampling(TextureFilter::Nearest));
+        let independent = render(&mut draw);
+        assert_ne!(pixel(&independent, 28, 32), pixel(&nearest, 28, 32));
+        assert_eq!(pixel(&independent, 36, 32), pixel(&nearest, 36, 32));
+
+        draw.set_texture_pair_mesh(
+            &device,
+            &queue,
+            mesh.clone(),
+            [solid([255, 0, 0, 255]), solid([0, 0, 255, 255])],
+        )
+        .unwrap();
+        draw.set_texture_pair_parameters(TexturePairParameters::Split { x: 32 })
+            .unwrap();
+        let split = render(&mut draw);
+        assert_eq!(pixel(&split, 31, 32), [255, 0, 0, 255]);
+        assert_eq!(pixel(&split, 32, 32), [0, 0, 255, 255]);
+        draw.set_texture_pair_parameters(TexturePairParameters::Blend { weight: 0.5 })
+            .unwrap();
+        let blend = pixel(&render(&mut draw), 32, 32);
+        for (actual, expected) in blend.into_iter().zip([188, 0, 188, 255]) {
+            assert!(actual.abs_diff(expected) <= 2, "{blend:?}");
+        }
+
+        draw.set_uv_distortion_mesh(
+            &device,
+            &queue,
+            mesh.clone(),
+            [color_image(), noise_image()],
+        )
+        .unwrap();
+        assert_eq!(render(&mut draw), accepted);
+
+        let canceled = draw.begin_texture_load(mesh.clone());
+        draw.set_uv_distortion_mesh(&device, &queue, mesh, [color_image(), noise_image()])
+            .unwrap();
+        assert!(
+            !draw
+                .finish_texture_load(&device, &queue, canceled, Ok(solid([0, 255, 0, 255])))
+                .unwrap()
+        );
+        assert_eq!(render(&mut draw), accepted);
     }
 }

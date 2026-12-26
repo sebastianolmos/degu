@@ -57,7 +57,7 @@ for (const { key, title, clients } of catalog) {
     globalThis.fetch = async (url, options) => {
       const path = new URL(url, "https://example.test/degu/gallery/").pathname;
       const name = path.split("/").at(-1);
-      if (/^(?:texture-sampling|sprites-and-alpha-(?:ground|fish)|two-samplers-(?:a|b))(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
+      if (/^(?:texture-sampling|sprites-and-alpha-(?:ground|fish)|two-samplers-(?:a|b)|water-on-a-quad-(?:color|noise))(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
         const asset = output.find(({ fileName }) => fileName.split("/").at(-1) === name);
         assert.equal(asset?.type, "asset", path);
         textureRequests.push({ name, signal: options.signal });
@@ -87,9 +87,9 @@ for (const { key, title, clients } of catalog) {
       const rect = { left: 16, top: 80, width: 160, height: 128 };
       if (key === "orthographic-view") Object.assign(rect, { width: 960, height: 600 });
       if (key === "minimal-inspector") Object.assign(rect, { width: 640, height: 480 });
-      if (key === "two-samplers") Object.assign(rect, { width: 256, height: 128 });
+      if (["two-samplers", "water-on-a-quad"].includes(key)) Object.assign(rect, { width: 256, height: 128 });
       if (["input-recovery", "orthographic-view", "minimal-inspector", "independent-clocks",
-        "two-samplers"].includes(key)) {
+        "two-samplers", "water-on-a-quad"].includes(key)) {
         canvas.getBoundingClientRect = () => rect;
       }
       const textureCount = gpu.textureUploads.length;
@@ -99,12 +99,15 @@ for (const { key, title, clients } of catalog) {
       if (key === "two-samplers") {
         for (let turn = 0; turn < 2; turn++) await new Promise(setImmediate);
       }
+      if (key === "water-on-a-quad") {
+        for (let turn = 0; turn < 3; turn++) await new Promise(setImmediate);
+      }
       const firstPass = gpu.clearColors.length;
       const firstDraw = gpu.drawTransforms.length;
       const firstOverlay = gpu.overlays.length;
       frame(100);
       assert.equal(gpu.clearColors.length, firstPass + 1, String(search));
-      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha", "scene-tree", "moon-orbit"].includes(key);
+      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha", "scene-tree", "moon-orbit", "water-on-a-quad"].includes(key);
       assert.equal(frames.size, animated ? 1 : 0);
       const hasExtent = ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"].includes(key);
       const extent = before.querySelector("#extent");
@@ -288,6 +291,12 @@ for (const { key, title, clients } of catalog) {
         }
       } else if (key === "two-samplers") {
         await verifyTwoSamplers(gpu, {
+          after, canvas, status, frame, frames, open, mode, rect,
+          textureRequests, interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
+          textureCount,
+        });
+      } else if (key === "water-on-a-quad") {
+        await verifyWaterOnAQuad(gpu, {
           after, canvas, status, frame, frames, open, mode, rect,
           textureRequests, interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
           textureCount,
@@ -597,6 +606,353 @@ async function verifyTwoSamplers(gpu, {
     const pendingRequests = textureRequests.slice(requestsBefore);
     assert.deepEqual(pendingRequests.map(({ name }) =>
       name.includes("two-samplers-a") ? "a" : "b").sort(), ["a", "b"]);
+    assert.ok(pendingRequests.every(({ signal }) => !signal.aborted));
+    window.dispatchEvent(new Event("pagehide"));
+    assert.ok(pendingRequests.every(({ signal }) => signal.aborted));
+    assert.equal(delayedResolvers.length, 2);
+    for (const [index, resolve] of delayedResolvers.entries()) {
+      resolve(new Response(delayedAssets[index].source));
+    }
+    await settle();
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, drawsBefore);
+    assert.equal(gpu.textureUploads.length, uploadsBefore);
+    interceptTexture();
+  }
+}
+
+async function verifyWaterOnAQuad(gpu, {
+  after, canvas, status, frame, frames, open, mode, rect,
+  textureRequests, interceptTexture, textureCount,
+}) {
+  const control = (id) => after.querySelector(`#water-on-a-quad-${id}`);
+  const click = (id) => control(id).dispatchEvent(new Event("click"));
+  const change = (id, value, type = "input") => {
+    const element = control(id);
+    element.value = value;
+    element.dispatchEvent(new Event(type));
+  };
+  const toggleNoise = (enabled) => {
+    control("noise").checked = enabled;
+    control("noise").dispatchEvent(new Event("change"));
+  };
+  const settle = async () => {
+    for (let turn = 0; turn < 3; turn++) await new Promise(setImmediate);
+  };
+  const state = () => control("state").textContent;
+  const initial = "X strength 4% · X speed 0.30 cycles/s · Y strength 3% · Y speed 0.20 cycles/s · Noise on · Running";
+  const ids = ["x-strength", "y-strength", "x-speed", "y-speed", "noise", "pause", "reset"];
+  const near = (actual, expected, label) => {
+    assert.ok(Math.abs(actual - expected) < 1e-6, `${label}: ${actual} != ${expected}`);
+  };
+  const wrap = (value) => {
+    let wrapped = value % 1;
+    if (wrapped < 0) wrapped += 1;
+    return wrapped >= 1 || wrapped === 0 ? 0 : wrapped;
+  };
+  const uniformPhase = (phase) => {
+    const rounded = Math.fround(phase);
+    return rounded >= 1 ? 0 : rounded;
+  };
+  const model = {
+    xStrength: 0.04,
+    yStrength: 0.03,
+    xSpeed: 0.30,
+    ySpeed: 0.20,
+    noise: true,
+    xPhase: 0,
+    yPhase: 0,
+  };
+  function resetModel() {
+    Object.assign(model, {
+      xStrength: 0.04, yStrength: 0.03, xSpeed: 0.30, ySpeed: 0.20,
+      noise: true, xPhase: 0, yPhase: 0,
+    });
+  }
+  function advance(seconds) {
+    model.xPhase = wrap(model.xPhase + seconds * model.xSpeed);
+    model.yPhase = wrap(model.yPhase + seconds * model.ySpeed);
+  }
+  function expectUniform(label) {
+    const write = gpu.uvDistortionParameterWrites.at(-1);
+    near(write[0], Math.fround(model.xStrength), `${label} strength.x`);
+    near(write[1], Math.fround(model.yStrength), `${label} strength.y`);
+    near(write[2], uniformPhase(model.xPhase), `${label} phase.x`);
+    near(write[3], uniformPhase(model.yPhase), `${label} phase.y`);
+    assert.equal(write[4], model.noise ? 1 : 0, `${label} noise`);
+    assert.equal(write[5], 0, `${label} reserved`);
+  }
+
+  assert.equal(state(), initial);
+  assert.deepEqual(
+    [control("x-strength").min, control("x-strength").max, control("x-strength").step],
+    ["0", "12", "1"],
+  );
+  assert.deepEqual(
+    [control("y-strength").min, control("y-strength").max, control("y-strength").step],
+    ["0", "12", "1"],
+  );
+  assert.deepEqual(
+    [control("x-speed").min, control("x-speed").max, control("x-speed").step],
+    ["0", "2", "0.05"],
+  );
+  assert.equal(control("x-strength").value, "4");
+  assert.equal(control("y-strength").value, "3");
+  assert.equal(control("x-speed").value, "0.30");
+  assert.equal(control("y-speed").value, "0.20");
+  assert.equal(control("x-strength-value").textContent, "4%");
+  assert.equal(control("y-strength-value").textContent, "3%");
+  assert.equal(control("x-speed-value").textContent, "0.30 cycles/s");
+  assert.equal(control("y-speed-value").textContent, "0.20 cycles/s");
+  assert.equal(control("noise").checked, true);
+  assert.equal(control("pause").textContent, "Pause");
+  assert.equal(gpu.textureUploads.length - textureCount, 2);
+  assert.deepEqual(gpu.textureUploads.slice(-2).map((bytes) => bytes.length),
+    [256 * 256 * 4, 128 * 128 * 4]);
+  assert.deepEqual(gpu.draws.at(-1), ["triangle-list", 6]);
+  assert.deepEqual(gpu.drawTransforms.at(-1), [0.375, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 0, 1]);
+  const material = gpu.drawBindings.at(-1).material;
+  assert.equal(material.entries.length, 5);
+  assert.equal(material.entries[0].resource.format, "rgba8unorm-srgb");
+  assert.equal(material.entries[2].resource.format, "rgba8unorm");
+  for (const index of [1, 3]) {
+    assert.equal(material.entries[index].resource.magFilter, "linear");
+    assert.equal(material.entries[index].resource.minFilter, "linear");
+    assert.equal(material.entries[index].resource.addressModeU, "repeat");
+    assert.equal(material.entries[index].resource.addressModeV, "repeat");
+  }
+  const parameterResource = material.entries[4].resource.buffer ?? material.entries[4].resource;
+  assert.equal(parameterResource.label, "UV distortion parameters");
+  assert.equal(parameterResource.size, 24);
+  expectUniform("initial");
+  const uploadCount = gpu.textureUploads.length;
+  const pipelineCount = gpu.pipelineFormats.length;
+
+  frame(150);
+  advance(0.05);
+  expectUniform("first advance");
+  assert.equal(frames.size, 1);
+
+  click("pause");
+  assert.equal(control("pause").textContent, "Resume");
+  assert.match(state(), /Noise on · Paused$/);
+  frame(200);
+  expectUniform("paused");
+  assert.equal(frames.size, 0);
+
+  change("x-strength", "12");
+  model.xStrength = 0.12;
+  assert.equal(control("x-strength-value").textContent, "12%");
+  frame(250);
+  expectUniform("paused strength");
+  assert.equal(frames.size, 0);
+
+  change("y-strength", "0");
+  change("x-speed", "2");
+  change("y-speed", "0");
+  toggleNoise(false);
+  Object.assign(model, { yStrength: 0, xSpeed: 2, ySpeed: 0, noise: false });
+  assert.equal(
+    state(),
+    "X strength 12% · X speed 2.00 cycles/s · Y strength 0% · Y speed 0.00 cycles/s · Noise off · Paused",
+  );
+  frame(300);
+  expectUniform("paused edits");
+  assert.equal(frames.size, 0);
+  toggleNoise(true);
+  model.noise = true;
+  frame(350);
+  expectUniform("paused noise on");
+  assert.equal(frames.size, 0);
+  toggleNoise(false);
+  model.noise = false;
+  frame(400);
+  expectUniform("paused noise off");
+  assert.equal(frames.size, 0);
+
+  click("pause");
+  assert.equal(control("pause").textContent, "Pause");
+  assert.match(state(), /Noise off · Running$/);
+  frame(1000);
+  expectUniform("resume held");
+  frame(1050);
+  advance(0.05);
+  expectUniform("resumed advance");
+  assert.equal(frames.size, 1);
+
+  change("y-speed", "0.5");
+  model.ySpeed = 0.5;
+  frame(1100);
+  advance(0.05);
+  expectUniform("speed change");
+  change("x-speed", "0");
+  model.xSpeed = 0;
+  frame(1150);
+  advance(0.05);
+  expectUniform("x speed zero");
+  change("x-strength", "0");
+  model.xStrength = 0;
+  frame(1200);
+  advance(0.05);
+  expectUniform("zero strengths");
+
+  click("reset");
+  resetModel();
+  assert.equal(control("x-strength").value, "4");
+  assert.equal(control("y-strength").value, "3");
+  assert.equal(control("x-speed").value, "0.30");
+  assert.equal(control("y-speed").value, "0.20");
+  assert.equal(control("x-speed-value").textContent, "0.30 cycles/s");
+  assert.equal(control("noise").checked, true);
+  assert.equal(control("pause").textContent, "Pause");
+  assert.equal(state(), initial);
+  frame(2000);
+  expectUniform("reset");
+  frame(2050);
+  advance(0.05);
+  expectUniform("after reset");
+
+  change("x-strength", "13");
+  assert.equal(control("x-strength").value, "4");
+  change("x-speed", "0.33");
+  assert.equal(control("x-speed").value, "0.30");
+  assert.equal(state(), initial);
+  frame(2100);
+  advance(0.05);
+  expectUniform("rejected edits");
+  assert.equal(control("x-strength").value, "4");
+
+  click("pause");
+  frame(2200);
+  expectUniform("paused for resize");
+  assert.equal(frames.size, 0);
+
+  Object.assign(rect, { width: 640, height: 320 });
+  window.dispatchEvent(new Event("resize"));
+  frame(2300);
+  assert.deepEqual(gpu.drawTransforms.at(-1), [0.375, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 0, 1]);
+  assert.equal(frames.size, 0);
+  Object.assign(rect, { width: 320, height: 640 });
+  window.dispatchEvent(new Event("resize"));
+  frame(2400);
+  assert.deepEqual(gpu.drawTransforms.at(-1), [0.75, 0, 0, 0, 0, 0.375, 0, 0, 0, 0, 0, 1]);
+  assert.equal(frames.size, 0);
+
+  Object.assign(rect, { left: 10, top: 40, width: 256, height: 128 });
+  window.devicePixelRatio = 1.5;
+  document.dispatchEvent(new Event("scroll"));
+  window.dispatchEvent(new Event("resize"));
+  frame(2500);
+  assert.deepEqual(gpu.drawTransforms.at(-1), [0.375, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 0, 1]);
+  assert.equal(frames.size, 0);
+
+  const drawCount = gpu.draws.length;
+  rect.width = 0;
+  window.dispatchEvent(new Event("resize"));
+  frame(2600, "Rendering paused at zero size.");
+  assert.equal(gpu.draws.length, drawCount);
+  assert.equal(frames.size, 0);
+  rect.width = 256;
+  window.dispatchEvent(new Event("resize"));
+  frame(2700);
+  assert.equal(gpu.draws.length, drawCount + 1);
+  assert.deepEqual(gpu.drawTransforms.at(-1), [0.375, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 0, 1]);
+  expectUniform("after zero size");
+  assert.equal(frames.size, 0);
+
+  click("pause");
+  assert.equal(control("pause").textContent, "Pause");
+  assert.match(state(), /Running$/);
+  frame(3000);
+  expectUniform("running after resize");
+  frame(3050);
+  advance(0.05);
+  expectUniform("running before visibility");
+  assert.equal(frames.size, 1);
+
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(frames.size, 0);
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(frames.size, 1);
+  frame(10_000);
+  expectUniform("visible without hidden time");
+  frame(10_050);
+  advance(0.05);
+  expectUniform("visibility then advance");
+  assert.equal(frames.size, 1);
+  assert.equal(gpu.textureUploads.length, uploadCount);
+  assert.equal(gpu.pipelineFormats.length, pipelineCount);
+
+  Object.assign(rect, { left: 16, top: 80, width: 256, height: 128 });
+  window.devicePixelRatio = 1;
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(frames.size, 0);
+  for (const id of ids) assert.equal(control(id).disabled, true);
+  const uploadsBeforeRemount = gpu.textureUploads.length;
+  resetModel();
+  await open(2);
+  if (mode === "typescript") await settle();
+  frame(20_000);
+  assert.equal(gpu.textureUploads.length, uploadsBeforeRemount + 2);
+  assert.equal(control("x-strength").value, "4");
+  assert.equal(control("y-strength").value, "3");
+  assert.equal(control("x-speed").value, "0.30");
+  assert.equal(control("y-speed").value, "0.20");
+  assert.equal(control("noise").checked, true);
+  assert.equal(control("pause").textContent, "Pause");
+  assert.equal(state(), initial);
+  expectUniform("remount");
+  assert.deepEqual(gpu.drawTransforms.at(-1), [0.375, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 0, 1]);
+  assert.equal(frames.size, 1);
+
+  if (mode === "typescript") {
+    window.dispatchEvent(new Event("pagehide"));
+    interceptTexture((asset) => asset.fileName.includes("water-on-a-quad-noise")
+      ? new Response(null, { status: 404 }) : new Response(asset.source));
+    const failedDraws = gpu.draws.length;
+    const failedUploads = gpu.textureUploads.length;
+    await open(3);
+    await settle();
+    assert.match(status.textContent, /Could not load the water textures/);
+    assert.match(state(), /reopen/i);
+    for (const id of ids) assert.equal(control(id).disabled, true);
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, failedDraws);
+    assert.equal(gpu.textureUploads.length, failedUploads);
+
+    window.dispatchEvent(new Event("pagehide"));
+    interceptTexture((asset) => asset.fileName.includes("water-on-a-quad-color")
+      ? new Response(Uint8Array.of(0), { status: 200 }) : new Response(asset.source));
+    await open(4);
+    await settle();
+    assert.match(status.textContent, /Could not apply the water textures/);
+    assert.match(state(), /reopen/i);
+    for (const id of ids) assert.equal(control(id).disabled, true);
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, failedDraws);
+    assert.equal(gpu.textureUploads.length, failedUploads);
+    interceptTexture();
+
+    window.dispatchEvent(new Event("pagehide"));
+    const delayedResolvers = [];
+    const delayedAssets = [];
+    interceptTexture((asset) => {
+      delayedAssets.push(asset);
+      return new Promise((resolve) => delayedResolvers.push(resolve));
+    });
+    const requestsBefore = textureRequests.length;
+    const drawsBefore = gpu.draws.length;
+    const uploadsBefore = gpu.textureUploads.length;
+    await open(5);
+    for (let turn = 0; turn < 5 && textureRequests.length < requestsBefore + 2; turn++) {
+      await new Promise(setImmediate);
+    }
+    assert.equal(textureRequests.length - requestsBefore, 2);
+    const pendingRequests = textureRequests.slice(requestsBefore);
+    assert.deepEqual(pendingRequests.map(({ name }) =>
+      name.includes("water-on-a-quad-color") ? "color" : "noise").sort(), ["color", "noise"]);
     assert.ok(pendingRequests.every(({ signal }) => !signal.aborted));
     window.dispatchEvent(new Event("pagehide"));
     assert.ok(pendingRequests.every(({ signal }) => signal.aborted));

@@ -19,7 +19,8 @@
     "./sprites-and-alpha": "./src/scenes/sprites-and-alpha.ts",
     "./scene-tree": "./src/scenes/scene-tree.ts",
     "./moon-orbit": "./src/scenes/moon-orbit.ts",
-    "./two-samplers": "./src/scenes/two-samplers.ts"
+    "./two-samplers": "./src/scenes/two-samplers.ts",
+    "./water-on-a-quad": "./src/scenes/water-on-a-quad.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

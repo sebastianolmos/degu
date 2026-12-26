@@ -33,6 +33,7 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
   const textureBindings = [];
   const uvScales = [];
   const pairParameterWrites = [];
+  const uvDistortionParameterWrites = [];
   const spriteWrites = [];
   let topology;
   let boundPipeline;
@@ -70,6 +71,14 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
         buffer.parameters = [payload.getUint32(0, true), payload.getFloat32(4, true),
           payload.getUint32(8, true), payload.getUint32(12, true)];
         pairParameterWrites.push(buffer.parameters);
+      }
+      if (buffer.label === "UV distortion parameters") {
+        assert.equal(bytes.byteLength, 24);
+        const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        buffer.parameters = [payload.getFloat32(0, true), payload.getFloat32(4, true),
+          payload.getFloat32(8, true), payload.getFloat32(12, true),
+          payload.getUint32(16, true), payload.getUint32(20, true)];
+        uvDistortionParameterWrites.push(buffer.parameters);
       }
       if (buffer.label === "Sprite parameters") {
         assert.equal(bytes.byteLength, 16);
@@ -191,5 +200,6 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
   });
   return { canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
     configurations, attachmentFormats, pipelineFormats, clearColors, scissors, overlays,
-    textureUploads, textureBindings, uvScales, pairParameterWrites, spriteWrites };
+    textureUploads, textureBindings, uvScales, pairParameterWrites, uvDistortionParameterWrites,
+    spriteWrites };
 }

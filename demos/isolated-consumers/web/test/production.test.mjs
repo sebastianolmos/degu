@@ -47,13 +47,19 @@ function recordWebGpu(canvas, events) {
             (_, i) => payload.getFloat32(i * 4, true)), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]);
         }
       },
+      writeTexture() {},
       submit() {
         events.push(["submit"]);
       },
     },
     limits: { maxTextureDimension2D: 8192, maxBufferSize: 268435456 },
     lost: new Promise(() => {}),
-    createBuffer: ({ label, size }) => ({ label, size }),
+    createBuffer: ({ label, size, mappedAtCreation }) => ({
+      label, size,
+      ...(mappedAtCreation ? { getMappedRange: () => new ArrayBuffer(size), unmap() {} } : {}),
+    }),
+    createTexture: ({ label }) => ({ label, createView: (descriptor) => descriptor ?? {}, destroy() {} }),
+    createSampler: (descriptor) => descriptor,
     createBindGroupLayout: (descriptor) => descriptor,
     createBindGroup: (descriptor) => descriptor,
     createPipelineLayout: (descriptor) => descriptor,
@@ -142,6 +148,34 @@ test("the installed facade exposes the two-sampler contract", async (t) => {
     (error) => error instanceof DeguError && error.code === "INVALID_TEXTURE_PAIR_PARAMETERS");
   assert.throws(() => view.setTexturePairMesh(mesh, red, Uint8Array.of(0)),
     (error) => error instanceof DeguError && error.code === "INVALID_TEXTURE");
+});
+
+test("the installed facade exposes the UV distortion contract", async (t) => {
+  const canvas = {};
+  globalThis.Window = class Window {};
+  globalThis.document = {};
+  recordWebGpu(canvas, []);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.match(new URL(url).pathname, /node_modules\/@degu-gfx\/core\/dist\/wasm\/degu_web_bg\.wasm$/);
+    return new Response(await readFile(url), { headers: { "Content-Type": "application/wasm" } });
+  });
+  const view = await createView(canvas, [0.02, 0.02, 0.02, 1]);
+  t.after(() => view.dispose());
+  const mesh = {
+    vertices: [[-1, 1], [-1, -1], [1, -1]].map((position) => ({ position, uv: [0, 0] })),
+    indices: [0, 1, 2],
+  };
+  const red = Uint8Array.from(Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+    "base64",
+  ));
+  assert.throws(() => view.setUvDistortionParameters(
+    { strength: [1.01, 0], phase: [0, 0], noiseEnabled: false }),
+  (error) => error instanceof DeguError && error.code === "INVALID_UV_DISTORTION_PARAMETERS");
+  assert.throws(() => view.setUvDistortionMesh(mesh, red, Uint8Array.of(0)),
+    (error) => error instanceof DeguError && error.code === "INVALID_TEXTURE");
+  view.setUvDistortionMesh(mesh, red, red);
+  view.setUvDistortionParameters({ strength: [0.04, 0.03], phase: [0.25, 0.5], noiseEnabled: true });
 });
 
 test("the installed time stepper advances without WebGPU and discards paused time", async (t) => {

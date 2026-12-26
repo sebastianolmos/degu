@@ -57,6 +57,50 @@ impl TexturePairSettings {
     }
 }
 
+/// Typed parameters for the opaque UV distortion material.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UvDistortionParameters {
+    /// Displacement strength in UV units for X and Y, each in `[0, 1]`.
+    pub strength: [f32; 2],
+    /// Phase in cycles for X and Y, each in `[0, 1)`.
+    pub phase: [f32; 2],
+    /// Average each wave with its linear noise channel when true.
+    pub noise_enabled: bool,
+}
+
+impl UvDistortionParameters {
+    fn validate(self) -> Result<(), ViewError> {
+        if self
+            .strength
+            .into_iter()
+            .any(|value| !value.is_finite() || !(0.0..=1.0).contains(&value))
+            || self
+                .phase
+                .into_iter()
+                .any(|value| !value.is_finite() || !(0.0..1.0).contains(&value))
+        {
+            return Err(ViewError::InvalidUvDistortionParameters);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct UvDistortionSettings {
+    pub(crate) parameters: UvDistortionParameters,
+}
+
+impl UvDistortionSettings {
+    pub(crate) fn set_parameters(
+        &mut self,
+        parameters: UvDistortionParameters,
+    ) -> Result<(), ViewError> {
+        parameters.validate()?;
+        self.parameters = parameters;
+        Ok(())
+    }
+}
+
 pub(crate) struct TextureDrawSettings {
     pub(crate) sampling: TextureSampling,
     pub(crate) color_space: TextureColorSpace,
@@ -141,9 +185,16 @@ impl TexturePairPipeline {
         format: wgpu::TextureFormat,
     ) -> &'a Self {
         if cached.as_ref().is_none_or(|state| state.format != format) {
-            let layout = cached
-                .as_ref()
-                .map_or_else(|| pair_texture_layout(device), |state| state.layout.clone());
+            let layout = cached.as_ref().map_or_else(
+                || {
+                    two_texture_layout(
+                        device,
+                        "Texture pair material",
+                        size_of::<PairUniform>() as u64,
+                    )
+                },
+                |state| state.layout.clone(),
+            );
             let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("Two samplers and 2D transform"),
                 bind_group_layouts: &[Some(transform_layout), Some(&layout)],
@@ -170,7 +221,61 @@ impl TexturePairPipeline {
     }
 }
 
-fn pair_texture_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+pub(crate) struct UvDistortionPipeline {
+    layout: wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl UvDistortionPipeline {
+    pub(crate) fn prepare<'a>(
+        cached: &'a mut Option<Self>,
+        device: &wgpu::Device,
+        transform_layout: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+    ) -> &'a Self {
+        if cached.as_ref().is_none_or(|state| state.format != format) {
+            let layout = cached.as_ref().map_or_else(
+                || {
+                    two_texture_layout(
+                        device,
+                        "UV distortion material",
+                        size_of::<DistortionUniform>() as u64,
+                    )
+                },
+                |state| state.layout.clone(),
+            );
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("UV distortion and 2D transform"),
+                bind_group_layouts: &[Some(transform_layout), Some(&layout)],
+                immediate_size: 0,
+            });
+            let shader =
+                device.create_shader_module(wgpu::include_wgsl!("shaders/uv-distortion.wgsl"));
+            let pipeline = textured_pipeline(
+                device,
+                &pipeline_layout,
+                &shader,
+                format,
+                None,
+                None,
+                "UV distortion",
+            );
+            *cached = Some(Self {
+                layout,
+                format,
+                pipeline,
+            });
+        }
+        cached.as_ref().expect("prepared UV distortion pipeline")
+    }
+}
+
+fn two_texture_layout(
+    device: &wgpu::Device,
+    label: &str,
+    uniform_size: u64,
+) -> wgpu::BindGroupLayout {
     let texture = |binding| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -198,13 +303,13 @@ fn pair_texture_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
-                min_binding_size: wgpu::BufferSize::new(size_of::<[u32; 4]>() as u64),
+                min_binding_size: wgpu::BufferSize::new(uniform_size),
             },
             count: None,
         },
     ];
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("Texture pair material"),
+        label: Some(label),
         entries: &entries,
     })
 }
@@ -492,6 +597,134 @@ impl TexturePairGeometry {
             .material
             .as_ref()
             .expect("prepared texture pair material");
+        pass.set_pipeline(&pipeline.pipeline);
+        pass.set_bind_group(1, material, &[]);
+        self.buffers.draw(pass);
+        // Later draws in this pass can use pipelines that only bind group 0.
+        pass.set_bind_group(1, None, &[]);
+    }
+}
+
+// Matches DistortionParameters in shaders/uv-distortion.wgsl (24 bytes):
+// strength @ 0 as vec2f, phase @ 8 as vec2f, noise_enabled @ 16 as u32, reserved @ 20.
+type DistortionUniform = [u32; 6];
+
+fn distortion_uniform(parameters: UvDistortionParameters) -> DistortionUniform {
+    [
+        parameters.strength[0].to_bits(),
+        parameters.strength[1].to_bits(),
+        parameters.phase[0].to_bits(),
+        parameters.phase[1].to_bits(),
+        u32::from(parameters.noise_enabled),
+        0,
+    ]
+}
+
+pub(crate) struct UvDistortionGeometry {
+    buffers: TextureBuffers,
+    color: wgpu::TextureView,
+    noise: wgpu::TextureView,
+    parameter_buffer: wgpu::Buffer,
+    parameters: Option<DistortionUniform>,
+    material: Option<wgpu::BindGroup>,
+}
+
+impl UvDistortionGeometry {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mesh: TexturedMesh,
+        images: [TextureImage; 2],
+    ) -> Result<Self, ViewError> {
+        let limit = device.limits().max_texture_dimension_2d;
+        for image in &images {
+            image.check_dimensions(limit)?;
+        }
+        let [color_image, noise_image] = images;
+        let color_texture = upload_image(device, queue, &color_image);
+        let color = color_texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+            ..Default::default()
+        });
+        let noise_texture = upload_image(device, queue, &noise_image);
+        let noise = noise_texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(wgpu::TextureFormat::Rgba8Unorm),
+            ..Default::default()
+        });
+        let parameter_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("UV distortion parameters"),
+            size: size_of::<DistortionUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Ok(Self {
+            buffers: TextureBuffers::new(device, &mesh),
+            color,
+            noise,
+            parameter_buffer,
+            parameters: None,
+            material: None,
+        })
+    }
+
+    pub(crate) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipeline: &UvDistortionPipeline,
+        settings: &UvDistortionSettings,
+    ) {
+        let uniform = distortion_uniform(settings.parameters);
+        if self.parameters != Some(uniform) {
+            let bytes = uniform.map(u32::to_le_bytes);
+            queue.write_buffer(&self.parameter_buffer, 0, bytes.as_flattened());
+            self.parameters = Some(uniform);
+        }
+        if self.material.is_some() {
+            return;
+        }
+        let sampling = TextureSampling {
+            address: TextureAddress::Repeat,
+            filter: TextureFilter::Linear,
+        };
+        let samplers = [
+            texture_sampler(device, sampling),
+            texture_sampler(device, sampling),
+        ];
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("UV distortion material"),
+            layout: &pipeline.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&self.color),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&samplers[0]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&self.noise),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&samplers[1]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: self.parameter_buffer.as_entire_binding(),
+                },
+            ],
+        });
+        self.material = Some(bind_group);
+    }
+
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &UvDistortionPipeline) {
+        let material = self
+            .material
+            .as_ref()
+            .expect("prepared UV distortion material");
         pass.set_pipeline(&pipeline.pipeline);
         pass.set_bind_group(1, material, &[]);
         self.buffers.draw(pass);

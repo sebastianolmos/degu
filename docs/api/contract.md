@@ -222,6 +222,36 @@ mode and value. Rust reports `InvalidTexturePairParameters` and TypeScript
 codes. See [texture pairs](textures.md#texture-pairs--018) for behavior, errors
 and the paired Rust and TypeScript examples.
 
+### UV distortion · 019
+
+Install an opaque XY/UV mesh with `View::set_uv_distortion_mesh` or
+`setUvDistortionMesh`. The two images are a color texture read through an sRGB
+view and noise data read through a linear `Rgba8Unorm` view. Both texture-sampler
+pairs use Repeat and Linear sampling. The vertex shader applies the view's main
+transform and passes interpolated UVs.
+
+Each fragment computes an X wave from V and the X phase and a Y wave from U and
+the Y phase, one cycle per side. When noise is enabled, each wave is averaged
+with its remapped noise channel in `[-1, 1]`: R modulates the X wave and G the Y
+wave. The noise is sampled at `uv + (phase_x, 0)` for R and
+`uv + (0, phase_y)` for G. Each wave scales by its strength in UV units to shift
+the color lookup, and the result is opaque.
+
+`set_uv_distortion_parameters` / `setUvDistortionParameters` take typed
+parameters: `strength` in `[0, 1]` UV units for `[x, y]`, `phase` in `[0, 1)`
+cycles for `[x, y]`, and the noise toggle. Strength and phase default to zero
+and noise defaults to off. Validation runs on the values as float32 before
+mutating state. Rejected parameters preserve the accepted values. Settings
+persist across geometry replacements, while each material keeps its own
+parameters. Parameter changes update only a 24-byte uniform; they do not
+reupload textures or rebuild the pipeline or binding. Successful installation
+cancels a pending single-texture load, while failure preserves the accepted
+geometry, settings and pending load. Rust reports
+`ViewError::InvalidUvDistortionParameters` and TypeScript
+`INVALID_UV_DISTORTION_PARAMETERS`; existing mesh, image and load errors keep
+their codes. See [UV distortion](textures.md#uv-distortion--019) for behavior,
+errors and paired examples.
+
 ### Sprites and alpha · 015
 
 Register images on a view and supply an ordered list of centered unit quads.

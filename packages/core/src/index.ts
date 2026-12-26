@@ -135,6 +135,15 @@ export type TexturePairParameters =
   | { readonly mode: "split"; readonly x: number }
   | { readonly mode: "blend"; readonly weight: number };
 
+export interface UvDistortionParameters {
+  /** Displacement amplitude in UV units for X and Y, each in [0, 1]. */
+  readonly strength: readonly [number, number];
+  /** Distortion phase in cycles for X and Y, each in [0, 1). */
+  readonly phase: readonly [number, number];
+  /** Average each wave with its linear noise channel when true. */
+  readonly noiseEnabled: boolean;
+}
+
 export type TextureColorSpace = "srgb" | "linear";
 /** Encoded PNG/JPEG bytes, or a host function that acquires those bytes. */
 export type TextureSource = Uint8Array | (() => PromiseLike<Uint8Array>);
@@ -191,7 +200,7 @@ export type DeguErrorCode =
   | "VIEW_DISPOSED";
 
 export type TextureErrorCode = "INVALID_TEXTURE" | "INVALID_TEXTURE_UV_SCALE" |
-  "INVALID_TEXTURE_PAIR_PARAMETERS" | "TEXTURE_LOAD_FAILED";
+  "INVALID_TEXTURE_PAIR_PARAMETERS" | "INVALID_UV_DISTORTION_PARAMETERS" | "TEXTURE_LOAD_FAILED";
 export type SpriteErrorCode = "INVALID_SPRITE" | "INVALID_SPRITE_IMAGE_ID" | "SPRITE_IMAGE_IN_USE";
 type ErrorCode = DeguErrorCode | TextureErrorCode | SpriteErrorCode;
 
@@ -302,6 +311,19 @@ export interface TexturedCanvasView extends CanvasControlsView {
    * Rejected parameters preserve the accepted mode and values.
    */
   setTexturePairParameters(parameters: TexturePairParameters): void;
+  /**
+   * Replace the main geometry with a mesh that shifts color lookups using two
+   * waves and an optional linear noise map. Color bytes decode as sRGB, noise
+   * bytes stay linear Rgba8Unorm data, and both textures use Repeat and Linear
+   * sampling. Failure preserves the accepted geometry and pending single-texture
+   * load. Success cancels that pending load.
+   */
+  setUvDistortionMesh(mesh: TexturedMesh, color: Uint8Array, noise: Uint8Array): void;
+  /**
+   * Set displacement strengths in [0, 1] UV units, phases in [0, 1) cycles and
+   * the noise toggle. Rejected values preserve the accepted parameters.
+   */
+  setUvDistortionParameters(parameters: UvDistortionParameters): void;
 }
 
 export interface SpriteCanvasView extends TexturedCanvasView {
@@ -329,6 +351,7 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<Erro
     case "INVALID_TEXTURE":
     case "INVALID_TEXTURE_UV_SCALE":
     case "INVALID_TEXTURE_PAIR_PARAMETERS":
+    case "INVALID_UV_DISTORTION_PARAMETERS":
     case "INVALID_SPRITE":
     case "INVALID_SPRITE_IMAGE_ID":
     case "SPRITE_IMAGE_IN_USE":
@@ -985,6 +1008,39 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
           return;
         }
         throw new DeguError("INVALID_TEXTURE_PAIR_PARAMETERS", "Provide split or blend texture pair parameters.");
+      });
+    },
+    setUvDistortionMesh(mesh, color, noise) {
+      withView((mounted) => {
+        const geometry = encodeTexturedMesh(mesh);
+        if (!(color instanceof Uint8Array) || !(noise instanceof Uint8Array)) {
+          throw new DeguError("INVALID_TEXTURE",
+            "Provide encoded PNG or JPEG bytes for the color and noise textures.");
+        }
+        mounted.set_uv_distortion_mesh(...geometry, color, noise);
+        pendingTexture = undefined;
+      });
+    },
+    setUvDistortionParameters(parameters) {
+      withView((mounted) => {
+        if (!parameters || typeof parameters !== "object" || Array.isArray(parameters) ||
+            typeof parameters.noiseEnabled !== "boolean") {
+          throw new DeguError("INVALID_UV_DISTORTION_PARAMETERS",
+            "Provide UV distortion strength, phase and noiseEnabled.");
+        }
+        const validStrength = (value: number) => typeof value === "number" &&
+          Number.isFinite(Math.fround(value)) && Math.fround(value) >= 0 && Math.fround(value) <= 1;
+        const validPhase = (value: number) => typeof value === "number" &&
+          Number.isFinite(Math.fround(value)) && Math.fround(value) >= 0 && Math.fround(value) < 1;
+        if (!isPair(parameters.strength, validStrength) || !isPair(parameters.phase, validPhase)) {
+          throw new DeguError("INVALID_UV_DISTORTION_PARAMETERS",
+            "Provide finite float32 strength in [0, 1] and phase in [0, 1).");
+        }
+        mounted.set_uv_distortion_parameters(
+          Math.fround(parameters.strength[0]), Math.fround(parameters.strength[1]),
+          Math.fround(parameters.phase[0]), Math.fround(parameters.phase[1]),
+          parameters.noiseEnabled,
+        );
       });
     },
     setGuideMesh(mesh) {

@@ -1,6 +1,6 @@
 use degu_gfx::{
     IndexedMesh, TextureImage, TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh,
-    TriangleVertex, View, ViewError,
+    TriangleVertex, UvDistortionParameters, View, ViewError,
 };
 
 #[derive(serde::Deserialize)]
@@ -31,6 +31,19 @@ pub fn configure_texture_pair(
     view.set_texture_pair_sampling(TextureSlot::A, TextureSampling::default());
     view.set_texture_pair_parameters(TexturePairParameters::Split { x: 1 })?;
     view.set_texture_pair_parameters(TexturePairParameters::Blend { weight: 0.5 })
+}
+
+pub fn configure_uv_distortion(
+    view: &mut View,
+    mesh: TexturedMesh,
+    images: [TextureImage; 2],
+) -> Result<(), ViewError> {
+    view.set_uv_distortion_mesh(mesh, images)?;
+    view.set_uv_distortion_parameters(UvDistortionParameters {
+        strength: [0.04, 0.03],
+        phase: [0.25, 0.5],
+        noise_enabled: true,
+    })
 }
 
 #[cfg(target_arch = "wasm32")]

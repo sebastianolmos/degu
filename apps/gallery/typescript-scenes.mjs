@@ -18,4 +18,5 @@ export const typescriptScenes = {
   "moon-orbit": () => import("@degu-gfx/demo-typescript/moon-orbit").then((scene) => scene.mountMoonOrbit),
   "texture-sampling": () => import("@degu-gfx/demo-typescript/texture-sampling").then((scene) => scene.mountTextureSampling),
   "two-samplers": () => import("@degu-gfx/demo-typescript/two-samplers").then((scene) => scene.mountTwoSamplers),
+  "water-on-a-quad": () => import("@degu-gfx/demo-typescript/water-on-a-quad").then((scene) => scene.mountWaterOnAQuad),
 };
