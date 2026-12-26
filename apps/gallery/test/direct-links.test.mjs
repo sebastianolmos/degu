@@ -99,7 +99,7 @@ for (const { key, title, clients } of catalog) {
       const firstOverlay = gpu.overlays.length;
       frame(100);
       assert.equal(gpu.clearColors.length, firstPass + 1, String(search));
-      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha"].includes(key);
+      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha", "scene-tree"].includes(key);
       assert.equal(frames.size, animated ? 1 : 0);
       const hasExtent = ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"].includes(key);
       const extent = before.querySelector("#extent");
@@ -281,6 +281,9 @@ for (const { key, title, clients } of catalog) {
           assert.equal(gpu.draws.length, drawCount);
           fetchTexture = serveTexture;
         }
+      } else if (key === "scene-tree") {
+        assert.equal(gpu.drawTransforms.length - firstDraw, 7);
+        await verifySceneTree(gpu, { after, canvas, frame, frames, open });
       } else if (animated) {
         const initialPose = structuredClone(gpu.drawTransforms.slice(firstDraw));
         frame(150);
@@ -302,6 +305,119 @@ for (const { key, title, clients } of catalog) {
       assert.equal(frames.size, 0);
     }
   });
+}
+
+async function verifySceneTree(gpu, { after, canvas, frame, frames, open }) {
+  const control = (id) => after.querySelector(`#scene-tree-${id}`);
+  const click = (id) => control(id).dispatchEvent(new Event("click"));
+  const change = (id, value, type = "change") => {
+    const element = control(id);
+    element.value = value;
+    element.dispatchEvent(new Event(type));
+  };
+  const poses = () => gpu.drawTransforms.slice(-7);
+  const world = [
+    [-0.55, 0], [-0.37, -0.13], [-0.73, -0.13],
+    [0.55, 0], [0.73, -0.13], [0.37, -0.13], [-0.37, -0.13],
+  ];
+  const wheelIndices = [1, 2, 4, 5];
+  function near(actual, expected) {
+    assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} != ${expected}`);
+  }
+  function centers(sx = 1 / 1.1, sy = sx) {
+    poses().forEach((pose, index) => {
+      near(pose[8], world[index][0] * sx);
+      near(pose[9], world[index][1] * sy);
+    });
+  }
+  function spokes(x, y) {
+    const current = poses();
+    for (const index of wheelIndices) {
+      near(current[index][0], x);
+      near(current[index][1], y);
+    }
+  }
+
+  const initial = poses();
+  const bindings = gpu.drawBindings.slice(-7);
+  for (const key of ["vertex", "index"]) {
+    assert.equal(new Set(bindings.map((binding) => binding[key])).size, 3);
+    assert.equal(bindings[0][key], bindings[3][key]);
+    assert.equal(new Set(wheelIndices.map((index) => bindings[index][key])).size, 1);
+    assert.ok(bindings.slice(0, -1).every((binding) => binding[key] !== bindings[6][key]));
+  }
+  assert.equal(new Set(bindings.map(({ uniform }) => uniform)).size, 7);
+  centers();
+  spokes(1 / 1.1, 0);
+  for (let i = 1; i <= 10; i++) frame(100 + i * 100);
+  centers();
+  spokes(0, 1 / 1.1);
+
+  click("pause");
+  change("offset", "0.05", "input");
+  world[0][0] = -0.50;
+  world[1][0] = -0.32;
+  world[2][0] = -0.68;
+  world[6] = world[1];
+  frame(1200);
+  centers();
+  spokes(0, 1 / 1.1);
+  assert.equal(frames.size, 0);
+  assert.match(control("state").textContent, /A Front · Local \(0.18, -0.13\) · World \(-0.32, -0.13\) · Wheel angle 90.0°/);
+  const moved = poses();
+  change("offset", "0.025", "input");
+  assert.equal(control("offset").value, "0.05");
+  frame(1300);
+  assert.deepEqual(poses(), moved);
+
+  change("vehicle", "1");
+  assert.equal(control("offset").value, "0");
+  change("wheel", "1");
+  world[6] = world[5];
+  frame(1400);
+  centers();
+  change("vehicle", "0");
+  assert.equal(control("offset").value, "0.05");
+  world[6] = world[2];
+  frame(1500);
+  centers();
+  assert.match(control("state").textContent, /A Rear.*World \(-0.68, -0.13\)/);
+
+  click("pause");
+  frame(6000);
+  spokes(0, 1 / 1.1);
+  canvas.getBoundingClientRect = () => ({ width: 0, height: 128 });
+  window.dispatchEvent(new Event("resize"));
+  const drawCount = gpu.draws.length;
+  frame(7000, "Rendering paused at zero size.");
+  assert.equal(gpu.draws.length, drawCount);
+  assert.equal(frames.size, 0);
+  canvas.getBoundingClientRect = () => ({ width: 256, height: 128 });
+  window.dispatchEvent(new Event("resize"));
+  frame(8000);
+  centers(0.5 / 1.1, 1 / 1.1);
+  spokes(0, 1 / 1.1);
+  frame(8100);
+  assert.ok(poses()[1][0] < 0, "the shared angle continues advancing");
+  assert.deepEqual(gpu.drawBindings.slice(-7).map(({ uniform }) => uniform), bindings.map(({ uniform }) => uniform));
+
+  canvas.getBoundingClientRect = () => ({ width: 128, height: 128 });
+  click("reset");
+  frame(9000);
+  assert.deepEqual(poses(), initial);
+  assert.equal(control("vehicle").value, "0");
+  assert.equal(control("wheel").value, "0");
+  assert.equal(control("offset").value, "0");
+  assert.equal(control("pause").textContent, "Pause wheels");
+  assert.match(control("state").textContent, /Wheel angle 0.0°/);
+
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(frames.size, 0);
+  assert.equal(control("offset").disabled, true);
+  await open(2);
+  frame(10_000);
+  assert.deepEqual(poses(), initial);
+  assert.equal(frames.size, 1);
 }
 
 async function verifyTextureSampling(gpu, {

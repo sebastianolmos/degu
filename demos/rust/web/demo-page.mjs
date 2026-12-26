@@ -14,6 +14,7 @@ export const lessonPanels = new Map([
   ["minimal-inspector", () => import("./lessons/minimal-inspector.mjs")],
   ["independent-clocks", () => import("./lessons/independent-clocks.mjs")],
   ["sprites-and-alpha", () => import("./lessons/sprites-and-alpha.mjs")],
+  ["scene-tree", () => import("./lessons/scene-tree.mjs")],
   ["texture-sampling", () => import("./lessons/texture-sampling.mjs")],
 ]);
 

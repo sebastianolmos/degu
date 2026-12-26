@@ -120,8 +120,10 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
   const alphaTopic = index.topics.find((link) => link.textContent === "Sprites and transparency");
   assert.deepEqual(open(alphaTopic.href).cards().map(({ children }) => children[0].href),
     ["?mode=typescript&scene=sprites-and-alpha"]);
+  index.query("#016");
+  assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=scene-tree");
   index.query("animation");
-  assert.equal(index.feedback(), "2 lessons");
+  assert.equal(index.feedback(), "3 lessons");
   const topic = index.topics.find((link) => link.textContent === "Transforms and animation");
   const filtered = open(topic.href);
   assert.equal(filtered.groups().length, 1);

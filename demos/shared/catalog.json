@@ -110,5 +110,13 @@
     "tags": ["2D", "alpha"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Swap two overlapping sprites and compare blending, cutout and filtering over a tiled floor."
+  },
+  {
+    "key": "scene-tree",
+    "step": "016",
+    "title": "Scene tree",
+    "tags": ["2D", "scene"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Move a vehicle parent, compare a wheel's local and world positions, and watch four wheels share a phase."
   }
 ]
