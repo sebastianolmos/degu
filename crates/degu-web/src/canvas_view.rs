@@ -14,6 +14,8 @@ pub(crate) fn js_error(error: ViewError) -> JsValue {
         ViewError::GpuUnavailable(_) => "GPU_UNAVAILABLE",
         ViewError::InvalidClearColor => "INVALID_CLEAR_COLOR",
         ViewError::InvalidTransform2d => "INVALID_TRANSFORM_2D",
+        ViewError::InvalidSceneNodeId => "INVALID_SCENE_NODE_ID",
+        ViewError::WorldTransformOverflow => "WORLD_TRANSFORM_OVERFLOW",
         ViewError::InvalidCamera2d => "INVALID_CAMERA_2D",
         ViewError::InvalidSceneClip => "INVALID_SCENE_CLIP",
         ViewError::InvalidInspection2d => "INVALID_INSPECTION_2D",
@@ -124,7 +126,7 @@ fn indexed_mesh(
     IndexedMesh::from_parts(vertices, indices).map_err(js_error)
 }
 
-fn transform_2d(columns: &[f32]) -> Result<Transform2d, JsValue> {
+pub(crate) fn transform_2d(columns: &[f32]) -> Result<Transform2d, JsValue> {
     let &[a, b, c, d, tx, ty] = columns else {
         return Err(js_error(ViewError::InvalidTransform2d));
     };

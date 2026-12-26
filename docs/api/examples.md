@@ -48,6 +48,46 @@ view.removePlacement(right);
 view.releaseMesh(mesh);
 ```
 
+## Scene tree · 016
+
+Rotate a parent a quarter turn counterclockwise and place it at world
+`(3, 4)`. A child two units along the parent's local X axis has world
+origin `(3, 6)`. Move the parent by one unit along world X and the child's
+world origin becomes `(4, 6)`. [Scene tree contract](contract.md#scene-tree--016)
+
+```rust
+use degu_gfx::{SceneTree2d, Transform2d, ViewError};
+
+let mut tree = SceneTree2d::new();
+let parent = tree.add_node(
+    Transform2d::from_columns([[0.0, 1.0], [-1.0, 0.0], [3.0, 4.0]]),
+    None,
+)?;
+let child = tree.add_node(Transform2d::from_translation([2.0, 0.0]), Some(parent))?;
+assert_eq!(tree.world_transform(child)?.transform_point([0.0, 0.0]), [3.0, 6.0]);
+tree.set_local_transform(
+    parent,
+    Transform2d::from_columns([[0.0, 1.0], [-1.0, 0.0], [4.0, 4.0]]),
+)?;
+assert_eq!(tree.world_transform(child)?.transform_point([0.0, 0.0]), [4.0, 6.0]);
+# Ok::<(), ViewError>(())
+```
+
+```ts
+import { createSceneTree2d } from "@degu-gfx/core";
+
+const tree = await createSceneTree2d();
+try {
+  const parent = tree.addNode([[0, 1], [-1, 0], [3, 4]]);
+  const child = tree.addNode([[1, 0], [0, 1], [2, 0]], parent);
+  console.log(tree.worldTransform(child)[2]); // [3, 6]
+  tree.setLocalTransform(parent, [[0, 1], [-1, 0], [4, 4]]);
+  console.log(tree.worldTransform(child)[2]); // [4, 6]
+} finally {
+  tree.dispose();
+}
+```
+
 ## Texture sampling
 
 See the [Rust and TypeScript examples](textures.md#rust-and-typescript-examples)

@@ -57,6 +57,38 @@ reports `INVALID_TRANSFORM_2D` for an invalid shape or a coefficient that
 cannot be represented as a finite float32. A rejected update preserves the
 last accepted transform.
 
+### Scene tree · 016
+
+Create an empty tree with `SceneTree2d::new()` in Rust or
+`await createSceneTree2d()` in TypeScript. Use `add_node(local, parent)` or
+`addNode(local, parent?)` to insert a node. Pass `None` or omit the parent to
+attach to the implicit identity root. Each node's parent must already exist
+in that tree. Links are fixed during the lifetime of the tree. Opaque
+`SceneNodeId` values belong to the tree that issued them.
+
+Use `set_local_transform` / `setLocalTransform` to edit a pose relative to
+its parent. Use `world_transform` / `worldTransform` to read a snapshot in
+world space. The tree composes full affine poses from the root down using
+`parentWorld × local`, including shear. The third column gives the node's
+world origin. Updating a parent changes the world poses of its descendants.
+The CPU tree needs no canvas or GPU. The caller maps world poses into clip
+space and supplies them to view placements. See the
+[paired examples](examples.md#scene-tree--016).
+
+An unknown parent or node reports `ViewError::InvalidSceneNodeId` or
+`INVALID_SCENE_NODE_ID`. A non-finite local coefficient reports
+`ViewError::InvalidTransform2d` or `INVALID_TRANSFORM_2D`. TypeScript also
+uses this code for malformed columns and values outside the finite float32
+range. Rejected insertions and local edits leave the tree intact. A
+successful local edit checks the local pose. A later query reports
+`ViewError::WorldTransformOverflow` or `WORLD_TRANSFORM_OVERFLOW` if
+composition produces a non-finite coefficient on the path to the node.
+The query leaves local poses intact so the caller can correct them.
+Identifier exhaustion reports `ViewError::SceneIdExhausted` or
+`SCENE_ID_EXHAUSTED`. Dropping the Rust tree or calling TypeScript
+`dispose()` releases its nodes. In TypeScript, disposal is repeatable and
+subsequent operations report `SCENE_TREE_DISPOSED`.
+
 ## 4. Primitives
 
 **Planned.** Extend short constructors and adjustable descriptors to primitives

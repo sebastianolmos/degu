@@ -7,4 +7,6 @@ mod controls;
 #[cfg(target_arch = "wasm32")]
 mod input;
 #[cfg(target_arch = "wasm32")]
+mod scene_tree_2d;
+#[cfg(target_arch = "wasm32")]
 mod time;

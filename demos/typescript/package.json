@@ -16,7 +16,8 @@
     "./minimal-inspector": "./src/scenes/minimal-inspector.ts",
     "./independent-clocks": "./src/scenes/independent-clocks.ts",
     "./texture-sampling": "./src/scenes/texture-sampling.ts",
-    "./sprites-and-alpha": "./src/scenes/sprites-and-alpha.ts"
+    "./sprites-and-alpha": "./src/scenes/sprites-and-alpha.ts",
+    "./scene-tree": "./src/scenes/scene-tree.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

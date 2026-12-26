@@ -8,8 +8,8 @@ use crate::scenes::{
     local_world_axes::browser::BrowserAxes, minimal_inspector::browser::BrowserInspector,
     orthographic_view::browser::BrowserOrthographic, pivot::browser::BrowserPivot,
     planar_primitives::browser::BrowserPlanar, rgb_triangle::browser::BrowserTriangle,
-    sprites_and_alpha::browser::BrowserSprites, surface_clear::browser::BrowserClear,
-    texture_sampling::browser::BrowserTextureSampling,
+    scene_tree::browser::BrowserSceneTree, sprites_and_alpha::browser::BrowserSprites,
+    surface_clear::browser::BrowserClear, texture_sampling::browser::BrowserTextureSampling,
 };
 
 /// Mount a fresh browser lesson by its semantic key.
@@ -30,6 +30,7 @@ pub async fn mount_lesson(canvas: HtmlCanvasElement, key: String) -> Result<JsVa
         "independent-clocks" => BrowserIndependentClocks::new(view)?.into(),
         "texture-sampling" => BrowserTextureSampling::new(view)?.into(),
         "sprites-and-alpha" => BrowserSprites::new(view)?.into(),
+        "scene-tree" => BrowserSceneTree::new(view)?.into(),
         _ => BrowserClear::new(view)?.into(),
     };
     Ok(lesson)

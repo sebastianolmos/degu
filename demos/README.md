@@ -108,6 +108,7 @@ count. Existing host lifecycle and registration cover this control.
 | 013 | `independent-clocks` | [Independent clocks](#independent-clocks) |
 | 014 | `texture-sampling` | [Texture sampling](checklists/texture-sampling.md) |
 | 015 | `sprites-and-alpha` | [Sprites and alpha](checklists/sprites-and-alpha.md) |
+| 016 | `scene-tree` | [Scene tree](checklists/scene-tree.md) |
 
 ## Browser host regression
 

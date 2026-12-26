@@ -26,6 +26,10 @@ pub enum ViewError {
     InvalidClearColor,
     #[error("2D transform coefficients must be finite")]
     InvalidTransform2d,
+    #[error("This scene tree has no node with that identifier")]
+    InvalidSceneNodeId,
+    #[error("The 2D world transform has non-finite coefficients")]
+    WorldTransformOverflow,
     #[error(
         "A 2D camera requires finite coordinates, positive logical size and zoom, and a finite, nondegenerate float32 projection"
     )]
