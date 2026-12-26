@@ -134,5 +134,13 @@
     "tags": ["2D", "shader"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Move a pixel-aligned split between two patterns, then blend them continuously with independent filters."
+  },
+  {
+    "key": "water-on-a-quad",
+    "step": "019",
+    "title": "Water on a quad",
+    "tags": ["2D", "shader"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Adjust the strength and speed of two UV offsets, then compare regular and noise-perturbed waves with fixed quad edges."
   }
 ]

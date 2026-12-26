@@ -11,6 +11,7 @@ use crate::scenes::{
     rgb_triangle::browser::BrowserTriangle, scene_tree::browser::BrowserSceneTree,
     sprites_and_alpha::browser::BrowserSprites, surface_clear::browser::BrowserClear,
     texture_sampling::browser::BrowserTextureSampling, two_samplers::browser::BrowserTwoSamplers,
+    water_on_a_quad::browser::BrowserWaterOnAQuad,
 };
 
 /// Mount a fresh browser lesson by its semantic key.
@@ -34,6 +35,7 @@ pub async fn mount_lesson(canvas: HtmlCanvasElement, key: String) -> Result<JsVa
         "scene-tree" => BrowserSceneTree::new(view)?.into(),
         "moon-orbit" => BrowserMoonOrbit::new(view)?.into(),
         "two-samplers" => BrowserTwoSamplers::new(view)?.into(),
+        "water-on-a-quad" => BrowserWaterOnAQuad::new(view)?.into(),
         _ => BrowserClear::new(view)?.into(),
     };
     Ok(lesson)

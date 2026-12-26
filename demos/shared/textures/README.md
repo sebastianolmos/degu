@@ -42,3 +42,19 @@ colors and no antialiasing, and distributed under the
 The deliberately low resolution magnifies each texel. Nearest keeps sharp
 texel blocks, Linear smooths transitions, and the corner markers show image
 orientation in split and blend modes.
+
+## Water on a quad assets
+
+Both PNGs are original procedural DEGU artwork for lesson 019, distributed
+under the [repository MIT license](../../../LICENSE). No third-party artwork or
+external credit is required.
+
+- `water-on-a-quad-color.png` is a 256 × 256 sRGB RGBA8 opaque blue-green field
+  with curved light veins and recognizable features on both axes. It repeats
+  continuously across both edges and has enough contrast to show horizontal
+  and vertical displacement.
+- `water-on-a-quad-noise.png` is a 128 × 128 linear RGBA8 opaque data map. R
+  and G are two different smooth periodic noise fields with values on both
+  sides of the midpoint; B is zero and A is 255. It is exported as data
+  without gamma correction. R modulates the U displacement and G modulates V
+  through the material's linear texture view.

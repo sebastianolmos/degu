@@ -358,6 +358,9 @@ export function drawDistortion(
 ```
 
 [Shared distortion shader](../../crates/degu-gfx/src/shaders/uv-distortion.wgsl) ·
+[Rust scene](../../demos/rust/src/scenes/water_on_a_quad/mod.rs) ·
+[TypeScript scene](../../demos/typescript/src/scenes/water-on-a-quad.ts) ·
+[Lesson checklist](../../demos/checklists/water-on-a-quad.md) ·
 [Source assets and credits](../../demos/shared/textures/README.md)
 
 ## Sprites and alpha · 015
