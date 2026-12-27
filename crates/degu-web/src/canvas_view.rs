@@ -1,12 +1,13 @@
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 use degu_gfx::{
-    FragmentMaterialParameters, FragmentMaterialPreparation as GfxFragmentMaterialPreparation,
-    FragmentMaterialPrepared, FragmentMaterialResult, Grid2d, IndexedMesh, Inspection2d, MeshId,
-    PixelRect, PlacementId, QuadDiagonal, Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteImageId,
-    TextureAddress, TextureColorSpace, TextureFilter, TextureImage, TexturePairParameters,
-    TextureSampling, TextureSlot, TexturedMesh, TexturedVertex, Transform2d, Triangle,
-    TriangleDisplay, TriangleVertex, UvDistortionParameters, View, ViewError,
+    ColliderOverlay2d, FragmentMaterialParameters,
+    FragmentMaterialPreparation as GfxFragmentMaterialPreparation, FragmentMaterialPrepared,
+    FragmentMaterialResult, Grid2d, IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId,
+    QuadDiagonal, Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteImageId, TextureAddress,
+    TextureColorSpace, TextureFilter, TextureImage, TexturePairParameters, TextureSampling,
+    TextureSlot, TexturedMesh, TexturedVertex, Transform2d, Triangle, TriangleDisplay,
+    TriangleVertex, UvDistortionParameters, View, ViewError,
 };
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -22,6 +23,7 @@ pub(crate) fn js_error(error: ViewError) -> JsValue {
         ViewError::InvalidCamera2d => "INVALID_CAMERA_2D",
         ViewError::InvalidSceneClip => "INVALID_SCENE_CLIP",
         ViewError::InvalidInspection2d => "INVALID_INSPECTION_2D",
+        ViewError::InvalidColliderOverlay2d => "INVALID_COLLIDER_OVERLAY_2D",
         ViewError::InvalidCircle => "INVALID_CIRCLE",
         ViewError::InvalidTriangleVertex { .. } => "INVALID_TRIANGLE",
         ViewError::InvalidRectangleSize
@@ -459,6 +461,41 @@ impl CanvasView {
             });
         }
         self.view.set_sprite_draws(&draws).map_err(js_error)
+    }
+
+    pub fn set_collider_overlays_2d(
+        &mut self,
+        columns: &[f32],
+        shapes: &[u32],
+        values: &[f32],
+    ) -> Result<(), JsValue> {
+        let world_to_clip =
+            transform_2d(columns).map_err(|_| js_error(ViewError::InvalidColliderOverlay2d))?;
+        let (values, trailing) = values.as_chunks::<8>();
+        if !trailing.is_empty() || shapes.len() != values.len() {
+            return Err(js_error(ViewError::InvalidColliderOverlay2d));
+        }
+        let mut overlays = Vec::with_capacity(shapes.len());
+        for (&shape, &[x, y, width, height, red, green, blue, alpha]) in shapes.iter().zip(values) {
+            let color = [red, green, blue, alpha];
+            let overlay = match shape {
+                0 => ColliderOverlay2d::Bounds {
+                    center: [x, y],
+                    size: [width, height],
+                    color,
+                },
+                1 => ColliderOverlay2d::Circle {
+                    center: [x, y],
+                    radius: width,
+                    color,
+                },
+                _ => return Err(js_error(ViewError::InvalidColliderOverlay2d)),
+            };
+            overlays.push(overlay);
+        }
+        self.view
+            .set_collider_overlays_2d(world_to_clip, &overlays)
+            .map_err(js_error)
     }
 
     pub fn set_texture_sampling(&mut self, repeat: bool, linear: bool) {

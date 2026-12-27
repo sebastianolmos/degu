@@ -192,6 +192,26 @@ export interface Sprite2d {
   readonly region?: PixelRect;
 }
 
+/** Linear RGBA components in [0, 1] with straight alpha for collider overlays. */
+export type ColliderOverlayColor = readonly [number, number, number, number];
+
+/** One application-supplied 2D collider aid in world units. */
+export type ColliderOverlay2d =
+  | {
+      readonly shape: "bounds";
+      readonly center: readonly [number, number];
+      /** Positive full width and height in world units. */
+      readonly size: readonly [number, number];
+      readonly color: ColliderOverlayColor;
+    }
+  | {
+      readonly shape: "circle";
+      readonly center: readonly [number, number];
+      /** Positive finite radius in world units. */
+      readonly radius: number;
+      readonly color: ColliderOverlayColor;
+    };
+
 declare const meshIdBrand: unique symbol;
 declare const placementIdBrand: unique symbol;
 /** Identifies an indexed mesh registered in one view. */
@@ -230,7 +250,9 @@ export type TextureErrorCode = "INVALID_TEXTURE" | "INVALID_TEXTURE_UV_SCALE" |
 export type FragmentMaterialErrorCode = "INVALID_FRAGMENT_MATERIAL_PARAMETERS";
 export type SpriteErrorCode = "INVALID_SPRITE" | "INVALID_SPRITE_REGION" |
   "INVALID_SPRITE_IMAGE_ID" | "SPRITE_IMAGE_IN_USE";
-type ErrorCode = DeguErrorCode | TextureErrorCode | FragmentMaterialErrorCode | SpriteErrorCode;
+export type ColliderOverlayErrorCode = "INVALID_COLLIDER_OVERLAY_2D";
+type ErrorCode = DeguErrorCode | TextureErrorCode | FragmentMaterialErrorCode | SpriteErrorCode |
+  ColliderOverlayErrorCode;
 
 export class DeguError<Code extends ErrorCode = DeguErrorCode> extends Error {
   constructor(readonly code: Code, message: string, options?: ErrorOptions) {
@@ -374,6 +396,17 @@ export interface SpriteCanvasView extends TexturedCanvasView {
   releaseSpriteImage(image: SpriteImageId): void;
 }
 
+/** A sprite view that also draws ordered application-supplied collider aids. */
+export interface ColliderOverlayView extends SpriteCanvasView {
+  /**
+   * Replace the ordered overlay list drawn with `worldToClip` and the scene clip
+   * after sprites and before inspection axes, guides and controls. At most 256
+   * entries are accepted; a valid empty list clears them. Rejected updates keep
+   * the previous transform and list and report `INVALID_COLLIDER_OVERLAY_2D`.
+   */
+  setColliderOverlays2d(worldToClip: Transform2d, overlays: readonly ColliderOverlay2d[]): void;
+}
+
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
 
 function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<ErrorCode> {
@@ -402,6 +435,7 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<Erro
     case "INVALID_CAMERA_2D":
     case "INVALID_SCENE_CLIP":
     case "INVALID_INSPECTION_2D":
+    case "INVALID_COLLIDER_OVERLAY_2D":
     case "INVALID_MESH_ID":
     case "INVALID_PLACEMENT_ID":
     case "MESH_IN_USE":
@@ -709,7 +743,8 @@ function encodeTexturedMesh(mesh: TexturedMesh): [Float32Array, Uint32Array] {
 
 function encodeTransform2d(
   transform: Transform2d,
-  code: "INVALID_TRANSFORM_2D" | "INVALID_INSPECTION_2D" = "INVALID_TRANSFORM_2D",
+  code: "INVALID_TRANSFORM_2D" | "INVALID_INSPECTION_2D" | "INVALID_COLLIDER_OVERLAY_2D" =
+    "INVALID_TRANSFORM_2D",
 ): Float32Array {
   if (!Array.isArray(transform) || transform.length !== 3 ||
       ![...transform].every((column) =>
@@ -763,6 +798,80 @@ function encodeSprites(draws: readonly Sprite2d[], images: Map<SpriteImageId, nu
     values.set(draw.tint, i * 9 + 6);
   }
   return [options, values];
+}
+
+const COLLIDER_OVERLAY_LIMIT = 256;
+
+function finiteF32(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(Math.fround(value));
+}
+
+function encodeColliderOverlays(
+  overlays: readonly ColliderOverlay2d[],
+): [Uint32Array, Float32Array] {
+  if (!Array.isArray(overlays) || overlays.length > COLLIDER_OVERLAY_LIMIT) {
+    throw new DeguError("INVALID_COLLIDER_OVERLAY_2D",
+      `Provide at most ${COLLIDER_OVERLAY_LIMIT} collider overlays.`);
+  }
+  const shapes = new Uint32Array(overlays.length);
+  const values = new Float32Array(overlays.length * 8);
+  const invalid = (index: number, detail: string) => new DeguError(
+    "INVALID_COLLIDER_OVERLAY_2D",
+    `Invalid collider overlay ${index}: ${detail}`,
+  );
+  for (let i = 0; i < overlays.length; i++) {
+    const overlay = overlays[i];
+    if (!overlay || typeof overlay !== "object" || Array.isArray(overlay) ||
+        (overlay.shape !== "bounds" && overlay.shape !== "circle") ||
+        !isPair(overlay.center, finiteF32)) {
+      throw invalid(i, "provide shape bounds or circle with a finite float32 XY center.");
+    }
+    const color = overlay.color;
+    if (!Array.isArray(color) || color.length !== 4 ||
+        ![...color].every((channel) => finiteF32(channel) && channel >= 0 && channel <= 1 &&
+          Math.fround(channel) >= 0 && Math.fround(channel) <= 1)) {
+      throw invalid(i, "provide four linear RGBA components in [0, 1] as float32.");
+    }
+    const [cx, cy] = overlay.center.map(Math.fround) as [number, number];
+    let kind: number;
+    let width: number;
+    let height: number;
+    if (overlay.shape === "bounds") {
+      if (!isPair(overlay.size, (value) => finiteF32(value) && Math.fround(value) > 0)) {
+        throw invalid(i, "bounds size requires two positive finite float32 extents.");
+      }
+      const [sx, sy] = overlay.size.map(Math.fround) as [number, number];
+      const halfX = Math.fround(sx * 0.5);
+      const halfY = Math.fround(sy * 0.5);
+      if (!(halfX > 0 && halfY > 0) ||
+          ![Math.fround(cx - halfX), Math.fround(cx + halfX),
+            Math.fround(cy - halfY), Math.fround(cy + halfY)].every(Number.isFinite)) {
+        throw invalid(i, "bounds extents overflow or underflow float32.");
+      }
+      kind = 0;
+      width = sx;
+      height = sy;
+    } else {
+      if (!finiteF32(overlay.radius) || Math.fround(overlay.radius) <= 0) {
+        throw invalid(i, "circle radius must be positive and finite in float32.");
+      }
+      const radius = Math.fround(overlay.radius);
+      if (![Math.fround(cx - radius), Math.fround(cx + radius),
+        Math.fround(cy - radius), Math.fround(cy + radius)].every(Number.isFinite)) {
+        throw invalid(i, "circle extents overflow float32.");
+      }
+      kind = 1;
+      width = radius;
+      height = 0;
+    }
+    shapes[i] = kind;
+    values.set([
+      cx, cy, width, height,
+      Math.fround(color[0]), Math.fround(color[1]),
+      Math.fround(color[2]), Math.fround(color[3]),
+    ], i * 8);
+  }
+  return [shapes, values];
 }
 
 /** Return a regular polygon mesh centered at XY zero. A positive inner radius leaves a hole. */
@@ -823,7 +932,7 @@ export async function createRectangle(options: RectangleOptions): Promise<Indexe
 }
 
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<SpriteCanvasView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<ColliderOverlayView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -1002,6 +1111,13 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
       withView((mounted) => {
         mounted.release_sprite_image(resolveHandle(spriteImages, image, "INVALID_SPRITE_IMAGE_ID"));
         spriteImages.delete(image);
+      });
+    },
+    setColliderOverlays2d(worldToClip, overlays) {
+      withView((mounted) => {
+        const columns = encodeTransform2d(worldToClip, "INVALID_COLLIDER_OVERLAY_2D");
+        const [shapes, values] = encodeColliderOverlays(overlays);
+        mounted.set_collider_overlays_2d(columns, shapes, values);
       });
     },
     async loadTexture(mesh, source) {

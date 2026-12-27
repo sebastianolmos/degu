@@ -1,7 +1,7 @@
 use degu_gfx::{
-    FragmentMaterialParameters, FragmentMaterialResult, IndexedMesh, PixelRect, Sprite2d,
-    SpriteAlpha, SpriteDraw2d, SpriteImageId, TextureFilter, TextureImage, TexturePairParameters,
-    TextureSampling, TextureSlot, TexturedMesh, Transform2d, TriangleVertex,
+    ColliderOverlay2d, FragmentMaterialParameters, FragmentMaterialResult, IndexedMesh, PixelRect,
+    Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteImageId, TextureFilter, TextureImage,
+    TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh, Transform2d, TriangleVertex,
     UvDistortionParameters, View, ViewError,
 };
 
@@ -85,6 +85,28 @@ pub fn configure_sprite_region(
         },
     ])?;
     Ok(image)
+}
+
+pub fn configure_collider_overlays(
+    view: &mut View,
+    world_to_clip: Transform2d,
+) -> Result<(), ViewError> {
+    view.set_collider_overlays_2d(
+        world_to_clip,
+        &[
+            ColliderOverlay2d::Bounds {
+                center: [0.0, 0.0],
+                size: [1.0, 0.5],
+                color: [0.2, 0.9, 1.0, 1.0],
+            },
+            ColliderOverlay2d::Circle {
+                center: [0.0, 0.0],
+                radius: 0.25,
+                color: [1.0, 0.7, 0.1, 0.5],
+            },
+        ],
+    )?;
+    view.set_collider_overlays_2d(world_to_clip, &[])
 }
 
 #[cfg(target_arch = "wasm32")]

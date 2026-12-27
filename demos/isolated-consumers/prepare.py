@@ -52,6 +52,7 @@ def prepare(stage, target, compiler):
         "src/shaders/unlit-texture.wgsl", "src/shaders/sprite.wgsl",
         "src/shaders/two-samplers.wgsl", "src/shaders/uv-distortion.wgsl",
         "src/shaders/fragment-material-v1-vertex.wgsl",
+        "src/shaders/collider-overlay-2d.wgsl",
     ])
 
     # Start from the candidate's dependency versions, letting Cargo resolve the new root package.

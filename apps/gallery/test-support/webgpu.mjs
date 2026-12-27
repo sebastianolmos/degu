@@ -51,6 +51,8 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
   const uvDistortionParameterWrites = [];
   const fragmentParameterWrites = [];
   const spriteWrites = [];
+  const colliderVertexUploads = [];
+  const colliderIndexUploads = [];
   const shaderModules = [];
   const pipelines = [];
   const bindGroups = [];
@@ -139,6 +141,20 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
         buffer.parameters = Array.from({ length: 12 }, (_, i) => payload.getFloat32(i * 4, true));
         spriteWrites.push(buffer.parameters);
       }
+      if (buffer.label === "Collider overlay vertices" || buffer.label === "Collider overlay indices") {
+        const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        if (buffer.label === "Collider overlay vertices") {
+          const values = Array.from({ length: bytes.byteLength / 4 },
+            (_, i) => payload.getFloat32(i * 4, true));
+          buffer.vertices = values;
+          colliderVertexUploads.push(values);
+        } else {
+          const values = Array.from({ length: bytes.byteLength / 4 },
+            (_, i) => payload.getUint32(i * 4, true));
+          buffer.indices = values;
+          colliderIndexUploads.push(values);
+        }
+      }
     },
     writeTexture({ texture }, bytes) {
       if (texture.label === "Texture image") textureUploads.push(Uint8Array.from(bytes));
@@ -175,6 +191,8 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
       assert.equal(format, "uint32");
       if (boundVertex.label === "Textured vertices") {
         assert.equal(buffer.label, "Textured triangle indices");
+      } else if (boundVertex.label === "Collider overlay vertices") {
+        assert.equal(buffer.label, "Collider overlay indices");
       } else {
         assert.equal(buffer.label, topology === "line-list" ? "Triangle edge indices" : "Triangle indices");
       }
@@ -360,7 +378,7 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
     canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
     configurations, attachmentFormats, pipelineFormats, clearColors, scissors, overlays,
     textureUploads, textureBindings, uvScales, pairParameterWrites, uvDistortionParameterWrites,
-    fragmentParameterWrites, spriteWrites,
+    fragmentParameterWrites, spriteWrites, colliderVertexUploads, colliderIndexUploads,
     shaderModules, pipelines, bindGroups, bindGroupLayouts, pipelineLayouts, buffers, textures, samplers,
     compilationInfoRequests, errorScopeLog, nextCompilationInfo, nextPipelineErrors, nextShaderModuleErrors,
     deferCompilationInfo, deferErrorScope,

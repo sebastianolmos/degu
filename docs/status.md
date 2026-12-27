@@ -23,6 +23,44 @@ indicators anchored to it, with wheel zoom on the focused canvas and fixed
 3 / 3 / 3 copy readout. The original manual checks are confirmed; debug-camera
 manual checks remain pending in [pending checks](verification/pending.md).
 
+**023 Collision circles · Block 1** · Rust and TypeScript expose ordered,
+application-supplied 2D collider overlays through
+`View::set_collider_overlays_2d(world_to_clip, overlays)` and
+`setColliderOverlays2d(worldToClip, overlays)` on the view returned by
+`createView`. `ColliderOverlay2d::Bounds` / `bounds` draw four axis-aligned
+rectangle edges and `ColliderOverlay2d::Circle` / `circle` draw a filled
+64-sided disk with cardinal vertices. Both accept linear RGBA with straight
+alpha, use the supplied transform and scene clip, draw after sprites and before
+axes, guides and controls, blend premultiplied in list order without depth and
+persist across resizes and zero-size suspension. Each view holds at most 256
+entries, starts empty and replaces the copied list atomically. Invalid
+transforms, lists, shapes and float32 extremes report
+`InvalidColliderOverlay2d` / `INVALID_COLLIDER_OVERLAY_2D` while preserving the
+previous state. Pipelines and buffers prepare lazily, are retained for updates
+and are reused when only the camera transform changes. The shared WGSL lives in
+`crates/degu-gfx/src/shaders/collider-overlay-2d.wgsl`; see the
+[public contract](api/contract.md#collider-overlays--023) and
+[paired examples](api/examples.md#collider-overlays--023).
+
+**023 block 1 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `7c42016`. Formatting, five CPU collider overlay
+tests, five doctests, both Clippy targets and both Wasm builds passed. All 18
+[native GPU readbacks](../crates/degu-gfx/src/vertex_color.rs) passed on Intel
+UHD Graphics 630 with DX12, including
+`samples_collider_overlays_with_order_clip_and_existing_aids`, which checks the
+empty view, interior disk pixels, premultiplied order reversal, four bounds edges
+without fill or diagonal, scene clipping, grid/axis/guide ordering and outside
+clip behavior. TypeScript types passed. The 24 targeted tests across
+[collider overlays](../apps/gallery/test/collider-overlays.test.mjs), indexed
+mesh/camera/inspection and sprites passed with real Wasm and simulated WebGPU,
+and the full `npm.cmd run verify:web` suite passed.
+The rebuilt bridge Wasm has SHA-256 prefix `0981a98b32c93b7b`; the demo Wasm
+prefix is `960dbd6d9c13a607`. The
+[isolated package rehearsal](development/setup.md#run-isolated-consumers)
+passed 11 tests with the reused target (110.3 s), including the packaged
+collider overlay shader and the installed Rust and TypeScript contracts. Block
+2 remains pending authorization.
+
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend
 parameters, existing texture errors plus `InvalidTexturePairParameters` /
