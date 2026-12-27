@@ -1,5 +1,6 @@
 import type {
-  BrowserCameraFrame, BrowserSceneTree2d, CanvasView, MeshHandle, PlacementHandle, SceneNodeHandle,
+  BrowserCameraFrame, BrowserSceneTree2d, CanvasView, FragmentMaterialPreparation as WasmFragmentMaterialPreparation,
+  MeshHandle, PlacementHandle, SceneNodeHandle,
 } from "#degu-web";
 import type { Input } from "./input.js";
 import { wrapInput } from "./wrap-input.js";
@@ -144,6 +145,29 @@ export interface UvDistortionParameters {
   readonly noiseEnabled: boolean;
 }
 
+export interface FragmentMaterialParameters {
+  /** Normalized split position in [0, 1], validated as float32. Defaults to 0.5. */
+  readonly split: number;
+}
+export type FragmentMaterialPhase = "module" | "pipeline";
+export type FragmentMaterialDiagnosticCode =
+  | "FRAGMENT_MATERIAL_MODULE_ERROR"
+  | "FRAGMENT_MATERIAL_PIPELINE_ERROR";
+export interface FragmentMaterialLocation {
+  readonly line: number;
+  readonly column: number;
+}
+export interface FragmentMaterialDiagnostic {
+  readonly code: FragmentMaterialDiagnosticCode;
+  readonly phase: FragmentMaterialPhase;
+  readonly message: string;
+  readonly location?: FragmentMaterialLocation;
+}
+export type FragmentMaterialResult =
+  | { readonly status: "installed" }
+  | { readonly status: "superseded" }
+  | { readonly status: "rejected"; readonly diagnostic: FragmentMaterialDiagnostic };
+
 export type TextureColorSpace = "srgb" | "linear";
 /** Encoded PNG/JPEG bytes, or a host function that acquires those bytes. */
 export type TextureSource = Uint8Array | (() => PromiseLike<Uint8Array>);
@@ -201,8 +225,9 @@ export type DeguErrorCode =
 
 export type TextureErrorCode = "INVALID_TEXTURE" | "INVALID_TEXTURE_UV_SCALE" |
   "INVALID_TEXTURE_PAIR_PARAMETERS" | "INVALID_UV_DISTORTION_PARAMETERS" | "TEXTURE_LOAD_FAILED";
+export type FragmentMaterialErrorCode = "INVALID_FRAGMENT_MATERIAL_PARAMETERS";
 export type SpriteErrorCode = "INVALID_SPRITE" | "INVALID_SPRITE_IMAGE_ID" | "SPRITE_IMAGE_IN_USE";
-type ErrorCode = DeguErrorCode | TextureErrorCode | SpriteErrorCode;
+type ErrorCode = DeguErrorCode | TextureErrorCode | FragmentMaterialErrorCode | SpriteErrorCode;
 
 export class DeguError<Code extends ErrorCode = DeguErrorCode> extends Error {
   constructor(readonly code: Code, message: string, options?: ErrorOptions) {
@@ -324,6 +349,17 @@ export interface TexturedCanvasView extends CanvasControlsView {
    * the noise toggle. Rejected values preserve the accepted parameters.
    */
   setUvDistortionParameters(parameters: UvDistortionParameters): void;
+  /**
+   * Validate an editable fragment WGSL source for template v1 and accept it as
+   * the opaque main material when it is still the latest request. Shader
+   * rejections resolve with `status: "rejected"` and preserve accepted state.
+   */
+  applyFragmentMaterial(mesh: TexturedMesh, source: string): Promise<FragmentMaterialResult>;
+  /**
+   * Set the fragment material split in [0, 1] as float32. Defaults to 0.5.
+   * Rejected values preserve the accepted parameters.
+   */
+  setFragmentMaterialParameters(parameters: FragmentMaterialParameters): void;
 }
 
 export interface SpriteCanvasView extends TexturedCanvasView {
@@ -352,6 +388,7 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<Erro
     case "INVALID_TEXTURE_UV_SCALE":
     case "INVALID_TEXTURE_PAIR_PARAMETERS":
     case "INVALID_UV_DISTORTION_PARAMETERS":
+    case "INVALID_FRAGMENT_MATERIAL_PARAMETERS":
     case "INVALID_SPRITE":
     case "INVALID_SPRITE_IMAGE_ID":
     case "SPRITE_IMAGE_IN_USE":
@@ -371,6 +408,41 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<Erro
     default:
       return new DeguError(fallback, message, { cause });
   }
+}
+
+function parseFragmentMaterialResult(raw: unknown): FragmentMaterialResult {
+  const value = raw as {
+    status?: unknown;
+    diagnostic?: {
+      code?: unknown;
+      phase?: unknown;
+      message?: unknown;
+      location?: { line?: unknown; column?: unknown } | null;
+    };
+  };
+  if (value?.status === "installed") return { status: "installed" };
+  if (value?.status === "superseded") return { status: "superseded" };
+  const diagnostic = value?.diagnostic;
+  if (value?.status === "rejected" && diagnostic &&
+      (diagnostic.code === "FRAGMENT_MATERIAL_MODULE_ERROR" ||
+        diagnostic.code === "FRAGMENT_MATERIAL_PIPELINE_ERROR") &&
+      (diagnostic.phase === "module" || diagnostic.phase === "pipeline") &&
+      typeof diagnostic.message === "string") {
+    const location = diagnostic.location &&
+      typeof diagnostic.location.line === "number" && typeof diagnostic.location.column === "number"
+      ? { line: diagnostic.location.line, column: diagnostic.location.column }
+      : undefined;
+    return {
+      status: "rejected",
+      diagnostic: {
+        code: diagnostic.code,
+        phase: diagnostic.phase,
+        message: diagnostic.message,
+        ...(location ? { location } : {}),
+      },
+    };
+  }
+  throw new DeguError("SURFACE_ERROR", "Invalid fragment material result from the bridge.");
 }
 
 function loadBridge() {
@@ -1041,6 +1113,46 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
           Math.fround(parameters.phase[0]), Math.fround(parameters.phase[1]),
           parameters.noiseEnabled,
         );
+      });
+    },
+    async applyFragmentMaterial(mesh, source) {
+      const active = view;
+      if (!active) throw new DeguError("VIEW_DISPOSED", "The canvas view was disposed.");
+      if (typeof source !== "string") {
+        throw new TypeError("Provide editable WGSL source text.");
+      }
+      const [vertices, indices] = withView(() => encodeTexturedMesh(mesh));
+      const preparation: WasmFragmentMaterialPreparation = withView((mounted) =>
+        mounted.begin_fragment_material_preparation(vertices, indices, source));
+      try {
+        try {
+          await preparation.prepare();
+        } catch (cause) {
+          throw normalizeError(cause, "SURFACE_ERROR");
+        }
+        if (view !== active) return { status: "superseded" };
+        const raw = withView((mounted) =>
+          JSON.parse(mounted.accept_fragment_material(preparation)) as unknown);
+        const result = parseFragmentMaterialResult(raw);
+        if (result.status === "installed") pendingTexture = undefined;
+        return result;
+      } finally {
+        preparation.free();
+      }
+    },
+    setFragmentMaterialParameters(parameters) {
+      withView((mounted) => {
+        if (!parameters || typeof parameters !== "object" || Array.isArray(parameters) ||
+            typeof parameters.split !== "number") {
+          throw new DeguError("INVALID_FRAGMENT_MATERIAL_PARAMETERS",
+            "Provide a finite float32 split between 0 and 1.");
+        }
+        const split = Math.fround(parameters.split);
+        if (!Number.isFinite(split) || split < 0 || split > 1) {
+          throw new DeguError("INVALID_FRAGMENT_MATERIAL_PARAMETERS",
+            "Provide a finite float32 split between 0 and 1.");
+        }
+        mounted.set_fragment_material_parameters(split);
       });
     },
     setGuideMesh(mesh) {

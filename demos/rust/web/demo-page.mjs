@@ -19,6 +19,7 @@ export const lessonPanels = new Map([
   ["texture-sampling", () => import("./lessons/texture-sampling.mjs")],
   ["two-samplers", () => import("./lessons/two-samplers.mjs")],
   ["water-on-a-quad", () => import("./lessons/water-on-a-quad.mjs")],
+  ["fragment-lab", () => import("./lessons/fragment-lab.mjs")],
 ]);
 
 export function loadLessonPanel(scene) {

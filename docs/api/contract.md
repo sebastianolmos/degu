@@ -252,6 +252,83 @@ geometry, settings and pending load. Rust reports
 their codes. See [UV distortion](textures.md#uv-distortion--019) for behavior,
 errors and paired examples.
 
+### Editable fragment material · 020
+
+The **v1** template draws an opaque main `TexturedMesh` with an editable WGSL
+fragment stage. The fixed vertex stage lives in
+[`fragment-material-v1-vertex.wgsl`](../../crates/degu-gfx/src/shaders/fragment-material-v1-vertex.wgsl):
+it reads position `vec2f` at `@location(0)`, UV `vec2f` at `@location(1)`,
+applies the view's group 0 binding 0 transform and sends interpolated UV to
+`@location(0)`. The editable fragment declares `fragment_main`, receives the
+interpolated UV at `@location(0)` (directly or in an input struct with that
+location) and returns linear `vec4f` at `@location(0)`. Presentation keeps the
+sRGB target and opaque composition (no blending). The only resource binding
+available to v1 fragments is a 16-byte uniform at group 1, binding 0, holding a
+`vec4f`: component 0 contains `split` and components 1–3 are initialized to
+zero. Other bindings or an incompatible input/vertex link reject the candidate.
+Editable vertex stages, textures, binding reflection, persistence, highlighting
+and compile-on-type are outside v1.
+
+Rust separates preparation from acceptance so the async validation work owns
+its device resources and does not borrow the view mutably:
+
+```rust
+let preparation = view.prepare_fragment_material(mesh, source)?;
+let prepared = preparation.finish().await?;
+let result = view.accept_fragment_material(prepared)?;
+```
+
+`prepare_fragment_material` captures a fresh request revision, the view
+identity, the geometry epoch and the current target format. `finish` captures
+WGSL module diagnostics (including one-based line and column when the backend
+provides them) and validates the complete vertex/fragment pipeline, including
+the link to the fixed vertex stage and the binding layout. `accept` installs
+only the latest request for the same view, unchanged main geometry and matching
+target format; otherwise it reports `Superseded`. A rejected result leaves the
+accepted material, geometry, parameter and pending 014 texture load intact; a
+successful installation cancels a pending 014 load. A newer request supersedes
+older ones even when it ends in rejection, and any completed main-geometry
+replacement invalidates an earlier candidate. If the target format changes, the
+accepted material rebuilds only its pipeline from the last accepted compiled
+shaders before the next draw; a resize with the same format keeps the pipeline.
+Closing the view discards late installation.
+
+In TypeScript, `await view.applyFragmentMaterial(mesh, source)` returns a
+`Promise<FragmentMaterialResult>` whose status is `"installed"`,
+`"superseded"` or `"rejected"` with a `diagnostic`. The facade checks that the
+view is still mounted after the Wasm wait before accepting the candidate.
+`FragmentMaterialResult::Rejected(diagnostic)` in Rust carries the same
+information: a stable diagnostic code (`FRAGMENT_MATERIAL_MODULE_ERROR` or
+`FRAGMENT_MATERIAL_PIPELINE_ERROR`), `phase` (`module` or `pipeline`), a
+message and optional `location: { line, column }` relative to the editable
+source. Pipeline compatibility failures may have no location; show the phase
+and message when it is absent. Device and surface failures remain
+`ViewError::DeviceLost` / `ViewError::Surface` and their existing TypeScript
+codes.
+
+`set_fragment_material_parameters` / `setFragmentMaterialParameters` change
+the typed `split` parameter. It must be a finite float32 in `[0, 1]` and
+defaults to `0.5`. Rejected values preserve the previous parameter and report
+`ViewError::InvalidFragmentMaterialParameters` or
+`INVALID_FRAGMENT_MATERIAL_PARAMETERS`. Settings persist across geometry
+replacements and rejected candidates; an installed candidate takes the last
+accepted split. With an active material, changing the parameter writes only the
+16-byte uniform and preserves the shader modules, pipeline, mesh buffers and
+binding. Existing 018/019 and basic materials still replace the fragment
+material.
+
+| Condition | Rust outcome | TypeScript outcome |
+|---|---|---|
+| Malformed mesh, indices or UVs | Existing textured-mesh errors | `INVALID_INDEXED_MESH` |
+| Invalid split value | `InvalidFragmentMaterialParameters` | `INVALID_FRAGMENT_MATERIAL_PARAMETERS` |
+| WGSL parse/validation failure | `Rejected`, module diagnostic code/phase | `{ status: "rejected", diagnostic }` |
+| Invalid pipeline interface/link/binding | `Rejected`, pipeline diagnostic code/phase | `{ status: "rejected", diagnostic }` |
+| Stale request, foreign view, geometry replacement or format mismatch | `Superseded` | `{ status: "superseded" }` |
+| Access after view disposal | Excluded by ownership | `VIEW_DISPOSED` |
+
+See [the paired examples](examples.md#editable-fragment-material--020) and
+[the fixed vertex shader](../../crates/degu-gfx/src/shaders/fragment-material-v1-vertex.wgsl).
+
 ### Sprites and alpha · 015
 
 Register images on a view and supply an ordered list of centered unit quads.
@@ -261,7 +338,7 @@ per-draw settings, linear blending, the cutout threshold and errors.
 
 ### Planned material capabilities
 
-**Planned.** Separate per-view camera and time, shared material values and per-object tint. Add lit presets, an editable fragment stage, a custom vertex/fragment pair and specialized passes. Declare required attributes, resources and parameter types. Parameter changes update data. Source changes stage a new candidate. Keep the previous working material on failure. Document a versioned template at 020.
+**Planned.** Separate per-view camera and time, shared material values and per-object tint. Add lit presets, a custom vertex/fragment pair and specialized passes. Declare required attributes, resources and parameter types. Parameter changes update data. Source changes stage a new candidate. Keep the previous working material on failure. The 020 template v1 above is the first version of the editable fragment path.
 
 ## 8. Cameras
 

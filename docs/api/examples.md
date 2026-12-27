@@ -129,6 +129,71 @@ view.setTexturePairParameters({ mode: "blend", weight: 0.5 });
 view.draw();
 ```
 
+## Editable fragment material · 020
+
+The editable fragment declares `fragment_main` and receives the interpolated
+UV at `@location(0)`. Template v1 exposes a 16-byte uniform at group 1,
+binding 0; its first component is `split`. The fixed vertex shader is
+[`fragment-material-v1-vertex.wgsl`](../../crates/degu-gfx/src/shaders/fragment-material-v1-vertex.wgsl).
+
+```wgsl
+@group(1) @binding(0) var<uniform> parameters: vec4f;
+
+@fragment
+fn fragment_main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    let color = select(vec3f(0.0, 0.5, 0.5), vec3f(1.0, 0.5, 0.0), uv.x < parameters.x);
+    return vec4f(color, 1.0);
+}
+```
+
+Rust prepares the candidate without borrowing the view mutably while model and
+pipeline validation completes, then accepts it if it is still current. A
+diagnostic leaves the previous material and parameter intact.
+
+```rust
+use degu_gfx::{
+    FragmentMaterialParameters, FragmentMaterialResult, TexturedMesh, View, ViewError,
+};
+
+async fn apply_fragment(
+    view: &mut View,
+    mesh: TexturedMesh,
+    source: &str,
+) -> Result<FragmentMaterialResult, ViewError> {
+    view.set_fragment_material_parameters(FragmentMaterialParameters { split: 0.25 })?;
+    let preparation = view.prepare_fragment_material(mesh, source)?;
+    let prepared = preparation.finish().await?;
+    match view.accept_fragment_material(prepared)? {
+        result @ FragmentMaterialResult::Rejected(diagnostic) => {
+            eprintln!("{} ({:?}): {}", diagnostic.code.as_str(), diagnostic.phase, diagnostic.message);
+            Ok(result)
+        }
+        result => Ok(result),
+    }
+}
+```
+
+TypeScript folds preparation and acceptance into one Promise, and reports a
+rejected shader through the result rather than an exception.
+
+```ts
+import type { FragmentMaterialResult, TexturedCanvasView, TexturedMesh } from "@degu-gfx/core";
+
+export async function applyFragment(
+  view: TexturedCanvasView,
+  mesh: TexturedMesh,
+  source: string,
+): Promise<FragmentMaterialResult> {
+  view.setFragmentMaterialParameters({ split: 0.25 });
+  const result = await view.applyFragmentMaterial(mesh, source);
+  if (result.status === "rejected") {
+    const { code, phase, message, location } = result.diagnostic;
+    console.warn(code, phase, message, location);
+  }
+  return result;
+}
+```
+
 ## Sprites and alpha
 
 The [Rust and TypeScript sprite examples](textures.md#sprite-examples)

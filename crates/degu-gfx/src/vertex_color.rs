@@ -1,8 +1,13 @@
-use std::sync::Arc;
+use std::sync::{Arc, atomic::AtomicBool};
 
 use crate::{
-    IndexedMesh, TextureImage, TextureLoad, TexturePairParameters, TextureSampling, TextureSlot,
-    TexturedMesh, Transform2d, Triangle, TriangleVertex, UvDistortionParameters, ViewError,
+    FragmentMaterialParameters, FragmentMaterialPreparation, FragmentMaterialPrepared,
+    FragmentMaterialResult, IndexedMesh, TextureImage, TextureLoad, TexturePairParameters,
+    TextureSampling, TextureSlot, TexturedMesh, Transform2d, Triangle, TriangleVertex,
+    UvDistortionParameters, ViewError,
+    fragment_material::{
+        FragmentMaterialGeometry, FragmentMaterialOutcome, FragmentMaterialSettings,
+    },
     texture_draw::{
         TextureDrawSettings, TexturePairGeometry, TexturePairPipeline, TexturePairSettings,
         TexturePipeline, TexturedGeometry, UvDistortionGeometry, UvDistortionPipeline,
@@ -330,10 +335,14 @@ pub(crate) struct VertexColorDraw {
     textured: Option<TexturedGeometry>,
     paired: Option<TexturePairGeometry>,
     distortion: Option<UvDistortionGeometry>,
+    fragment: Option<FragmentMaterialGeometry>,
     pending_texture: Option<Arc<()>>,
+    fragment_request: Option<u64>,
+    fragment_epoch: u64,
     pub(crate) texture_settings: TextureDrawSettings,
     pub(crate) pair_settings: TexturePairSettings,
     pub(crate) distortion_settings: UvDistortionSettings,
+    pub(crate) fragment_settings: FragmentMaterialSettings,
 }
 
 impl VertexColorDraw {
@@ -343,12 +352,19 @@ impl VertexColorDraw {
             || self.textured.is_some()
             || self.paired.is_some()
             || self.distortion.is_some()
+            || self.fragment.is_some()
+    }
+
+    fn invalidate_fragment_candidates(&mut self) {
+        self.fragment = None;
+        self.fragment_epoch = self.fragment_epoch.wrapping_add(1);
     }
 
     pub(crate) fn set_triangle(&mut self, triangle: Triangle) {
         self.textured = None;
         self.paired = None;
         self.distortion = None;
+        self.invalidate_fragment_candidates();
         self.pending_texture = None;
         self.pending = Some(Geometry::Triangle(triangle));
     }
@@ -357,6 +373,7 @@ impl VertexColorDraw {
         self.textured = None;
         self.paired = None;
         self.distortion = None;
+        self.invalidate_fragment_candidates();
         self.pending_texture = None;
         self.pending = Some(Geometry::Indexed(mesh));
     }
@@ -375,6 +392,7 @@ impl VertexColorDraw {
         self.textured = Some(candidate);
         self.paired = None;
         self.distortion = None;
+        self.invalidate_fragment_candidates();
         Ok(())
     }
 
@@ -392,6 +410,7 @@ impl VertexColorDraw {
         self.textured = None;
         self.paired = Some(candidate);
         self.distortion = None;
+        self.invalidate_fragment_candidates();
         Ok(())
     }
 
@@ -409,7 +428,72 @@ impl VertexColorDraw {
         self.textured = None;
         self.paired = None;
         self.distortion = Some(candidate);
+        self.invalidate_fragment_candidates();
         Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn begin_fragment_material(
+        &mut self,
+        view_id: u64,
+        device: &wgpu::Device,
+        transform_layout: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+        device_lost: Arc<AtomicBool>,
+        mesh: TexturedMesh,
+        source: String,
+    ) -> Result<FragmentMaterialPreparation, ViewError> {
+        let revision = crate::shared_draws::next_id()?;
+        self.fragment_request = Some(revision);
+        Ok(FragmentMaterialPreparation::new(
+            device.clone(),
+            transform_layout.clone(),
+            format,
+            view_id,
+            revision,
+            self.fragment_epoch,
+            device_lost,
+            mesh,
+            source,
+        ))
+    }
+
+    pub(crate) fn accept_fragment_material(
+        &mut self,
+        view_id: u64,
+        prepared: FragmentMaterialPrepared,
+        format: wgpu::TextureFormat,
+    ) -> FragmentMaterialResult {
+        if prepared.view_id != view_id
+            || self.fragment_request != Some(prepared.revision)
+            || prepared.geometry_epoch != self.fragment_epoch
+            || prepared.format != format
+        {
+            return FragmentMaterialResult::Superseded;
+        }
+        match prepared.outcome {
+            FragmentMaterialOutcome::Rejected(diagnostic) => {
+                FragmentMaterialResult::Rejected(diagnostic)
+            }
+            FragmentMaterialOutcome::Valid(geometry) => {
+                self.pending = None;
+                self.geometry = VertexColorGeometry::default();
+                self.pending_texture = None;
+                self.textured = None;
+                self.paired = None;
+                self.distortion = None;
+                self.fragment = Some(*geometry);
+                self.fragment_epoch = self.fragment_epoch.wrapping_add(1);
+                FragmentMaterialResult::Installed
+            }
+        }
+    }
+
+    pub(crate) fn set_fragment_material_parameters(
+        &mut self,
+        parameters: FragmentMaterialParameters,
+    ) -> Result<(), ViewError> {
+        self.fragment_settings.set_parameters(parameters)
     }
 
     pub(crate) fn set_uv_distortion_parameters(
@@ -470,6 +554,11 @@ impl VertexColorDraw {
         pipelines: &mut VertexColorPipelines,
         format: wgpu::TextureFormat,
     ) {
+        if let Some(fragment) = &mut self.fragment {
+            fragment.prepare(device, queue, format, self.fragment_settings.parameters);
+            self.transform.prepare(device, queue, pipelines);
+            return;
+        }
         if let Some(distortion) = &mut self.distortion {
             let pipeline = UvDistortionPipeline::prepare(
                 &mut pipelines.distorted,
@@ -514,7 +603,10 @@ impl VertexColorDraw {
     }
 
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &VertexColorPipelines) {
-        if let Some(distortion) = &self.distortion {
+        if let Some(fragment) = &self.fragment {
+            self.bind_transform(pass);
+            fragment.draw(pass);
+        } else if let Some(distortion) = &self.distortion {
             self.bind_transform(pass);
             distortion.draw(
                 pass,
@@ -2430,5 +2522,452 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(render(&mut draw), accepted);
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn samples_editable_fragment_material_with_parameter_updates_rejections_and_replacement() {
+        use crate::{
+            FragmentMaterialDiagnosticCode, FragmentMaterialParameters, FragmentMaterialPhase,
+            FragmentMaterialResult, TexturePairParameters, TexturedVertex, UvDistortionParameters,
+        };
+        use std::sync::{Arc, atomic::AtomicBool};
+
+        const STARTER: &str = "\
+@group(1) @binding(0) var<uniform> parameters: vec4f;
+
+@fragment
+fn fragment_main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    let color = select(vec3f(0.0, 0.5, 0.5), vec3f(1.0, 0.5, 0.0), uv.x < parameters.x);
+    return vec4f(color, 1.0);
+}
+";
+        const SWAPPED: &str = "\
+@group(1) @binding(0) var<uniform> parameters: vec4f;
+
+@fragment
+fn fragment_main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    let color = select(vec3f(1.0, 0.5, 0.0), vec3f(0.0, 0.5, 0.5), uv.x < parameters.x);
+    return vec4f(color, 1.0);
+}
+";
+        const BAD_SYNTAX: &str = "\
+@group(1) @binding(0) var<uniform> parameters: vec4f;
+
+@fragment
+fn fragment_main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    let color = select(vec3f(0.0, 0.5, 0.5), vec3f(1.0, 0.5, 0.0), uv.x < parameters.x);
+    return vec4f(color, 1.0)
+}
+";
+        const BAD_INPUT: &str = "\
+@fragment
+fn fragment_main(@location(0) value: vec3f) -> @location(0) vec4f {
+    return vec4f(value, 1.0);
+}
+";
+        const BAD_BINDING: &str = "\
+@group(1) @binding(1) var<uniform> missing: vec4f;
+
+@fragment
+fn fragment_main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return vec4f(uv, missing.x, 1.0);
+}
+";
+
+        fn encode_srgb(value: f32) -> u8 {
+            let value = value.clamp(0.0, 1.0);
+            let encoded = if value <= 0.0031308 {
+                value * 12.92
+            } else {
+                1.055 * value.powf(1.0 / 2.4) - 0.055
+            };
+            (encoded * 255.0).round() as u8
+        }
+        fn encode_channel(value: f32, srgb: bool) -> u8 {
+            if srgb {
+                encode_srgb(value)
+            } else {
+                (value.clamp(0.0, 1.0) * 255.0).round() as u8
+            }
+        }
+        fn expected_pixel(x: usize, y: usize, split: f32, swapped: bool, srgb: bool) -> [u8; 4] {
+            let clear = [0.02_f32, 0.04, 0.06];
+            let background = [
+                encode_channel(clear[0], srgb),
+                encode_channel(clear[1], srgb),
+                encode_channel(clear[2], srgb),
+                255,
+            ];
+            if !(16..48).contains(&x) || !(16..48).contains(&y) {
+                return background;
+            }
+            let amber = [1.0_f32, 0.5, 0.0];
+            let turquoise = [0.0_f32, 0.5, 0.5];
+            let (left, right) = if swapped {
+                (turquoise, amber)
+            } else {
+                (amber, turquoise)
+            };
+            let u = (x as f32 - 15.5) / 32.0;
+            let color = if u < split { left } else { right };
+            [
+                encode_channel(color[0], srgb),
+                encode_channel(color[1], srgb),
+                encode_channel(color[2], srgb),
+                255,
+            ]
+        }
+
+        let (device, queue) = test_device();
+        let mesh = TexturedMesh::from_parts(
+            [
+                TexturedVertex {
+                    position: [-0.5, 0.5],
+                    uv: [0.0, 0.0],
+                },
+                TexturedVertex {
+                    position: [-0.5, -0.5],
+                    uv: [0.0, 1.0],
+                },
+                TexturedVertex {
+                    position: [0.5, -0.5],
+                    uv: [1.0, 1.0],
+                },
+                TexturedVertex {
+                    position: [0.5, 0.5],
+                    uv: [1.0, 0.0],
+                },
+            ],
+            [0, 1, 2, 0, 2, 3],
+        )
+        .unwrap();
+        let solid = |rgba: [u8; 4]| TextureImage::from_rgba_for_test([1, 1], rgba.to_vec());
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let view_id = 7_u64;
+        let pipelines = VertexColorPipelines::new(&device);
+        let mut draw = VertexColorDraw::default();
+        let render = |draw: &mut VertexColorDraw, target: wgpu::TextureFormat| {
+            read_target_pixels(
+                &device,
+                &queue,
+                draw,
+                Layers::default(),
+                target,
+                wgpu::Color {
+                    r: 0.02,
+                    g: 0.04,
+                    b: 0.06,
+                    a: 1.0,
+                },
+            )
+        };
+        let check_pixels = |pixels: &[u8], split: f32, swapped: bool, srgb: bool, label: &str| {
+            for y in 0..64_usize {
+                for x in 0..64_usize {
+                    let actual = pixel(pixels, x, y);
+                    let expected = expected_pixel(x, y, split, swapped, srgb);
+                    assert!(
+                        actual
+                            .into_iter()
+                            .zip(expected)
+                            .all(|(a, b)| a.abs_diff(b) <= 2),
+                        "{label} at ({x}, {y}): expected {expected:?}, read {actual:?}"
+                    );
+                }
+            }
+        };
+        let prepare = |draw: &mut VertexColorDraw, source: &str| -> FragmentMaterialResult {
+            let preparation = draw
+                .begin_fragment_material(
+                    view_id,
+                    &device,
+                    &pipelines.bindings,
+                    format,
+                    Arc::new(AtomicBool::new(false)),
+                    mesh.clone(),
+                    source.to_string(),
+                )
+                .unwrap();
+            let prepared = pollster::block_on(preparation.finish()).unwrap();
+            draw.accept_fragment_material(view_id, prepared, format)
+        };
+
+        assert_eq!(
+            prepare(&mut draw, STARTER),
+            FragmentMaterialResult::Installed
+        );
+        let initial = render(&mut draw, format);
+        check_pixels(&initial, 0.5, false, true, "starter default split");
+
+        draw.set_fragment_material_parameters(FragmentMaterialParameters { split: 0.25 })
+            .unwrap();
+        let quarter = render(&mut draw, format);
+        check_pixels(&quarter, 0.25, false, true, "split 0.25");
+        assert_ne!(quarter, initial);
+        draw.set_fragment_material_parameters(FragmentMaterialParameters { split: 0.0 })
+            .unwrap();
+        check_pixels(&render(&mut draw, format), 0.0, false, true, "split 0");
+        draw.set_fragment_material_parameters(FragmentMaterialParameters { split: 1.0 })
+            .unwrap();
+        check_pixels(&render(&mut draw, format), 1.0, false, true, "split 1");
+        draw.set_fragment_material_parameters(FragmentMaterialParameters { split: 0.75 })
+            .unwrap();
+        let accepted = render(&mut draw, format);
+        check_pixels(&accepted, 0.75, false, true, "split 0.75");
+        for split in [f32::NAN, f32::INFINITY, -0.01, 1.01] {
+            assert!(matches!(
+                draw.set_fragment_material_parameters(FragmentMaterialParameters { split }),
+                Err(ViewError::InvalidFragmentMaterialParameters)
+            ));
+        }
+        assert_eq!(render(&mut draw, format), accepted);
+
+        let syntax = match prepare(&mut draw, BAD_SYNTAX) {
+            FragmentMaterialResult::Rejected(diagnostic) => diagnostic,
+            other => panic!("expected syntax rejection, got {other:?}"),
+        };
+        assert_eq!(syntax.code, FragmentMaterialDiagnosticCode::Module);
+        assert_eq!(syntax.phase, FragmentMaterialPhase::Module);
+        assert!(!syntax.message.is_empty());
+        let location = syntax.location.expect("naga supplies a parse location");
+        let return_line = BAD_SYNTAX
+            .lines()
+            .position(|line| line.trim_start().starts_with("return"))
+            .unwrap() as u32
+            + 1;
+        assert!((return_line..=return_line + 1).contains(&location.line));
+        assert!(location.column >= 1);
+        assert_eq!(render(&mut draw, format), accepted);
+
+        for (label, source) in [("input", BAD_INPUT), ("binding", BAD_BINDING)] {
+            let diagnostic = match prepare(&mut draw, source) {
+                FragmentMaterialResult::Rejected(diagnostic) => diagnostic,
+                other => panic!("expected {label} rejection, got {other:?}"),
+            };
+            assert_eq!(
+                diagnostic.code,
+                FragmentMaterialDiagnosticCode::Pipeline,
+                "{label}"
+            );
+            assert_eq!(diagnostic.phase, FragmentMaterialPhase::Pipeline);
+            assert!(!diagnostic.message.is_empty(), "{label}");
+            assert_eq!(render(&mut draw, format), accepted, "{label}");
+        }
+
+        let pending = draw.begin_texture_load(mesh.clone());
+        assert!(matches!(
+            prepare(&mut draw, BAD_SYNTAX),
+            FragmentMaterialResult::Rejected(_)
+        ));
+        assert!(
+            draw.finish_texture_load(&device, &queue, pending, Ok(solid([0, 255, 0, 255])))
+                .unwrap()
+        );
+        assert_eq!(pixel(&render(&mut draw, format), 32, 32), [0, 255, 0, 255]);
+
+        draw.set_fragment_material_parameters(FragmentMaterialParameters { split: 0.25 })
+            .unwrap();
+        assert_eq!(
+            prepare(&mut draw, SWAPPED),
+            FragmentMaterialResult::Installed
+        );
+        let swapped = render(&mut draw, format);
+        check_pixels(&swapped, 0.25, true, true, "swapped source");
+
+        let pending = draw.begin_texture_load(mesh.clone());
+        assert_eq!(
+            prepare(&mut draw, STARTER),
+            FragmentMaterialResult::Installed
+        );
+        assert!(
+            !draw
+                .finish_texture_load(&device, &queue, pending, Ok(solid([0, 255, 0, 255])))
+                .unwrap()
+        );
+        check_pixels(
+            &render(&mut draw, format),
+            0.25,
+            false,
+            true,
+            "recovered starter",
+        );
+
+        // Parameter changes while a candidate waits are taken on acceptance.
+        draw.set_fragment_material_parameters(FragmentMaterialParameters { split: 0.5 })
+            .unwrap();
+        let waiting = draw
+            .begin_fragment_material(
+                view_id,
+                &device,
+                &pipelines.bindings,
+                format,
+                Arc::new(AtomicBool::new(false)),
+                mesh.clone(),
+                SWAPPED.to_string(),
+            )
+            .unwrap();
+        draw.set_fragment_material_parameters(FragmentMaterialParameters { split: 0.75 })
+            .unwrap();
+        let prepared = pollster::block_on(waiting.finish()).unwrap();
+        assert_eq!(
+            draw.accept_fragment_material(view_id, prepared, format),
+            FragmentMaterialResult::Installed
+        );
+        check_pixels(
+            &render(&mut draw, format),
+            0.75,
+            true,
+            true,
+            "waiting parameter",
+        );
+
+        // The latest request wins even when it ends in an error.
+        let older = draw
+            .begin_fragment_material(
+                view_id,
+                &device,
+                &pipelines.bindings,
+                format,
+                Arc::new(AtomicBool::new(false)),
+                mesh.clone(),
+                STARTER.to_string(),
+            )
+            .unwrap();
+        let newer = draw
+            .begin_fragment_material(
+                view_id,
+                &device,
+                &pipelines.bindings,
+                format,
+                Arc::new(AtomicBool::new(false)),
+                mesh.clone(),
+                BAD_SYNTAX.to_string(),
+            )
+            .unwrap();
+        let newer = pollster::block_on(newer.finish()).unwrap();
+        assert!(matches!(
+            draw.accept_fragment_material(view_id, newer, format),
+            FragmentMaterialResult::Rejected(_)
+        ));
+        let older = pollster::block_on(older.finish()).unwrap();
+        assert_eq!(
+            draw.accept_fragment_material(view_id, older, format),
+            FragmentMaterialResult::Superseded
+        );
+        check_pixels(
+            &render(&mut draw, format),
+            0.75,
+            true,
+            true,
+            "older superseded",
+        );
+
+        // Foreign views, stale geometry and mismatched formats are superseded.
+        let foreign = draw
+            .begin_fragment_material(
+                view_id,
+                &device,
+                &pipelines.bindings,
+                format,
+                Arc::new(AtomicBool::new(false)),
+                mesh.clone(),
+                STARTER.to_string(),
+            )
+            .unwrap();
+        let foreign = pollster::block_on(foreign.finish()).unwrap();
+        assert_eq!(
+            draw.accept_fragment_material(view_id + 1, foreign, format),
+            FragmentMaterialResult::Superseded
+        );
+        let stale = draw
+            .begin_fragment_material(
+                view_id,
+                &device,
+                &pipelines.bindings,
+                format,
+                Arc::new(AtomicBool::new(false)),
+                mesh.clone(),
+                STARTER.to_string(),
+            )
+            .unwrap();
+        let stale = pollster::block_on(stale.finish()).unwrap();
+        draw.set_indexed_mesh(
+            IndexedMesh::quad([[0.0, 1.0, 0.0]; 4], QuadDiagonal::TopLeftToBottomRight).unwrap(),
+        );
+        assert_eq!(
+            draw.accept_fragment_material(view_id, stale, format),
+            FragmentMaterialResult::Superseded
+        );
+        assert_eq!(pixel(&render(&mut draw, format), 32, 32), [0, 255, 0, 255]);
+        let target = draw
+            .begin_fragment_material(
+                view_id,
+                &device,
+                &pipelines.bindings,
+                format,
+                Arc::new(AtomicBool::new(false)),
+                mesh.clone(),
+                STARTER.to_string(),
+            )
+            .unwrap();
+        let target = pollster::block_on(target.finish()).unwrap();
+        assert_eq!(
+            draw.accept_fragment_material(view_id, target, wgpu::TextureFormat::Rgba8Unorm),
+            FragmentMaterialResult::Superseded
+        );
+
+        // A target format change rebuilds the accepted pipeline before drawing.
+        assert_eq!(
+            prepare(&mut draw, STARTER),
+            FragmentMaterialResult::Installed
+        );
+        check_pixels(
+            &render(&mut draw, wgpu::TextureFormat::Rgba8Unorm),
+            0.75,
+            false,
+            false,
+            "unorm target",
+        );
+        check_pixels(
+            &render(&mut draw, format),
+            0.75,
+            false,
+            true,
+            "sRGB target again",
+        );
+
+        // Existing 018 and 019 materials replace the editable fragment material.
+        draw.set_texture_pair_mesh(
+            &device,
+            &queue,
+            mesh.clone(),
+            [solid([255, 0, 0, 255]), solid([0, 0, 255, 255])],
+        )
+        .unwrap();
+        draw.set_texture_pair_parameters(TexturePairParameters::Split { x: 32 })
+            .unwrap();
+        let pair = render(&mut draw, format);
+        assert_eq!(pixel(&pair, 31, 32), [255, 0, 0, 255]);
+        assert_eq!(pixel(&pair, 32, 32), [0, 0, 255, 255]);
+        draw.set_uv_distortion_mesh(
+            &device,
+            &queue,
+            mesh.clone(),
+            [
+                TextureImage::from_rgba_for_test([1, 1], vec![0, 128, 128, 255]),
+                TextureImage::from_rgba_for_test([1, 1], vec![0, 0, 0, 255]),
+            ],
+        )
+        .unwrap();
+        draw.set_uv_distortion_parameters(UvDistortionParameters::default())
+            .unwrap();
+        let distortion = pixel(&render(&mut draw, format), 32, 32);
+        assert!(
+            distortion[0] == 0
+                && distortion[1].abs_diff(128) <= 1
+                && distortion[2].abs_diff(128) <= 1,
+            "{distortion:?}"
+        );
     }
 }

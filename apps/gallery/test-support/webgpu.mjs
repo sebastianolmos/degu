@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 // Restore the original descriptors even when a test fails partway through a mount.
 export function isolateBrowserGlobals(t) {
   const keys = ["Window", "window", "document", "navigator", "fetch", "ResizeObserver",
-    "requestAnimationFrame", "cancelAnimationFrame"];
+    "requestAnimationFrame", "cancelAnimationFrame", "GPUValidationError"];
   const originals = new Map(keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   t.after(() => {
     for (const [key, descriptor] of originals) {
@@ -12,6 +12,21 @@ export function isolateBrowserGlobals(t) {
       else delete globalThis[key];
     }
   });
+}
+
+function normalizeMessage(message) {
+  return {
+    message: message.message,
+    type: message.type ?? "error",
+    lineNum: message.lineNum ?? 0,
+    linePos: message.linePos ?? 0,
+    offset: message.offset ?? 0,
+    length: message.length ?? 0,
+  };
+}
+
+function normalizeMessages(messages) {
+  return (messages ?? []).map(normalizeMessage);
 }
 
 export function recordWebGpu(canvasFormat = "rgba8unorm") {
@@ -34,7 +49,24 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
   const uvScales = [];
   const pairParameterWrites = [];
   const uvDistortionParameterWrites = [];
+  const fragmentParameterWrites = [];
   const spriteWrites = [];
+  const shaderModules = [];
+  const pipelines = [];
+  const bindGroups = [];
+  const bindGroupLayouts = [];
+  const pipelineLayouts = [];
+  const buffers = [];
+  const textures = [];
+  const samplers = [];
+  const compilationInfoRequests = [];
+  const errorScopeLog = [];
+  const nextCompilationInfo = [];
+  const nextPipelineErrors = [];
+  const nextShaderModuleErrors = [];
+  const deferredCompilationInfos = [];
+  const deferredErrorScopes = [];
+  const errorScopes = [];
   let topology;
   let boundPipeline;
   let boundMaterial;
@@ -42,6 +74,20 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
   let boundVertex;
   let boundIndex;
   let boundTransform;
+
+  globalThis.GPUValidationError = class GPUValidationError extends Error {
+    constructor(message) {
+      super(message);
+      this.name = "GPUValidationError";
+    }
+  };
+  const validationError = (message) => message instanceof globalThis.GPUValidationError
+    ? message : new globalThis.GPUValidationError(String(message));
+  const captureError = (message) => {
+    if (!errorScopes.length) return;
+    errorScopes.at(-1).error = validationError(message);
+  };
+
   const queue = {
     writeBuffer(buffer, _offset, bytes) {
       if (buffer.label === "Triangle indices" || buffer.label === "Triangle edge indices") {
@@ -79,6 +125,13 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
           payload.getFloat32(8, true), payload.getFloat32(12, true),
           payload.getUint32(16, true), payload.getUint32(20, true)];
         uvDistortionParameterWrites.push(buffer.parameters);
+      }
+      if (buffer.label === "Fragment material parameters") {
+        assert.equal(bytes.byteLength, 16);
+        const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        buffer.parameters = [payload.getFloat32(0, true), payload.getFloat32(4, true),
+          payload.getFloat32(8, true), payload.getFloat32(12, true)];
+        fragmentParameterWrites.push(buffer.parameters);
       }
       if (buffer.label === "Sprite parameters") {
         assert.equal(bytes.byteLength, 16);
@@ -146,19 +199,92 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
     queue,
     limits: { maxTextureDimension2D: 8192, maxBufferSize: 268435456 },
     lost: new Promise(() => {}),
-    createBuffer: ({ label, size, usage, mappedAtCreation }) => ({
-      label, size, usage, destroy() {},
-      ...(mappedAtCreation ? { getMappedRange: () => new ArrayBuffer(size), unmap() {} } : {}),
-    }),
-    createTexture: ({ label }) => ({ label, createView: (descriptor) => descriptor ?? {}, destroy() {} }),
-    createSampler: (descriptor) => descriptor,
-    createBindGroupLayout: (descriptor) => descriptor,
-    createBindGroup: (descriptor) => descriptor,
-    createPipelineLayout: (descriptor) => descriptor,
-    createShaderModule: () => ({}),
-    createRenderPipeline: ({ primitive, fragment, depthStencil }) => {
-      pipelineFormats.push(fragment.targets[0].format);
-      return { topology: primitive.topology, entry: fragment.entryPoint, blend: fragment.targets[0].blend, depthStencil };
+    pushErrorScope(filter) {
+      const scope = { filter, error: null };
+      errorScopes.push(scope);
+      errorScopeLog.push(["push", filter]);
+    },
+    popErrorScope() {
+      const scope = errorScopes.pop();
+      assert.ok(scope, "popErrorScope without a matching push");
+      errorScopeLog.push(["pop", scope.filter]);
+      const deferred = deferredErrorScopes.shift();
+      if (deferred) {
+        deferred.captured = scope.error;
+        return deferred.promise;
+      }
+      return Promise.resolve(scope.error);
+    },
+    createBuffer: ({ label, size, usage, mappedAtCreation }) => {
+      const buffer = {
+        label, size, usage, destroy() {},
+        ...(mappedAtCreation ? { getMappedRange: () => new ArrayBuffer(size), unmap() {} } : {}),
+      };
+      buffers.push(buffer);
+      return buffer;
+    },
+    createTexture: ({ label }) => {
+      const texture = { label, createView: (descriptor) => descriptor ?? {}, destroy() {} };
+      textures.push(texture);
+      return texture;
+    },
+    createSampler: (descriptor) => {
+      samplers.push(descriptor);
+      return descriptor;
+    },
+    createBindGroupLayout: (descriptor) => {
+      bindGroupLayouts.push(descriptor);
+      return descriptor;
+    },
+    createBindGroup: (descriptor) => {
+      bindGroups.push(descriptor);
+      return descriptor;
+    },
+    createPipelineLayout: (descriptor) => {
+      pipelineLayouts.push(descriptor);
+      return descriptor;
+    },
+    createShaderModule: (descriptor) => {
+      const deferred = deferredCompilationInfos.shift();
+      const messages = deferred ? null : (nextCompilationInfo.shift() ?? []);
+      const moduleError = nextShaderModuleErrors.shift();
+      if (moduleError) captureError(moduleError);
+      const record = {
+        label: descriptor?.label ?? "",
+        code: descriptor?.code ?? "",
+        compilationInfoRequests: 0,
+        messages: deferred ? deferred.messages : messages,
+      };
+      const module = {
+        get label() { return record.label; },
+        set label(value) { record.label = value; },
+        getCompilationInfo() {
+          record.compilationInfoRequests += 1;
+          compilationInfoRequests.push(record);
+          if (deferred) return deferred.promise;
+          return Promise.resolve({ messages: normalizeMessages(record.messages) });
+        },
+      };
+      shaderModules.push(record);
+      return module;
+    },
+    createRenderPipeline: ({ primitive, fragment, depthStencil, vertex, label }) => {
+      const format = fragment.targets[0].format;
+      pipelineFormats.push(format);
+      const error = nextPipelineErrors.shift();
+      if (error) captureError(error);
+      const pipeline = {
+        topology: primitive.topology,
+        entry: fragment.entryPoint,
+        blend: fragment.targets[0].blend,
+        depthStencil,
+        format,
+        label,
+        vertex,
+        fragment,
+      };
+      pipelines.push(pipeline);
+      return pipeline;
     },
     createCommandEncoder: () => ({
       label: "",
@@ -198,8 +324,45 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
   globalThis.fetch = async (url) => new Response(await readFile(url), {
     headers: { "Content-Type": "application/wasm" },
   });
-  return { canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
+  const deferCompilationInfo = (messages = []) => {
+    const pending = Promise.withResolvers();
+    const controller = {
+      promise: pending.promise,
+      messages,
+      resolve(override) {
+        const resolved = override === undefined ? controller.messages : override;
+        controller.messages = normalizeMessages(resolved);
+        pending.resolve({ messages: controller.messages });
+      },
+      reject(reason) {
+        pending.reject(reason);
+      },
+    };
+    deferredCompilationInfos.push(controller);
+    return controller;
+  };
+  const deferErrorScope = () => {
+    const pending = Promise.withResolvers();
+    const controller = {
+      promise: pending.promise,
+      captured: null,
+      resolve(value = controller.captured) {
+        pending.resolve(value ? validationError(value) : null);
+      },
+      reject(reason) {
+        pending.reject(reason);
+      },
+    };
+    deferredErrorScopes.push(controller);
+    return controller;
+  };
+  return {
+    canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
     configurations, attachmentFormats, pipelineFormats, clearColors, scissors, overlays,
     textureUploads, textureBindings, uvScales, pairParameterWrites, uvDistortionParameterWrites,
-    spriteWrites };
+    fragmentParameterWrites, spriteWrites,
+    shaderModules, pipelines, bindGroups, bindGroupLayouts, pipelineLayouts, buffers, textures, samplers,
+    compilationInfoRequests, errorScopeLog, nextCompilationInfo, nextPipelineErrors, nextShaderModuleErrors,
+    deferCompilationInfo, deferErrorScope,
+  };
 }

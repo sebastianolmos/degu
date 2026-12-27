@@ -1,11 +1,14 @@
-use std::collections::BTreeMap;
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 use degu_gfx::{
-    Grid2d, IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, QuadDiagonal, Sprite2d,
-    SpriteAlpha, SpriteImageId, TextureAddress, TextureColorSpace, TextureFilter, TextureImage,
-    TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh, TexturedVertex, Transform2d,
-    Triangle, TriangleDisplay, TriangleVertex, UvDistortionParameters, View, ViewError,
+    FragmentMaterialParameters, FragmentMaterialPreparation as GfxFragmentMaterialPreparation,
+    FragmentMaterialPrepared, FragmentMaterialResult, Grid2d, IndexedMesh, Inspection2d, MeshId,
+    PixelRect, PlacementId, QuadDiagonal, Sprite2d, SpriteAlpha, SpriteImageId, TextureAddress,
+    TextureColorSpace, TextureFilter, TextureImage, TexturePairParameters, TextureSampling,
+    TextureSlot, TexturedMesh, TexturedVertex, Transform2d, Triangle, TriangleDisplay,
+    TriangleVertex, UvDistortionParameters, View, ViewError,
 };
+use serde_json::json;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
@@ -31,6 +34,7 @@ pub(crate) fn js_error(error: ViewError) -> JsValue {
         ViewError::InvalidTextureUvScale => "INVALID_TEXTURE_UV_SCALE",
         ViewError::InvalidTexturePairParameters => "INVALID_TEXTURE_PAIR_PARAMETERS",
         ViewError::InvalidUvDistortionParameters => "INVALID_UV_DISTORTION_PARAMETERS",
+        ViewError::InvalidFragmentMaterialParameters => "INVALID_FRAGMENT_MATERIAL_PARAMETERS",
         ViewError::InvalidSprite { .. } => "INVALID_SPRITE",
         ViewError::InvalidSpriteImageId => "INVALID_SPRITE_IMAGE_ID",
         ViewError::SpriteImageInUse => "SPRITE_IMAGE_IN_USE",
@@ -164,6 +168,29 @@ pub struct MeshHandle(MeshId);
 
 #[wasm_bindgen]
 pub struct PlacementHandle(PlacementId);
+
+#[wasm_bindgen]
+pub struct FragmentMaterialPreparation {
+    inner: Rc<RefCell<Option<GfxFragmentMaterialPreparation>>>,
+    prepared: Rc<RefCell<Option<FragmentMaterialPrepared>>>,
+}
+
+#[wasm_bindgen]
+impl FragmentMaterialPreparation {
+    pub fn prepare(&mut self) -> Result<js_sys::Promise, JsValue> {
+        let preparation = self
+            .inner
+            .borrow_mut()
+            .take()
+            .ok_or_else(|| JsError::new("Fragment material preparation already started"))?;
+        let prepared = Rc::clone(&self.prepared);
+        Ok(wasm_bindgen_futures::future_to_promise(async move {
+            let result = preparation.finish().await.map_err(js_error)?;
+            *prepared.borrow_mut() = Some(result);
+            Ok(JsValue::UNDEFINED)
+        }))
+    }
+}
 
 #[wasm_bindgen]
 pub struct CanvasView {
@@ -482,6 +509,59 @@ impl CanvasView {
     pub fn set_texture_pair_blend(&mut self, weight: f32) -> Result<(), JsValue> {
         self.view
             .set_texture_pair_parameters(TexturePairParameters::Blend { weight })
+            .map_err(js_error)
+    }
+
+    pub fn begin_fragment_material_preparation(
+        &mut self,
+        vertices: &[f32],
+        indices: &[u32],
+        source: String,
+    ) -> Result<FragmentMaterialPreparation, JsValue> {
+        let mesh = textured_mesh(vertices, indices)?;
+        let preparation = self
+            .view
+            .prepare_fragment_material(mesh, source)
+            .map_err(js_error)?;
+        Ok(FragmentMaterialPreparation {
+            inner: Rc::new(RefCell::new(Some(preparation))),
+            prepared: Rc::new(RefCell::new(None)),
+        })
+    }
+
+    pub fn accept_fragment_material(
+        &mut self,
+        preparation: &FragmentMaterialPreparation,
+    ) -> Result<String, JsValue> {
+        let prepared = preparation.prepared.borrow_mut().take().ok_or_else(|| {
+            JsError::new("Fragment material preparation has not finished successfully")
+        })?;
+        let result = self
+            .view
+            .accept_fragment_material(prepared)
+            .map_err(js_error)?;
+        let value = match result {
+            FragmentMaterialResult::Installed => json!({"status": "installed"}),
+            FragmentMaterialResult::Superseded => json!({"status": "superseded"}),
+            FragmentMaterialResult::Rejected(diagnostic) => json!({
+                "status": "rejected",
+                "diagnostic": {
+                    "code": diagnostic.code.as_str(),
+                    "phase": diagnostic.phase.as_str(),
+                    "message": diagnostic.message,
+                    "location": diagnostic.location.map(|location| json!({
+                        "line": location.line,
+                        "column": location.column,
+                    })),
+                },
+            }),
+        };
+        Ok(value.to_string())
+    }
+
+    pub fn set_fragment_material_parameters(&mut self, split: f32) -> Result<(), JsValue> {
+        self.view
+            .set_fragment_material_parameters(FragmentMaterialParameters { split })
             .map_err(js_error)
     }
 

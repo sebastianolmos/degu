@@ -3,15 +3,15 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 use crate::scenes::{
-    four_clocks::browser::BrowserClocks, independent_clocks::browser::BrowserIndependentClocks,
-    indexed_quad::browser::BrowserQuad, input_recovery::browser::BrowserRecovery,
-    local_world_axes::browser::BrowserAxes, minimal_inspector::browser::BrowserInspector,
-    moon_orbit::browser::BrowserMoonOrbit, orthographic_view::browser::BrowserOrthographic,
-    pivot::browser::BrowserPivot, planar_primitives::browser::BrowserPlanar,
-    rgb_triangle::browser::BrowserTriangle, scene_tree::browser::BrowserSceneTree,
-    sprites_and_alpha::browser::BrowserSprites, surface_clear::browser::BrowserClear,
-    texture_sampling::browser::BrowserTextureSampling, two_samplers::browser::BrowserTwoSamplers,
-    water_on_a_quad::browser::BrowserWaterOnAQuad,
+    four_clocks::browser::BrowserClocks, fragment_lab::browser::BrowserFragmentLab,
+    independent_clocks::browser::BrowserIndependentClocks, indexed_quad::browser::BrowserQuad,
+    input_recovery::browser::BrowserRecovery, local_world_axes::browser::BrowserAxes,
+    minimal_inspector::browser::BrowserInspector, moon_orbit::browser::BrowserMoonOrbit,
+    orthographic_view::browser::BrowserOrthographic, pivot::browser::BrowserPivot,
+    planar_primitives::browser::BrowserPlanar, rgb_triangle::browser::BrowserTriangle,
+    scene_tree::browser::BrowserSceneTree, sprites_and_alpha::browser::BrowserSprites,
+    surface_clear::browser::BrowserClear, texture_sampling::browser::BrowserTextureSampling,
+    two_samplers::browser::BrowserTwoSamplers, water_on_a_quad::browser::BrowserWaterOnAQuad,
 };
 
 /// Mount a fresh browser lesson by its semantic key.
@@ -36,6 +36,7 @@ pub async fn mount_lesson(canvas: HtmlCanvasElement, key: String) -> Result<JsVa
         "moon-orbit" => BrowserMoonOrbit::new(view)?.into(),
         "two-samplers" => BrowserTwoSamplers::new(view)?.into(),
         "water-on-a-quad" => BrowserWaterOnAQuad::new(view)?.into(),
+        "fragment-lab" => BrowserFragmentLab::new(view).await?.into(),
         _ => BrowserClear::new(view)?.into(),
     };
     Ok(lesson)

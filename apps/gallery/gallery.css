@@ -118,11 +118,14 @@ body.gallery {
 .lesson-list p { margin: 0.4rem 0 0; color: var(--muted); }
 
 .lesson-layout {
+  --lesson-panel-width: 26rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   align-items: start;
 }
+
+.lesson-panel-resizer { display: none; }
 
 .gallery .surface {
   box-sizing: border-box;
@@ -169,5 +172,34 @@ body.gallery {
 #next-lesson { margin-inline-start: auto; }
 
 @media (min-width: 52rem) {
-  .lesson-layout { grid-template-columns: minmax(0, 2.1fr) minmax(16rem, 1fr); }
+  .lesson-layout {
+    grid-template-columns:
+      minmax(0, 1fr) 0.75rem minmax(17rem, var(--lesson-panel-width));
+  }
+  .lesson-panel-resizer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    align-self: stretch;
+    min-height: 10rem;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .lesson-panel-resizer::before {
+    content: "";
+    width: 4px;
+    height: 4rem;
+    border-radius: 999px;
+    background:
+      radial-gradient(circle at 50% 20%, var(--control-border) 1.5px, transparent 1.6px),
+      radial-gradient(circle at 50% 50%, var(--control-border) 1.5px, transparent 1.6px),
+      radial-gradient(circle at 50% 80%, var(--control-border) 1.5px, transparent 1.6px);
+    opacity: 0.75;
+    transition: opacity 0.15s ease, background-color 0.15s ease;
+  }
+  .lesson-panel-resizer:hover::before,
+  .lesson-panel-resizer:focus-visible::before {
+    opacity: 1;
+    background: var(--focus);
+  }
 }

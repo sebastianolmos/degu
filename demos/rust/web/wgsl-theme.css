@@ -1,0 +1,29 @@
+/* WGSL syntax highlighting palette. Edit these custom properties to retheme the editor. */
+:root {
+  --wgsl-background: #11161f;
+  --wgsl-foreground: #d7e0ea;
+  --wgsl-comment: #8a96a8;
+  --wgsl-keyword: #ff8fa3;
+  --wgsl-type: #7dd3fc;
+  --wgsl-builtin: #c4a7ff;
+  --wgsl-function: #82aaff;
+  --wgsl-variable: #d7e0ea;
+  --wgsl-attribute: #f0c674;
+  --wgsl-number: #ffb86c;
+  --wgsl-string: #a3d977;
+  --wgsl-operator: #89ddff;
+  --wgsl-punctuation: #9aa5b1;
+}
+
+.wgsl-highlight { color: var(--wgsl-foreground); }
+.wgsl-comment { color: var(--wgsl-comment); font-style: italic; }
+.wgsl-keyword { color: var(--wgsl-keyword); }
+.wgsl-type { color: var(--wgsl-type); }
+.wgsl-builtin { color: var(--wgsl-builtin); }
+.wgsl-function { color: var(--wgsl-function); }
+.wgsl-variable { color: var(--wgsl-variable); }
+.wgsl-attribute { color: var(--wgsl-attribute); }
+.wgsl-number { color: var(--wgsl-number); }
+.wgsl-string { color: var(--wgsl-string); }
+.wgsl-operator { color: var(--wgsl-operator); }
+.wgsl-punctuation { color: var(--wgsl-punctuation); }

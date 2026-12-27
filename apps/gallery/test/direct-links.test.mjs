@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,10 +7,22 @@ import test, { after, before, beforeEach } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "vite";
 import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
+import fragmentLabExamples from "../../../demos/shared/fragment-lab-examples.json" with { type: "json" };
 import { isolateBrowserGlobals, recordWebGpu } from "../test-support/webgpu.mjs";
 import { lessonDom } from "../test-support/lesson-dom.mjs";
 
 const standalone = new URL("../../../demos/rust/web/main.mjs", import.meta.url).href;
+const fragmentLabStarter = readFileSync(
+  new URL("../../../demos/shared/shaders/fragment-lab-v1.wgsl", import.meta.url),
+  "utf8",
+);
+const fragmentLabExampleSources = new Map(fragmentLabExamples.map(({ id }) => [
+  id,
+  readFileSync(
+    new URL(`../../../demos/shared/shaders/fragment-lab-examples/${id}.wgsl`, import.meta.url),
+    "utf8",
+  ),
+]));
 let directory;
 let gallery;
 let output;
@@ -87,9 +100,9 @@ for (const { key, title, clients } of catalog) {
       const rect = { left: 16, top: 80, width: 160, height: 128 };
       if (key === "orthographic-view") Object.assign(rect, { width: 960, height: 600 });
       if (key === "minimal-inspector") Object.assign(rect, { width: 640, height: 480 });
-      if (["two-samplers", "water-on-a-quad"].includes(key)) Object.assign(rect, { width: 256, height: 128 });
+      if (["two-samplers", "water-on-a-quad", "fragment-lab"].includes(key)) Object.assign(rect, { width: 256, height: 128 });
       if (["input-recovery", "orthographic-view", "minimal-inspector", "independent-clocks",
-        "two-samplers", "water-on-a-quad"].includes(key)) {
+        "two-samplers", "water-on-a-quad", "fragment-lab"].includes(key)) {
         canvas.getBoundingClientRect = () => rect;
       }
       const textureCount = gpu.textureUploads.length;
@@ -301,6 +314,8 @@ for (const { key, title, clients } of catalog) {
           textureRequests, interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
           textureCount,
         });
+      } else if (key === "fragment-lab") {
+        await verifyFragmentLab(gpu, { after, canvas, frame, frames, open, rect });
       } else if (key === "scene-tree") {
         assert.equal(gpu.drawTransforms.length - firstDraw, 7);
         await verifySceneTree(gpu, { after, canvas, frame, frames, open });
@@ -966,6 +981,299 @@ async function verifyWaterOnAQuad(gpu, {
     assert.equal(gpu.textureUploads.length, uploadsBefore);
     interceptTexture();
   }
+}
+
+function fragmentCompilationMessage(source, needle, message) {
+  const offset = source.indexOf(needle);
+  assert.ok(offset > 0, needle);
+  const lineNum = source.slice(0, offset).split("\n").length;
+  const lineStart = source.lastIndexOf("\n", offset - 1) + 1;
+  return {
+    message,
+    type: "error",
+    lineNum,
+    linePos: offset - lineStart + 1,
+    offset,
+    length: 1,
+  };
+}
+
+async function verifyFragmentLab(gpu, { after, canvas, frame, frames, open, rect }) {
+  const control = (id) => after.querySelector(`#fragment-lab-${id}`);
+  const click = (id) => control(id).dispatchEvent(new Event("click"));
+  const change = (id, value, type = "input") => {
+    const element = control(id);
+    element.value = value;
+    element.dispatchEvent(new Event(type));
+  };
+  const edit = (value) => change("source", value, "input");
+  const state = () => control("state").textContent;
+  const diagnostic = () => control("diagnostic").textContent;
+  const settle = async () => {
+    for (let turn = 0; turn < 4; turn++) await new Promise(setImmediate);
+  };
+  const near = (actual, expected, label) => {
+    assert.ok(Math.abs(actual - expected) < 1e-6, `${label}: ${actual} != ${expected}`);
+  };
+  const resource = (entry) => entry.resource.buffer ?? entry.resource;
+  const ids = ["split", "source", "apply", "starter"];
+  const initialSource = control("source").value;
+  const highlight = after.querySelector("#fragment-lab-highlight");
+  const highlightText = () => highlight.children.map(({ textContent }) => textContent).join("");
+  const highlightClasses = () => new Set(highlight.children
+    .map(({ className }) => className).filter(Boolean));
+  const swappedSource = initialSource.replace(
+    "mix(amber, turquoise, step(parameters.x, uv.x))",
+    "mix(turquoise, amber, step(parameters.x, uv.x))",
+  );
+  const badSource = initialSource.replace("return vec4f(color, 1.0);", "return vec4f(color, 1.0)");
+  const transform = [0.375, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 0, 1];
+
+  assert.ok(initialSource.includes("fn fragment_main"));
+  assert.ok(initialSource.includes("mix(amber, turquoise"));
+  assert.equal(initialSource.replaceAll("\r\n", "\n"), fragmentLabStarter.replaceAll("\r\n", "\n"));
+  assert.equal(state(), "Applied · Split 50%");
+  assert.equal(diagnostic(), "");
+  assert.deepEqual(
+    [control("split").min, control("split").max, control("split").step],
+    ["0", "100", "1"],
+  );
+  assert.equal(control("split").value, "50");
+  assert.equal(control("split-value").textContent, "50%");
+  for (const id of ids) assert.equal(control(id).disabled, false);
+  assert.equal(canvas.attributes.has("tabindex"), false);
+  assert.equal(highlightText(), `${initialSource}\n`);
+  for (const kind of ["comment", "keyword", "type", "builtin", "function", "variable",
+    "attribute", "number", "operator", "punctuation"]) {
+    assert.ok(highlightClasses().has(`wgsl-${kind}`), kind);
+  }
+  assert.deepEqual(gpu.draws.at(-1), ["triangle-list", 6]);
+  assert.deepEqual(gpu.drawTransforms.at(-1), transform);
+  assert.deepEqual(gpu.fragmentParameterWrites.at(-1), [0.5, 0, 0, 0]);
+  const initial = gpu.drawBindings.at(-1);
+  assert.equal(initial.pipeline.label, "Fragment material");
+  assert.equal(initial.pipeline.entry, "fragment_main");
+  assert.equal(initial.material.entries.length, 1);
+  assert.equal(resource(initial.material.entries[0]).label, "Fragment material parameters");
+  assert.equal(resource(initial.material.entries[0]).size, 16);
+  const initialPipeline = initial.pipeline;
+  const initialMaterial = initial.material;
+  const pipelineCount = gpu.pipelines.length;
+  const shaderCount = gpu.shaderModules.length;
+
+  const exampleButtons = after.querySelectorAll("[aria-pressed]");
+  assert.equal(exampleButtons.length, fragmentLabExamples.length);
+  for (const example of fragmentLabExamples) {
+    const button = after.querySelector(`#fragment-lab-example-${example.id}`);
+    assert.ok(button, example.id);
+    assert.equal(button.textContent, example.title);
+    assert.equal(button.attributes.get("aria-pressed"), "false");
+  }
+  const wavesButton = after.querySelector("#fragment-lab-example-concentric-waves");
+  wavesButton.dispatchEvent(new Event("click"));
+  assert.equal(
+    control("source").value.replaceAll("\r\n", "\n"),
+    fragmentLabExampleSources.get("concentric-waves").replaceAll("\r\n", "\n"),
+  );
+  assert.equal(
+    highlightText().replaceAll("\r\n", "\n"),
+    `${fragmentLabExampleSources.get("concentric-waves")}\n`.replaceAll("\r\n", "\n"),
+  );
+  assert.equal(control("example-description").textContent, fragmentLabExamples[0].description);
+  assert.equal(wavesButton.attributes.get("aria-pressed"), "true");
+  assert.equal(state(), "Draft · Split 50%");
+  assert.equal(frames.size, 0);
+  assert.equal(gpu.shaderModules.length, shaderCount);
+  assert.equal(gpu.pipelines.length, pipelineCount);
+  edit(initialSource);
+  assert.equal(state(), "Applied · Split 50%");
+  assert.equal(wavesButton.attributes.get("aria-pressed"), "false");
+
+  change("split", "0");
+  assert.equal(state(), "Applied · Split 0%");
+  assert.equal(control("split-value").textContent, "0%");
+  frame(110);
+  assert.deepEqual(gpu.fragmentParameterWrites.at(-1), [0, 0, 0, 0]);
+  assert.deepEqual(gpu.drawTransforms.at(-1), transform);
+  assert.equal(gpu.drawBindings.at(-1).pipeline, initialPipeline);
+  assert.equal(gpu.drawBindings.at(-1).material, initialMaterial);
+
+  change("split", "100");
+  frame(120);
+  assert.deepEqual(gpu.fragmentParameterWrites.at(-1), [1, 0, 0, 0]);
+  assert.equal(state(), "Applied · Split 100%");
+
+  change("split", "33");
+  frame(130);
+  near(gpu.fragmentParameterWrites.at(-1)[0], 0.33, "split 33%");
+  assert.deepEqual(gpu.fragmentParameterWrites.at(-1).slice(1), [0, 0, 0]);
+  assert.equal(state(), "Applied · Split 33%");
+  assert.equal(gpu.shaderModules.length, shaderCount);
+  assert.equal(gpu.pipelines.length, pipelineCount);
+
+  edit(`${initialSource}\n// draft`);
+  assert.equal(state(), "Draft · Split 33%");
+  assert.equal(frames.size, 0);
+  assert.equal(gpu.shaderModules.length, shaderCount);
+  assert.equal(gpu.pipelines.length, pipelineCount);
+
+  const deferred = gpu.deferCompilationInfo([]);
+  edit(swappedSource);
+  assert.equal(state(), "Draft · Split 33%");
+  click("apply");
+  assert.equal(state(), "Compiling… · Split 33%");
+  await settle();
+  assert.equal(state(), "Compiling… · Split 33%");
+  assert.equal(control("split").disabled, false);
+  assert.equal(control("source").disabled, false);
+  assert.equal(frames.size, 0);
+  assert.equal(gpu.shaderModules.length, shaderCount + 1);
+  assert.equal(gpu.pipelines.length, pipelineCount);
+
+  change("split", "75");
+  assert.equal(state(), "Compiling… · Split 75%");
+  assert.equal(frames.size, 1);
+  frame(140);
+  assert.equal(gpu.drawBindings.at(-1).pipeline, initialPipeline);
+  assert.equal(gpu.drawBindings.at(-1).material, initialMaterial);
+  near(gpu.fragmentParameterWrites.at(-1)[0], 0.75, "pending split");
+
+  deferred.resolve();
+  await settle();
+  assert.equal(state(), "Applied · Split 75%");
+  assert.equal(diagnostic(), "");
+  assert.equal(frames.size, 1);
+  frame(150);
+  const validPipeline = gpu.drawBindings.at(-1).pipeline;
+  const validMaterial = gpu.drawBindings.at(-1).material;
+  assert.notEqual(validPipeline, initialPipeline);
+  assert.notEqual(validMaterial, initialMaterial);
+  assert.equal(gpu.shaderModules.length, shaderCount + 2);
+  assert.equal(gpu.pipelines.length, pipelineCount + 1);
+  near(gpu.fragmentParameterWrites.at(-1)[0], 0.75, "installed split");
+
+  const message = fragmentCompilationMessage(badSource, "return", "expected `;`");
+  gpu.nextCompilationInfo.push([message]);
+  const modulesBeforeRejection = gpu.shaderModules.length;
+  const pipelinesBeforeRejection = gpu.pipelines.length;
+  edit(badSource);
+  assert.equal(state(), "Draft · Split 75%");
+  click("apply");
+  await settle();
+  assert.equal(state(), "Rejected · Split 75%");
+  assert.equal(
+    diagnostic(),
+    `FRAGMENT_MATERIAL_MODULE_ERROR (module) at line ${message.lineNum}, column ${message.linePos}: expected \`;\``,
+  );
+  assert.equal(control("source").value, badSource);
+  assert.equal(frames.size, 0);
+  assert.equal(gpu.shaderModules.length, modulesBeforeRejection + 1);
+  assert.equal(gpu.pipelines.length, pipelinesBeforeRejection);
+
+  change("split", "25");
+  assert.equal(state(), "Rejected · Split 25%");
+  assert.equal(control("split-value").textContent, "25%");
+  frame(160);
+  assert.equal(gpu.drawBindings.at(-1).pipeline, validPipeline);
+  assert.equal(gpu.drawBindings.at(-1).material, validMaterial);
+  near(gpu.fragmentParameterWrites.at(-1)[0], 0.25, "rejected split");
+
+  edit(initialSource);
+  assert.equal(state(), "Draft · Split 25%");
+  assert.match(diagnostic(), /expected `;`/);
+  click("apply");
+  assert.equal(state(), "Compiling… · Split 25%");
+  await settle();
+  assert.equal(state(), "Applied · Split 25%");
+  assert.equal(diagnostic(), "");
+  assert.equal(frames.size, 1);
+  frame(170);
+  const repairedPipeline = gpu.drawBindings.at(-1).pipeline;
+  assert.notEqual(repairedPipeline, validPipeline);
+  assert.equal(gpu.pipelines.length, pipelinesBeforeRejection + 1);
+  near(gpu.fragmentParameterWrites.at(-1)[0], 0.25, "repaired split");
+
+  edit(swappedSource);
+  assert.equal(state(), "Draft · Split 25%");
+  click("starter");
+  assert.equal(control("source").value, initialSource);
+  assert.equal(control("example-description").textContent, "");
+  assert.equal(after.querySelector("#fragment-lab-example-concentric-waves").attributes.get("aria-pressed"), "false");
+  assert.equal(state(), "Compiling… · Split 25%");
+  await settle();
+  assert.equal(state(), "Applied · Split 25%");
+  assert.equal(diagnostic(), "");
+  assert.equal(frames.size, 1);
+  frame(180);
+  const starterPipeline = gpu.drawBindings.at(-1).pipeline;
+  const starterMaterial = gpu.drawBindings.at(-1).material;
+  assert.notEqual(starterPipeline, repairedPipeline);
+  near(gpu.fragmentParameterWrites.at(-1)[0], 0.25, "starter split");
+
+  const drawsBeforeZero = gpu.draws.length;
+  const writesBeforeResize = gpu.fragmentParameterWrites.length;
+  rect.width = 0;
+  window.dispatchEvent(new Event("resize"));
+  frame(190, "Rendering paused at zero size.");
+  assert.equal(gpu.draws.length, drawsBeforeZero);
+  assert.equal(frames.size, 0);
+  assert.equal(state(), "Applied · Split 25%");
+  Object.assign(rect, { width: 320, height: 640 });
+  window.dispatchEvent(new Event("resize"));
+  frame(200);
+  assert.deepEqual(gpu.drawTransforms.at(-1), [0.75, 0, 0, 0, 0, 0.375, 0, 0, 0, 0, 0, 1]);
+  assert.equal(gpu.draws.length, drawsBeforeZero + 1);
+  assert.equal(gpu.drawBindings.at(-1).pipeline, starterPipeline);
+  assert.equal(gpu.drawBindings.at(-1).material, starterMaterial);
+  assert.equal(gpu.fragmentParameterWrites.length, writesBeforeResize);
+  assert.equal(state(), "Applied · Split 25%");
+
+  Object.assign(rect, { left: 10, top: 40, width: 256, height: 128 });
+  window.devicePixelRatio = 1.5;
+  document.dispatchEvent(new Event("scroll"));
+  window.dispatchEvent(new Event("resize"));
+  frame(210);
+  assert.deepEqual(gpu.drawTransforms.at(-1), transform);
+  assert.equal(state(), "Applied · Split 25%");
+  assert.equal(control("split-value").textContent, "25%");
+
+  const lateDeferred = gpu.deferCompilationInfo([]);
+  edit(swappedSource);
+  click("apply");
+  assert.equal(state(), "Compiling… · Split 25%");
+  await settle();
+  assert.equal(state(), "Compiling… · Split 25%");
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(frames.size, 0);
+  for (const id of ids) assert.equal(control(id).disabled, true);
+
+  Object.assign(rect, { left: 16, top: 80, width: 256, height: 128 });
+  window.devicePixelRatio = 1;
+  const drawsBeforeRemount = gpu.draws.length;
+  await open(2);
+  assert.equal(state(), "Applied · Split 50%");
+  assert.equal(diagnostic(), "");
+  assert.equal(control("source").value.replaceAll("\r\n", "\n"),
+    fragmentLabStarter.replaceAll("\r\n", "\n"));
+  assert.equal(control("split").value, "50");
+  assert.equal(control("split-value").textContent, "50%");
+  for (const id of ids) assert.equal(control(id).disabled, false);
+  assert.equal(frames.size, 1);
+  frame(10_000);
+  assert.equal(gpu.draws.length, drawsBeforeRemount + 1);
+  assert.deepEqual(gpu.drawTransforms.at(-1), transform);
+  assert.deepEqual(gpu.fragmentParameterWrites.at(-1), [0.5, 0, 0, 0]);
+  const remountBinding = gpu.drawBindings.at(-1);
+  const remountDraws = gpu.draws.length;
+  lateDeferred.resolve();
+  await settle();
+  assert.equal(frames.size, 0);
+  assert.equal(gpu.draws.length, remountDraws);
+  assert.equal(gpu.drawBindings.at(-1).pipeline, remountBinding.pipeline);
+  assert.equal(gpu.drawBindings.at(-1).material, remountBinding.material);
+  assert.equal(state(), "Applied · Split 50%");
+  assert.equal(control("source").value.replaceAll("\r\n", "\n"),
+    fragmentLabStarter.replaceAll("\r\n", "\n"));
 }
 
 async function verifySceneTree(gpu, { after, canvas, frame, frames, open }) {

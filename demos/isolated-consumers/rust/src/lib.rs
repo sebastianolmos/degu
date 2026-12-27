@@ -1,6 +1,7 @@
 use degu_gfx::{
-    IndexedMesh, TextureImage, TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh,
-    TriangleVertex, UvDistortionParameters, View, ViewError,
+    FragmentMaterialParameters, FragmentMaterialResult, IndexedMesh, TextureImage,
+    TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh, TriangleVertex,
+    UvDistortionParameters, View, ViewError,
 };
 
 #[derive(serde::Deserialize)]
@@ -44,6 +45,17 @@ pub fn configure_uv_distortion(
         phase: [0.25, 0.5],
         noise_enabled: true,
     })
+}
+
+pub async fn configure_fragment_material(
+    view: &mut View,
+    mesh: TexturedMesh,
+    source: &str,
+) -> Result<FragmentMaterialResult, ViewError> {
+    view.set_fragment_material_parameters(FragmentMaterialParameters { split: 0.25 })?;
+    let preparation = view.prepare_fragment_material(mesh, source)?;
+    let prepared = preparation.finish().await?;
+    view.accept_fragment_material(prepared)
 }
 
 #[cfg(target_arch = "wasm32")]

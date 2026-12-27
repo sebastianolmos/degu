@@ -20,7 +20,8 @@
     "./scene-tree": "./src/scenes/scene-tree.ts",
     "./moon-orbit": "./src/scenes/moon-orbit.ts",
     "./two-samplers": "./src/scenes/two-samplers.ts",
-    "./water-on-a-quad": "./src/scenes/water-on-a-quad.ts"
+    "./water-on-a-quad": "./src/scenes/water-on-a-quad.ts",
+    "./fragment-lab": "./src/scenes/fragment-lab.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

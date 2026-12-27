@@ -1,0 +1,32 @@
+[
+  {
+    "id": "concentric-waves",
+    "title": "Concentric waves",
+    "description": "Split shifts the phase of concentric rings instead of moving a boundary."
+  },
+  {
+    "id": "checker-divider",
+    "title": "Checker divider",
+    "description": "A bright vertical line follows Split across a procedural checkerboard with a soft vignette."
+  },
+  {
+    "id": "dual-plasma",
+    "title": "Dual plasma",
+    "description": "Two color palettes share the same plasma waves, with Split switching from left to right."
+  },
+  {
+    "id": "radial-mandala",
+    "title": "Radial mandala",
+    "description": "Polar petals and rings twist as Split changes the radial phase."
+  },
+  {
+    "id": "tunnel",
+    "title": "Tunnel",
+    "description": "Repeating rings and spokes form a tunnel whose depth changes with Split."
+  },
+  {
+    "id": "uv-map",
+    "title": "UV map",
+    "description": "Visualizes interpolated UV axes and a grid while Split controls the red threshold."
+  }
+]

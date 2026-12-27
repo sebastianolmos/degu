@@ -22,7 +22,7 @@ export function galleryDom() {
 // Model only the attributes and selectors used by the lesson panels.
 class Slot {
   set innerHTML(markup) {
-    this.elements = Array.from(markup.matchAll(/<(p|div|select|button|input|output)\b([^>]*)>/g),
+    this.elements = Array.from(markup.matchAll(/<(p|div|select|button|input|output|textarea|pre|label)\b([^>]*)>/g),
       ({ 0: opening, 1: tag, 2: attributes, index }) => {
         const element = new Element();
         for (const [, name, value] of attributes.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) {
@@ -39,12 +39,24 @@ class Slot {
       });
   }
 
+  descendants() {
+    const result = [];
+    const stack = [...this.elements];
+    while (stack.length) {
+      const element = stack.shift();
+      result.push(element);
+      stack.push(...element.children);
+    }
+    return result;
+  }
+
   querySelector(selector) {
-    return this.elements.find((element) => element.attributes.get("id") === selector.slice(1)) ?? null;
+    return this.descendants().find((element) => element.attributes.get("id") === selector.slice(1)) ?? null;
   }
 
   querySelectorAll(selector) {
-    return this.elements.filter((element) => element.attributes.has(selector.slice(1, -1)));
+    const attribute = selector.slice(1, -1);
+    return this.descendants().filter((element) => element.attributes.has(attribute));
   }
 }
 
@@ -72,6 +84,11 @@ export function lessonDom(gpuCanvas) {
   globalThis.document = Object.assign(new EventTarget(), {
     querySelector: (selector) => elements[selector] ?? gallery.querySelector(selector),
     createElement: gallery.createElement,
+    createTextNode(text) {
+      const node = new Element();
+      node.textContent = text;
+      return node;
+    },
     hidden: false,
     activeElement: null,
     hasFocus: () => true,

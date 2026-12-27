@@ -1,20 +1,21 @@
 # Current state
 
-**Last verified** · 019 [Water on a quad](../demos/checklists/water-on-a-quad.md).
-The developer confirmed all manual checks for native Rust, gallery Rust/Wasm
-and TypeScript, and standalone Rust/Wasm.
+**Last verified** · 020 [Fragment lab](../demos/checklists/fragment-lab.md).
+On 2026-12-27, the developer confirmed all manual checks for native Rust,
+gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
 
-**Previous acceptance** · On 2026-12-26, the developer confirmed the manual checks for 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
+**Previous acceptance** · On 2026-12-26, the developer confirmed 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 
-**Latest implementation** · 019 [Water on a quad](../demos/checklists/water-on-a-quad.md)
+**Latest implementation** · 020 [Fragment lab](../demos/checklists/fragment-lab.md)
 is integrated in native Rust, gallery Rust/Wasm and TypeScript, and standalone
-Rust/Wasm. A centered opaque blue-green square uses the shared UV distortion
-material with two clocked phase offsets, optional linear noise modulation and a
-fixed 75% contour. X/Y strength and speed, Noise, Pause/Resume and Reset are
-exposed by the common browser panel and the native key controls. The TypeScript
-scene loads both PNGs in parallel with disabled controls, resource diagnostics
-and cancellation. The developer confirmed all manual checks for the four
-clients.
+Rust/Wasm. A centered opaque square shows amber on the left and turquoise on the
+right from the shared editable fragment template and movable uniform split. The
+common browser panel exposes Split, an editable WGSL draft, Apply shader, Apply
+starter, draft/pending/applied/rejected state and text diagnostics; native edits
+a temporary working file with F5 and R. The web editor provides reusable WGSL
+syntax highlighting with an editable palette, wrapped lines without horizontal
+scrolling and a resizable gallery panel. The developer confirmed the manual
+checks for all four clients.
 
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend
@@ -129,6 +130,101 @@ native Rust, gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm. Core,
 bridge and distribution inputs were unchanged from block 1, so its 15 native
 GPU readbacks, bridge Wasm artifact (SHA-256 prefix `a0a0f22268b1fe33`) and
 eight-test isolated package rehearsal remain applicable.
+
+**020 Editable fragment material · Block 1** · Rust and TypeScript expose an
+opaque editable fragment material for template v1. The fixed vertex shader lives
+in [`fragment-material-v1-vertex.wgsl`](../crates/degu-gfx/src/shaders/fragment-material-v1-vertex.wgsl);
+editable WGSL receives interpolated UV at `@location(0)`, returns linear `vec4f`
+at `@location(0)` and has one 16-byte `vec4f` uniform at group 1, binding 0 whose
+first component is `split`. `FragmentMaterialParameters` defaults to 0.5 and is
+validated as finite float32 in `[0, 1]`; active changes write only the uniform.
+Rust prepares an owned candidate without borrowing the view, then accepts only
+the latest request for the same view, geometry epoch and target format, returning
+`Installed`, `Superseded` or `Rejected` with module/pipeline code, phase, message
+and optional source location. TypeScript wraps preparation and acceptance in
+`applyFragmentMaterial` with typed diagnostics and checks disposal before reuse.
+Rejections preserve the accepted material, parameter and pending 014 texture load;
+accepted installation cancels pending loads, target format changes rebuild only
+the pipeline and same-format resizes keep it. See the
+[public contract](api/contract.md#editable-fragment-material--020) and
+[paired examples](api/examples.md#editable-fragment-material--020).
+
+**020 block 1 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5. Formatting, 74 workspace tests, three doctests and both Clippy targets
+passed. All 16 [native GPU readbacks](../crates/degu-gfx/src/vertex_color.rs)
+passed on Intel UHD Graphics 630 with DX12, including
+`samples_editable_fragment_material_with_parameter_updates_rejections_and_replacement`,
+which checks independent interior/background pixels before and after uniform
+changes, a distinct valid source, module syntax and pipeline input/binding
+rejections with state preservation, deferred parameter changes, supersession,
+format-driven pipeline rebuild and replacement by 018/019 materials. The rebuilt
+bridge Wasm has SHA-256 prefix `ba3ca4ada1520e19`. TypeScript types and three
+[fragment material facade tests](../apps/gallery/test/fragment-material.test.mjs)
+passed with real Wasm and simulated WebGPU, including GPU resource counts,
+deferred compilation/error-scope responses, inverted completion, pending load
+semantics and disposal during compilation; the full 78-test gallery suite passed.
+The [isolated package rehearsal](development/setup.md#run-isolated-consumers)
+passed nine tests with the reused target (63.2 s), including the packaged fixed
+vertex shader and installed Rust and TypeScript fragment material contracts.
+Block 2 followed with the lesson integration.
+
+**020 Fragment lab · Block 2** · [`fragment-lab.json`](../demos/shared/fragment-lab.json),
+[`fragment-lab-v1.wgsl`](../demos/shared/shaders/fragment-lab-v1.wgsl) and the
+[shader README](../demos/shared/shaders/README.md) provide the shared
+configuration, starter source and MIT provenance. The Rust scene in
+[`fragment_lab`](../demos/rust/src/scenes/fragment_lab/mod.rs) and the
+independent [TypeScript scene](../demos/typescript/src/scenes/fragment-lab.ts)
+generate the square mesh, frame it at 75%, keep draft/pending/applied/rejected
+state and discard stale or disposed completions. Six shared example WGSL files
+and their metadata in [`fragment-lab-examples.json`](../demos/shared/fragment-lab-examples.json)
+feed action buttons in the common panel; clicking one loads its source as a
+draft with a short description without compiling, while Apply starter clears
+the selection. Native Rust prints the same numbered titles and descriptions in
+the terminal; keys 1–6 replace the working file with that shared shader and
+apply it while preserving Split, F5 still reloads the edited file and R applies
+the starter without touching it. The common
+[panel](../demos/rust/web/lessons/fragment-lab.mjs)
+drives all three web routes with a labeled editor, Split slider, Apply shader,
+Apply starter and text diagnostic area while the view and slider stay available
+during compilation.
+Native Rust creates a unique UTF-8 working file in the system temporary
+directory, prints its full path, and supports ←/→, F5 after file or shader errors
+with the last valid material retained, and R for the built-in starter without
+overwriting the file. The title shows the split and brief state; the terminal
+prints full diagnostics. Catalog, native registry, gallery loader, TypeScript
+exports, panel loader and standalone route include `fragment-lab`. The
+[checklist](../demos/checklists/fragment-lab.md) records launch, controls and
+confirmed per-client manual results.
+
+**020 block 2 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5. Formatting, 85 workspace tests including eleven new fragment-lab scene,
+state, title, working-file, example-source and native example-menu tests, three
+doctests, the native build and both native and Wasm demo Clippy passed. The
+rebuilt demo Wasm has SHA-256 prefix `1376cdf96bf946f2`. `npm run verify:web` passed type checking,
+the production gallery build and all 90 gallery tests, including four
+[fragment-lab panel tests](../apps/gallery/test/fragment-lab-controls.test.mjs),
+four [WGSL tokenizer and shared overlay tests](../apps/gallery/test/wgsl-highlight.test.mjs),
+three [gallery panel-resize and wrapped-editor tests](../apps/gallery/test/panel-resize.test.mjs)
+and the
+[direct-link route test](../apps/gallery/test/direct-links.test.mjs) for
+gallery Rust/Wasm, gallery TypeScript and standalone Rust/Wasm with real Wasm
+and simulated WebGPU covering initial framing, split extremes, uniform writes,
+syntax-highlighting spans, all six shared example buttons and descriptions as
+non-compiling drafts, draft editing, pending compilation with live slider
+updates, shader rejection and repair, starter restore, wide/tall/density/zero-size
+resizing and delayed teardown with remount. The web editor uses the reusable
+[`wgsl-highlight.mjs`](../demos/rust/web/wgsl-highlight.mjs),
+[`code-editor.mjs`](../demos/rust/web/code-editor.mjs) and editable
+[`wgsl-theme.css`](../demos/rust/web/wgsl-theme.css) palette; the editor wraps
+to the panel width without horizontal scrolling, and the gallery lesson layout
+has an accessible pointer/keyboard panel-width separator. Documented in
+[the highlighting specification](architecture/wgsl-highlighting.md). Core,
+bridge, facade and distribution inputs remained unchanged from block 1, so its
+16 native GPU readbacks, bridge Wasm artifact (`ba3ca4ada1520e19`) and
+nine-test isolated package rehearsal (63.2 s) remain applicable. The developer
+confirmed all manual checks in the
+[Fragment lab checklist](../demos/checklists/fragment-lab.md) for native Rust,
+gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
 
 **Open acceptance** · [Manual checks](verification/pending.md) cover the
 host refactor and 011–013. Record developer confirmation per item before
