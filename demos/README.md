@@ -112,6 +112,7 @@ count. Existing host lifecycle and registration cover this control.
 | 017 | `moon-orbit` | [Moon orbit](checklists/moon-orbit.md) |
 | 018 | `two-samplers` | [Two samplers](checklists/two-samplers.md) |
 | 019 | `water-on-a-quad` | [Water on a quad](checklists/water-on-a-quad.md) |
+| 020 | `fragment-lab` | [Fragment lab](checklists/fragment-lab.md) |
 
 ## Browser host regression
 
@@ -449,3 +450,7 @@ serves [the same lesson](http://127.0.0.1:8000/?scene=independent-clocks).
 ## Water on a quad
 
 [Launch, controls and verification for 019](checklists/water-on-a-quad.md)
+
+## Fragment lab
+
+[Launch, controls and verification for 020](checklists/fragment-lab.md)

@@ -1,4 +1,5 @@
 pub(crate) mod four_clocks;
+pub(crate) mod fragment_lab;
 pub(crate) mod independent_clocks;
 pub(crate) mod indexed_quad;
 pub(crate) mod input_recovery;

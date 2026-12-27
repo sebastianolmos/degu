@@ -7,9 +7,10 @@ use std::sync::{
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
-    IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId, TextureColorSpace, TextureImage,
-    TextureLoad, TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh, Transform2d,
-    Triangle, TriangleDisplay, UvDistortionParameters,
+    FragmentMaterialParameters, FragmentMaterialPreparation, FragmentMaterialPrepared,
+    FragmentMaterialResult, IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId,
+    TextureColorSpace, TextureImage, TextureLoad, TexturePairParameters, TextureSampling,
+    TextureSlot, TexturedMesh, Transform2d, Triangle, TriangleDisplay, UvDistortionParameters,
     inspection_2d::InspectionDraw,
     shared_draws::SharedDraws,
     sprites::{Sprite2d, SpriteImageId, Sprites},
@@ -86,6 +87,8 @@ pub enum ViewError {
         "UV distortion strengths must be finite and between 0 and 1, and phases must be finite and between 0 and 1"
     )]
     InvalidUvDistortionParameters,
+    #[error("Fragment material split must be finite and between 0 and 1")]
+    InvalidFragmentMaterialParameters,
     #[error("Sprite {index} requires finite linear RGB tint components in [0, 1]")]
     InvalidSprite { index: usize },
     #[error("This view has no registered sprite image with that identifier")]
@@ -154,6 +157,7 @@ impl PresentationSize {
 
 /// An independently configured window or canvas with a clear color and optional geometry.
 pub struct View {
+    id: u64,
     #[cfg(feature = "controls")]
     controls: Option<crate::controls::ControlDraw>,
     surface: Option<wgpu::Surface<'static>>,
@@ -252,7 +256,9 @@ impl View {
         let device_lost = Arc::new(AtomicBool::new(false));
         let lost = Arc::clone(&device_lost);
         device.set_device_lost_callback(move |_, _| lost.store(true, Ordering::Release));
+        let id = crate::shared_draws::next_id()?;
         Ok(Self {
+            id,
             #[cfg(feature = "controls")]
             controls: None,
             surface: Some(surface),
@@ -461,6 +467,56 @@ impl View {
         self.geometry.set_uv_distortion_parameters(parameters)
     }
 
+    /// Start preparing an opaque editable fragment material for this view's
+    /// current target format. The returned preparation owns its GPU work and
+    /// does not borrow the view while validation waits. Only the latest request
+    /// for the same view, geometry revision and target format can be accepted.
+    pub fn prepare_fragment_material(
+        &mut self,
+        mesh: TexturedMesh,
+        source: impl Into<String>,
+    ) -> Result<FragmentMaterialPreparation, ViewError> {
+        if self.device_lost.load(Ordering::Acquire) {
+            return Err(ViewError::DeviceLost);
+        }
+        let format = self.target_format()?;
+        let pipelines = self
+            .pipelines
+            .get_or_insert_with(|| VertexColorPipelines::new(&self.device));
+        self.geometry.begin_fragment_material(
+            self.id,
+            &self.device,
+            &pipelines.bindings,
+            format,
+            Arc::clone(&self.device_lost),
+            mesh,
+            source.into(),
+        )
+    }
+
+    /// Accept a prepared candidate if it is still the latest request for this
+    /// view, geometry and target format. Shader rejections leave the accepted
+    /// material, geometry, parameters and pending texture load intact.
+    pub fn accept_fragment_material(
+        &mut self,
+        prepared: FragmentMaterialPrepared,
+    ) -> Result<FragmentMaterialResult, ViewError> {
+        let format = self.target_format()?;
+        Ok(self
+            .geometry
+            .accept_fragment_material(self.id, prepared, format))
+    }
+
+    /// Set the typed split parameter for the editable fragment material. The
+    /// split must be a finite float32 in `[0, 1]`. Settings persist across
+    /// geometry replacements and rejected candidates.
+    pub fn set_fragment_material_parameters(
+        &mut self,
+        parameters: FragmentMaterialParameters,
+    ) -> Result<(), ViewError> {
+        self.geometry.set_fragment_material_parameters(parameters)
+    }
+
     /// Register an indexed mesh that can be used by multiple placements in this view.
     /// The view uploads the mesh when it first draws a placement that uses it.
     pub fn register_mesh(&mut self, mesh: IndexedMesh) -> Result<MeshId, ViewError> {
@@ -544,6 +600,18 @@ impl View {
         } else {
             surface_format
         }
+    }
+
+    fn target_format(&self) -> Result<wgpu::TextureFormat, ViewError> {
+        let surface = self.surface.as_ref().ok_or_else(|| {
+            ViewError::Surface("The surface is unavailable until it is recreated".into())
+        })?;
+        let config = surface
+            .get_default_config(&self.adapter, 1, 1)
+            .ok_or_else(|| {
+                ViewError::Surface("The graphics adapter cannot configure the surface".into())
+            })?;
+        Ok(Self::render_target_format(config.format))
     }
 
     /// Replace or remove the optional overlay. The panel belongs to this view when attached.

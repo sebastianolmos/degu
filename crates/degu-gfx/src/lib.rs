@@ -3,6 +3,7 @@
 mod camera_2d;
 #[cfg(feature = "controls")]
 mod controls;
+mod fragment_material;
 mod indexed_mesh;
 mod input;
 mod inspection_2d;
@@ -22,6 +23,11 @@ pub use camera_2d::{Camera2d, CameraFrame2d, PixelRect};
 #[cfg(feature = "controls")]
 pub use controls::{
     Control, ControlChange, ControlKind, ControlPanel, ControlValue, ControlsError,
+};
+pub use fragment_material::{
+    FragmentMaterialDiagnostic, FragmentMaterialDiagnosticCode, FragmentMaterialLocation,
+    FragmentMaterialParameters, FragmentMaterialPhase, FragmentMaterialPreparation,
+    FragmentMaterialPrepared, FragmentMaterialResult,
 };
 pub use indexed_mesh::{IndexedMesh, QuadDiagonal};
 pub use input::{CanvasMetrics, InputEvent, InputState};

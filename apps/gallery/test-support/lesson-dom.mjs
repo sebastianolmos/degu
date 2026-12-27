@@ -22,7 +22,7 @@ export function galleryDom() {
 // Model only the attributes and selectors used by the lesson panels.
 class Slot {
   set innerHTML(markup) {
-    this.elements = Array.from(markup.matchAll(/<(p|div|select|button|input|output)\b([^>]*)>/g),
+    this.elements = Array.from(markup.matchAll(/<(p|div|select|button|input|output|textarea|pre|label)\b([^>]*)>/g),
       ({ 0: opening, 1: tag, 2: attributes, index }) => {
         const element = new Element();
         for (const [, name, value] of attributes.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) {

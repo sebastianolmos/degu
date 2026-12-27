@@ -142,5 +142,13 @@
     "tags": ["2D", "shader"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Adjust the strength and speed of two UV offsets, then compare regular and noise-perturbed waves with fixed quad edges."
+  },
+  {
+    "key": "fragment-lab",
+    "step": "020",
+    "title": "Fragment lab",
+    "tags": ["shader", "UI"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Change a uniform split without recompiling, edit WGSL and keep the last valid material when compilation fails."
   }
 ]

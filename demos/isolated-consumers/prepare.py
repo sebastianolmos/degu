@@ -51,6 +51,7 @@ def prepare(stage, target, compiler):
         "Cargo.toml", "LICENSE", "README.md", "src/shaders/vertex-color.wgsl",
         "src/shaders/unlit-texture.wgsl", "src/shaders/sprite.wgsl",
         "src/shaders/two-samplers.wgsl", "src/shaders/uv-distortion.wgsl",
+        "src/shaders/fragment-material-v1-vertex.wgsl",
     ])
 
     # Start from the candidate's dependency versions, letting Cargo resolve the new root package.

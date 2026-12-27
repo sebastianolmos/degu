@@ -109,7 +109,7 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
     ["?mode=typescript&scene=orthographic-view"]);
   const controlsTopic = index.topics.find((link) => link.textContent === "Interactive controls");
   assert.deepEqual(open(controlsTopic.href).cards().map(({ children }) => children[0].href),
-    ["?mode=typescript&scene=minimal-inspector"]);
+    ["?mode=typescript&scene=minimal-inspector", "?mode=typescript&scene=fragment-lab"]);
   const texturesTopic = index.topics.find((link) => link.textContent === "Textures and resources");
   assert.deepEqual(open(texturesTopic.href).cards().map(({ children }) => children[0].href),
     ["?mode=typescript&scene=texture-sampling"]);
@@ -128,6 +128,8 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
   assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=two-samplers");
   index.query("#019");
   assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=water-on-a-quad");
+  index.query("#020");
+  assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=fragment-lab");
   index.query("");
   const otherTopic = index.topics.find((link) => link.textContent === "Other lessons");
   assert.deepEqual(open(otherTopic.href).cards().map(({ children }) => children[0].href),

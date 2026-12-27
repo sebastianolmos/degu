@@ -50,3 +50,25 @@ canvas { display: block; width: 100%; height: 100%; }
 }
 
 #four-clocks-controls, #planar-controls, #texture-controls, #two-samplers-controls { margin-top: 1rem; }
+
+.fragment-lab-surface { height: 24rem; }
+#fragment-lab-controls { margin-top: 1rem; }
+#fragment-lab-source {
+  flex: 1 1 100%;
+  width: 100%;
+  min-height: 12rem;
+  box-sizing: border-box;
+  resize: vertical;
+  font: 0.9rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  tab-size: 4;
+}
+#fragment-lab-state { margin: 0.75rem 0 0; }
+#fragment-lab-diagnostic {
+  margin: 0.5rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #ffb4a8;
+  font: 0.9rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  empty-cells: hide;
+}
+#fragment-lab-diagnostic:empty { display: none; }

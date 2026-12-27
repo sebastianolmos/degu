@@ -63,7 +63,16 @@ function recordWebGpu(canvas, events) {
     createBindGroupLayout: (descriptor) => descriptor,
     createBindGroup: (descriptor) => descriptor,
     createPipelineLayout: (descriptor) => descriptor,
-    createShaderModule: () => ({}),
+    pushErrorScope() {},
+    popErrorScope: () => Promise.resolve(null),
+    createShaderModule: ({ label, code }) => ({
+      label, code,
+      getCompilationInfo: () => Promise.resolve({
+        messages: String(code).includes("BROKEN") ? [{
+          message: "broken shader", type: "error", lineNum: 1, linePos: 1, offset: 1, length: 1,
+        }] : [],
+      }),
+    }),
     createRenderPipeline: ({ primitive }) => ({ topology: primitive.topology }),
     createCommandEncoder: () => ({
       label: "",
@@ -176,6 +185,39 @@ test("the installed facade exposes the UV distortion contract", async (t) => {
     (error) => error instanceof DeguError && error.code === "INVALID_TEXTURE");
   view.setUvDistortionMesh(mesh, red, red);
   view.setUvDistortionParameters({ strength: [0.04, 0.03], phase: [0.25, 0.5], noiseEnabled: true });
+});
+
+test("the installed facade exposes the editable fragment material contract", async (t) => {
+  const canvas = {};
+  globalThis.Window = class Window {};
+  globalThis.document = {};
+  recordWebGpu(canvas, []);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.match(new URL(url).pathname, /node_modules\/@degu-gfx\/core\/dist\/wasm\/degu_web_bg\.wasm$/);
+    return new Response(await readFile(url), { headers: { "Content-Type": "application/wasm" } });
+  });
+  const view = await createView(canvas, [0.02, 0.02, 0.02, 1]);
+  t.after(() => view.dispose());
+  const mesh = {
+    vertices: [[-1, 1], [-1, -1], [1, -1]].map((position) => ({ position, uv: [0, 0] })),
+    indices: [0, 1, 2],
+  };
+  const source = `@group(1) @binding(0) var<uniform> parameters: vec4f;
+
+@fragment
+fn fragment_main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    return vec4f(uv, parameters.x, 1.0);
+}
+`;
+  assert.throws(() => view.setFragmentMaterialParameters({ split: 2 }),
+    (error) => error instanceof DeguError && error.code === "INVALID_FRAGMENT_MATERIAL_PARAMETERS");
+  view.setFragmentMaterialParameters({ split: 0.25 });
+  assert.deepEqual(await view.applyFragmentMaterial(mesh, source), { status: "installed" });
+  const rejected = await view.applyFragmentMaterial(mesh, `${source}\n// BROKEN`);
+  assert.equal(rejected.status, "rejected");
+  assert.equal(rejected.diagnostic.code, "FRAGMENT_MATERIAL_MODULE_ERROR");
+  assert.equal(rejected.diagnostic.phase, "module");
+  assert.equal(rejected.diagnostic.message, "broken shader");
 });
 
 test("the installed time stepper advances without WebGPU and discards paused time", async (t) => {
