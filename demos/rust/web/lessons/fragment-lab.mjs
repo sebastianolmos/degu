@@ -1,5 +1,7 @@
 import { mountCanvasDemo } from "../canvas-host.mjs";
+import { attachCodeHighlighting } from "../code-editor.mjs";
 import { prepareLessonPanel } from "../lesson-panel.mjs";
+import { tokenizeWgsl } from "../wgsl-highlight.mjs";
 
 const prefix = "fragment-lab";
 
@@ -44,7 +46,10 @@ export function mountPanel(mount) {
       <input id="${prefix}-split" type="range" min="0" max="100" step="1" value="50" disabled>
       <output id="${prefix}-split-value" for="${prefix}-split">50%</output>
       <label for="${prefix}-source">WGSL fragment shader</label>
-      <textarea id="${prefix}-source" rows="12" spellcheck="false" disabled></textarea>
+      <div class="fragment-lab-editor">
+        <pre id="${prefix}-highlight" class="wgsl-highlight" aria-hidden="true"></pre>
+        <textarea id="${prefix}-source" rows="12" spellcheck="false" wrap="soft" disabled></textarea>
+      </div>
       <div class="fragment-lab-examples" id="${prefix}-examples">
         <span id="${prefix}-examples-label">Examples</span>
         <div class="fragment-lab-example-list" id="${prefix}-example-list" role="group" aria-labelledby="${prefix}-examples-label"></div>
@@ -60,6 +65,7 @@ export function mountPanel(mount) {
   const split = control("split");
   const splitValue = control("split-value");
   const editor = control("source");
+  const highlightNode = control("highlight");
   const apply = control("apply");
   const starter = control("starter");
   const feedback = control("state");
@@ -82,6 +88,13 @@ export function mountPanel(mount) {
       const exampleButtons = [];
       let selectedExample;
       editor.value = readout.starterSource;
+      const highlighting = attachCodeHighlighting({
+        textarea: editor,
+        highlight: highlightNode,
+        tokenize: tokenizeWgsl,
+        classPrefix: "wgsl-",
+        signal: options.signal,
+      });
 
       function setExampleSelection(id) {
         selectedExample = id;
@@ -101,6 +114,7 @@ export function mountPanel(mount) {
           try {
             editor.value = example.source;
             diagnostic = undefined;
+            highlighting.update();
             updateDraftState();
             exampleDescription.textContent = example.description;
             setExampleSelection(example.id);
@@ -207,6 +221,7 @@ export function mountPanel(mount) {
         const source = readout.starterSource;
         setState(() => {
           editor.value = source;
+          highlighting.update();
           exampleDescription.textContent = "";
           setExampleSelection(undefined);
         });

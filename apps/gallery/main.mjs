@@ -1,4 +1,5 @@
 import "../../demos/rust/web/surface.css";
+import "../../demos/rust/web/wgsl-theme.css";
 import "./gallery.css";
 import logoUrl from "../../assets/branding/degu-transparente.svg?url&no-inline";
 import faviconUrl from "../../demos/rust/web/degu-favicon.svg?url&no-inline";
@@ -6,6 +7,7 @@ import fallbackIconUrl from "../../demos/rust/web/degu.ico?url&no-inline";
 import { mountDemoPage } from "../../demos/rust/web/demo-page.mjs";
 import { mountIndex } from "./lesson-index.mjs";
 import { configureNavigation } from "./navigation.mjs";
+import { setupPanelResize } from "./panel-resize.mjs";
 import { typescriptScenes } from "./typescript-scenes.mjs";
 
 document.querySelector("#catalog-logo").src = logoUrl;
@@ -17,6 +19,7 @@ const route = configureNavigation(document, window.location.search);
 if (route.view === "index") {
   mountIndex(document, window.history, route);
 } else {
+  setupPanelResize(document);
   const { mode, scene } = route;
   const status = document.querySelector("#status");
   const mounts = {

@@ -34,10 +34,13 @@
       <div class="lesson-layout">
         <div class="lesson-canvas">
           <div class="surface"><canvas id="surface" aria-label="WebGPU canvas"></canvas></div>
-          <p class="resize-hint">Drag the bottom-right corner to resize the canvas.</p>
+          <p class="resize-hint">Drag the bottom-right corner to resize the canvas. Drag the divider to resize the panel.</p>
           <p id="status" role="status">Loading lesson…</p>
         </div>
-        <div class="lesson-panel">
+        <div id="lesson-panel-resizer" class="lesson-panel-resizer" role="separator"
+          aria-orientation="vertical" aria-label="Resize lesson panel" aria-controls="lesson-panel"
+          aria-valuemin="272" tabindex="0" title="Drag to resize the panel. Double-click to reset."></div>
+        <div id="lesson-panel" class="lesson-panel">
           <div id="lesson-controls"></div>
           <div id="lesson-controls-after"></div>
         </div>

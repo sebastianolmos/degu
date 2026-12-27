@@ -45,6 +45,11 @@ offers a standalone input state through `createInput()`. Native and Rust/Wasm
 consumers use the same Rust state. Each state has the lifetime of its owning
 view and remains independent of the graphics context.
 
+The gallery lesson layout also exposes an accessible vertical separator to
+resize the panel width; the shared textarea highlighter wraps its content to
+the available width without horizontal scrolling. See the
+[WGSL highlighting specification](wgsl-highlighting.md).
+
 The [page registry](../../demos/rust/web/demo-page.mjs) loads the panel for a
 scene key in both gallery modes and standalone Rust/Wasm. Rust mounts the
 scene via [`mount_lesson`](../../demos/rust/src/browser.rs) and the panel

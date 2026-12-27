@@ -53,14 +53,59 @@ canvas { display: block; width: 100%; height: 100%; }
 
 .fragment-lab-surface { height: 24rem; }
 #fragment-lab-controls { margin-top: 1rem; }
-#fragment-lab-source {
+.fragment-lab-editor {
+  position: relative;
   flex: 1 1 100%;
-  width: 100%;
-  min-height: 12rem;
   box-sizing: border-box;
+  min-height: 8rem;
+  height: 14rem;
   resize: vertical;
+  overflow: hidden;
+  border: 1px solid var(--control-border, #68707c);
+  background: var(--wgsl-background, #11161f);
+}
+.fragment-lab-editor:focus-within {
+  outline: 2px solid var(--focus, #9bc5ff);
+  outline-offset: 2px;
+}
+.fragment-lab-editor textarea,
+.fragment-lab-editor .wgsl-highlight {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 0;
+  background: transparent;
   font: 0.9rem/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
   tab-size: 4;
+  -moz-tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  letter-spacing: normal;
+  word-spacing: normal;
+}
+.fragment-lab-editor .wgsl-highlight {
+  pointer-events: none;
+  user-select: none;
+}
+.fragment-lab-editor textarea {
+  z-index: 1;
+  resize: none;
+  outline: none;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--wgsl-foreground, #d7e0ea);
+}
+.fragment-lab-editor textarea::selection {
+  background: rgba(155, 197, 255, 0.35);
+  color: transparent;
 }
 .fragment-lab-examples {
   flex: 1 1 100%;

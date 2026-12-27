@@ -84,6 +84,11 @@ export function lessonDom(gpuCanvas) {
   globalThis.document = Object.assign(new EventTarget(), {
     querySelector: (selector) => elements[selector] ?? gallery.querySelector(selector),
     createElement: gallery.createElement,
+    createTextNode(text) {
+      const node = new Element();
+      node.textContent = text;
+      return node;
+    },
     hidden: false,
     activeElement: null,
     hasFocus: () => true,

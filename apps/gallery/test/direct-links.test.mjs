@@ -1018,6 +1018,10 @@ async function verifyFragmentLab(gpu, { after, canvas, frame, frames, open, rect
   const resource = (entry) => entry.resource.buffer ?? entry.resource;
   const ids = ["split", "source", "apply", "starter"];
   const initialSource = control("source").value;
+  const highlight = after.querySelector("#fragment-lab-highlight");
+  const highlightText = () => highlight.children.map(({ textContent }) => textContent).join("");
+  const highlightClasses = () => new Set(highlight.children
+    .map(({ className }) => className).filter(Boolean));
   const swappedSource = initialSource.replace(
     "mix(amber, turquoise, step(parameters.x, uv.x))",
     "mix(turquoise, amber, step(parameters.x, uv.x))",
@@ -1038,6 +1042,11 @@ async function verifyFragmentLab(gpu, { after, canvas, frame, frames, open, rect
   assert.equal(control("split-value").textContent, "50%");
   for (const id of ids) assert.equal(control(id).disabled, false);
   assert.equal(canvas.attributes.has("tabindex"), false);
+  assert.equal(highlightText(), `${initialSource}\n`);
+  for (const kind of ["comment", "keyword", "type", "builtin", "function", "variable",
+    "attribute", "number", "operator", "punctuation"]) {
+    assert.ok(highlightClasses().has(`wgsl-${kind}`), kind);
+  }
   assert.deepEqual(gpu.draws.at(-1), ["triangle-list", 6]);
   assert.deepEqual(gpu.drawTransforms.at(-1), transform);
   assert.deepEqual(gpu.fragmentParameterWrites.at(-1), [0.5, 0, 0, 0]);
@@ -1065,6 +1074,10 @@ async function verifyFragmentLab(gpu, { after, canvas, frame, frames, open, rect
   assert.equal(
     control("source").value.replaceAll("\r\n", "\n"),
     fragmentLabExampleSources.get("concentric-waves").replaceAll("\r\n", "\n"),
+  );
+  assert.equal(
+    highlightText().replaceAll("\r\n", "\n"),
+    `${fragmentLabExampleSources.get("concentric-waves")}\n`.replaceAll("\r\n", "\n"),
   );
   assert.equal(control("example-description").textContent, fragmentLabExamples[0].description);
   assert.equal(wavesButton.attributes.get("aria-pressed"), "true");

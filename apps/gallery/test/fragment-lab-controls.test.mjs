@@ -100,6 +100,10 @@ test("the fragment panel mirrors split, draft and editing without compiling", as
   const control = lesson.control;
   const state = () => control("state").textContent;
   const diagnostic = () => control("diagnostic").textContent;
+  const highlight = () => control("highlight");
+  const highlightText = () => highlight().children.map(({ textContent }) => textContent).join("");
+  const highlightClasses = () => new Set(highlight().children.map(({ className }) => className)
+    .filter(Boolean));
   const changeSplit = (value) => {
     control("split").value = String(value);
     control("split").dispatchEvent(new Event("input"));
@@ -117,6 +121,12 @@ test("the fragment panel mirrors split, draft and editing without compiling", as
   assert.equal(state(), "Applied · Split 50%");
   assert.equal(diagnostic(), "");
   for (const id of ids) assert.equal(control(id).disabled, false);
+  assert.equal(highlightText(), `${starterSource}\n`);
+  for (const kind of ["comment", "keyword", "type", "builtin", "function", "variable",
+    "attribute", "number", "operator", "punctuation"]) {
+    assert.ok(highlightClasses().has(`wgsl-${kind}`), kind);
+  }
+  assert.equal(highlight().attributes.get("aria-hidden"), "true");
 
   lesson.frame(100);
   assert.deepEqual(lesson.calls.at(-1), ["draw", 128, 128]);
@@ -140,11 +150,14 @@ test("the fragment panel mirrors split, draft and editing without compiling", as
   assert.equal(state(), "Draft · Split 25%");
   assert.equal(lesson.frames.size, 0, "editing the draft does not schedule a frame");
   assert.equal(lesson.calls.some((call) => call[0] === "apply"), false);
+  assert.equal(highlightText(), `${control("source").value}\n`);
+  assert.ok(highlightClasses().has("wgsl-comment"));
 
   control("source").value = starterSource;
   control("source").dispatchEvent(new Event("input"));
   assert.equal(state(), "Applied · Split 25%");
   assert.equal(lesson.frames.size, 0);
+  assert.equal(highlightText(), `${starterSource}\n`);
 
   lesson.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 256, height: 128 });
   window.dispatchEvent(new Event("resize"));
@@ -307,6 +320,8 @@ test("the fragment panel loads example shaders as drafts with descriptions and n
   example("waves").dispatchEvent(new Event("click"));
   assert.equal(control("source").value, examples[0].source);
   assert.equal(state(), "Draft · Split 50%");
+  assert.equal(lesson.after.querySelector("#fragment-lab-highlight").children
+    .map(({ textContent }) => textContent).join(""), `${examples[0].source}\n`);
   assert.equal(description(), examples[0].description);
   assert.equal(example("waves").attributes.get("aria-pressed"), "true");
   assert.equal(example("checker").attributes.get("aria-pressed"), "false");
@@ -337,6 +352,8 @@ test("the fragment panel loads example shaders as drafts with descriptions and n
 
   control("starter").dispatchEvent(new Event("click"));
   assert.equal(control("source").value, starterSource);
+  assert.equal(lesson.after.querySelector("#fragment-lab-highlight").children
+    .map(({ textContent }) => textContent).join(""), `${starterSource}\n`);
   assert.equal(description(), "");
   assert.equal(example("waves").attributes.get("aria-pressed"), "false");
   assert.equal(example("checker").attributes.get("aria-pressed"), "false");

@@ -1,10 +1,10 @@
 # Current state
 
-**Last verified** · 019 [Water on a quad](../demos/checklists/water-on-a-quad.md).
-The developer confirmed all manual checks for native Rust, gallery Rust/Wasm
-and TypeScript, and standalone Rust/Wasm.
+**Last verified** · 020 [Fragment lab](../demos/checklists/fragment-lab.md).
+On 2026-12-27, the developer confirmed all manual checks for native Rust,
+gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
 
-**Previous acceptance** · On 2026-12-26, the developer confirmed the manual checks for 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
+**Previous acceptance** · On 2026-12-26, the developer confirmed 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 
 **Latest implementation** · 020 [Fragment lab](../demos/checklists/fragment-lab.md)
 is integrated in native Rust, gallery Rust/Wasm and TypeScript, and standalone
@@ -12,7 +12,10 @@ Rust/Wasm. A centered opaque square shows amber on the left and turquoise on the
 right from the shared editable fragment template and movable uniform split. The
 common browser panel exposes Split, an editable WGSL draft, Apply shader, Apply
 starter, draft/pending/applied/rejected state and text diagnostics; native edits
-a temporary working file with F5 and R. Developer manual checks are pending.
+a temporary working file with F5 and R. The web editor provides reusable WGSL
+syntax highlighting with an editable palette, wrapped lines without horizontal
+scrolling and a resizable gallery panel. The developer confirmed the manual
+checks for all four clients.
 
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend
@@ -163,8 +166,7 @@ semantics and disposal during compilation; the full 78-test gallery suite passed
 The [isolated package rehearsal](development/setup.md#run-isolated-consumers)
 passed nine tests with the reused target (63.2 s), including the packaged fixed
 vertex shader and installed Rust and TypeScript fragment material contracts.
-Block 2 followed with the lesson integration; browser GPU manual verification
-remains pending.
+Block 2 followed with the lesson integration.
 
 **020 Fragment lab · Block 2** · [`fragment-lab.json`](../demos/shared/fragment-lab.json),
 [`fragment-lab-v1.wgsl`](../demos/shared/shaders/fragment-lab-v1.wgsl) and the
@@ -192,30 +194,40 @@ overwriting the file. The title shows the split and brief state; the terminal
 prints full diagnostics. Catalog, native registry, gallery loader, TypeScript
 exports, panel loader and standalone route include `fragment-lab`. The
 [checklist](../demos/checklists/fragment-lab.md) records launch, controls and
-per-client manual results, which remain pending.
+confirmed per-client manual results.
 
 **020 block 2 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
 3.13.5. Formatting, 85 workspace tests including eleven new fragment-lab scene,
 state, title, working-file, example-source and native example-menu tests, three
 doctests, the native build and both native and Wasm demo Clippy passed. The
 rebuilt demo Wasm has SHA-256 prefix `1376cdf96bf946f2`. `npm run verify:web` passed type checking,
-the production gallery build and all 83 gallery tests, including the four
-[fragment-lab panel tests](../apps/gallery/test/fragment-lab-controls.test.mjs)
+the production gallery build and all 90 gallery tests, including four
+[fragment-lab panel tests](../apps/gallery/test/fragment-lab-controls.test.mjs),
+four [WGSL tokenizer and shared overlay tests](../apps/gallery/test/wgsl-highlight.test.mjs),
+three [gallery panel-resize and wrapped-editor tests](../apps/gallery/test/panel-resize.test.mjs)
 and the
 [direct-link route test](../apps/gallery/test/direct-links.test.mjs) for
 gallery Rust/Wasm, gallery TypeScript and standalone Rust/Wasm with real Wasm
 and simulated WebGPU covering initial framing, split extremes, uniform writes,
-all six shared example buttons and descriptions as non-compiling drafts, draft
-editing, pending compilation with live slider updates, shader rejection and
-repair, starter restore, wide/tall/density/zero-size resizing and delayed
-teardown with remount. Core, bridge, facade and distribution inputs remained
-unchanged from block 1, so its 16 native GPU readbacks, bridge Wasm artifact
-(`ba3ca4ada1520e19`) and nine-test isolated package rehearsal (63.2 s) remain
-applicable. Developer manual checks for the four clients are transferred to
-[open checks](verification/pending.md).
+syntax-highlighting spans, all six shared example buttons and descriptions as
+non-compiling drafts, draft editing, pending compilation with live slider
+updates, shader rejection and repair, starter restore, wide/tall/density/zero-size
+resizing and delayed teardown with remount. The web editor uses the reusable
+[`wgsl-highlight.mjs`](../demos/rust/web/wgsl-highlight.mjs),
+[`code-editor.mjs`](../demos/rust/web/code-editor.mjs) and editable
+[`wgsl-theme.css`](../demos/rust/web/wgsl-theme.css) palette; the editor wraps
+to the panel width without horizontal scrolling, and the gallery lesson layout
+has an accessible pointer/keyboard panel-width separator. Documented in
+[the highlighting specification](architecture/wgsl-highlighting.md). Core,
+bridge, facade and distribution inputs remained unchanged from block 1, so its
+16 native GPU readbacks, bridge Wasm artifact (`ba3ca4ada1520e19`) and
+nine-test isolated package rehearsal (63.2 s) remain applicable. The developer
+confirmed all manual checks in the
+[Fragment lab checklist](../demos/checklists/fragment-lab.md) for native Rust,
+gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
 
 **Open acceptance** · [Manual checks](verification/pending.md) cover the
-host refactor, 011–013 and 020. Record developer confirmation per item before
+host refactor and 011–013. Record developer confirmation per item before
 advancing verified status.
 
 **Block 1 verification** · Windows, working tree based on `cc7a6cb`. Formatting, both Clippy targets, 47 workspace tests, two Rust doctests, both Wasm builds, TS types and the [paired examples](api/textures.md#sprite-examples) passed. All 13 [native GPU readbacks](../crates/degu-gfx/src/vertex_color.rs) passed on Intel UHD Graphics 630 with DX12, including `composites_sprites_in_order_with_clean_edges_and_cutout`. All 50 gallery tests passed, including [sprite submissions with real Wasm and simulated WebGPU](../apps/gallery/test/sprites.test.mjs). The [isolated package rehearsal](development/setup.md#run-isolated-consumers) passed six tests with the reused target (65.8 s).
