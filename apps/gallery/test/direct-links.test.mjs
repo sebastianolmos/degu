@@ -7,6 +7,7 @@ import test, { after, before, beforeEach } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "vite";
 import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
+import fragmentLabExamples from "../../../demos/shared/fragment-lab-examples.json" with { type: "json" };
 import { isolateBrowserGlobals, recordWebGpu } from "../test-support/webgpu.mjs";
 import { lessonDom } from "../test-support/lesson-dom.mjs";
 
@@ -15,6 +16,13 @@ const fragmentLabStarter = readFileSync(
   new URL("../../../demos/shared/shaders/fragment-lab-v1.wgsl", import.meta.url),
   "utf8",
 );
+const fragmentLabExampleSources = new Map(fragmentLabExamples.map(({ id }) => [
+  id,
+  readFileSync(
+    new URL(`../../../demos/shared/shaders/fragment-lab-examples/${id}.wgsl`, import.meta.url),
+    "utf8",
+  ),
+]));
 let directory;
 let gallery;
 let output;
@@ -1044,6 +1052,30 @@ async function verifyFragmentLab(gpu, { after, canvas, frame, frames, open, rect
   const pipelineCount = gpu.pipelines.length;
   const shaderCount = gpu.shaderModules.length;
 
+  const exampleButtons = after.querySelectorAll("[aria-pressed]");
+  assert.equal(exampleButtons.length, fragmentLabExamples.length);
+  for (const example of fragmentLabExamples) {
+    const button = after.querySelector(`#fragment-lab-example-${example.id}`);
+    assert.ok(button, example.id);
+    assert.equal(button.textContent, example.title);
+    assert.equal(button.attributes.get("aria-pressed"), "false");
+  }
+  const wavesButton = after.querySelector("#fragment-lab-example-concentric-waves");
+  wavesButton.dispatchEvent(new Event("click"));
+  assert.equal(
+    control("source").value.replaceAll("\r\n", "\n"),
+    fragmentLabExampleSources.get("concentric-waves").replaceAll("\r\n", "\n"),
+  );
+  assert.equal(control("example-description").textContent, fragmentLabExamples[0].description);
+  assert.equal(wavesButton.attributes.get("aria-pressed"), "true");
+  assert.equal(state(), "Draft · Split 50%");
+  assert.equal(frames.size, 0);
+  assert.equal(gpu.shaderModules.length, shaderCount);
+  assert.equal(gpu.pipelines.length, pipelineCount);
+  edit(initialSource);
+  assert.equal(state(), "Applied · Split 50%");
+  assert.equal(wavesButton.attributes.get("aria-pressed"), "false");
+
   change("split", "0");
   assert.equal(state(), "Applied · Split 0%");
   assert.equal(control("split-value").textContent, "0%");
@@ -1152,6 +1184,8 @@ async function verifyFragmentLab(gpu, { after, canvas, frame, frames, open, rect
   assert.equal(state(), "Draft · Split 25%");
   click("starter");
   assert.equal(control("source").value, initialSource);
+  assert.equal(control("example-description").textContent, "");
+  assert.equal(after.querySelector("#fragment-lab-example-concentric-waves").attributes.get("aria-pressed"), "false");
   assert.equal(state(), "Compiling… · Split 25%");
   await settle();
   assert.equal(state(), "Applied · Split 25%");

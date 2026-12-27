@@ -7,7 +7,23 @@ import {
   type Transform2d,
 } from "@degu-gfx/core";
 import data from "../../../shared/fragment-lab.json";
+import exampleMetadata from "../../../shared/fragment-lab-examples.json";
 import starterSource from "../../../shared/shaders/fragment-lab-v1.wgsl?raw";
+import concentricWaves from "../../../shared/shaders/fragment-lab-examples/concentric-waves.wgsl?raw";
+import checkerDivider from "../../../shared/shaders/fragment-lab-examples/checker-divider.wgsl?raw";
+import dualPlasma from "../../../shared/shaders/fragment-lab-examples/dual-plasma.wgsl?raw";
+import radialMandala from "../../../shared/shaders/fragment-lab-examples/radial-mandala.wgsl?raw";
+import tunnel from "../../../shared/shaders/fragment-lab-examples/tunnel.wgsl?raw";
+import uvMap from "../../../shared/shaders/fragment-lab-examples/uv-map.wgsl?raw";
+
+const exampleSources: Readonly<Record<string, string>> = {
+  "concentric-waves": concentricWaves,
+  "checker-divider": checkerDivider,
+  "dual-plasma": dualPlasma,
+  "radial-mandala": radialMandala,
+  tunnel,
+  "uv-map": uvMap,
+};
 
 type State = "applied" | "pending" | "rejected";
 
@@ -105,7 +121,15 @@ export async function mountFragmentLab(canvas: HTMLCanvasElement) {
     };
   }
 
+  function examples() {
+    return exampleMetadata.map((example) => ({
+      ...example,
+      source: exampleSources[example.id],
+    }));
+  }
+
   return {
+    examples,
     setSplit(value: number) {
       if (disposed) return false;
       const accepted = snap(value, data.split);

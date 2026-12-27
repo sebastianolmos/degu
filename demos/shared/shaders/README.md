@@ -13,3 +13,16 @@ The editable fragment receives interpolated UV at `@location(0)`, reads the
 split position in `[0, 1]`: left of the split is amber and right is turquoise.
 Rust includes this text with `include_str!`; the TypeScript gallery scene
 imports it as text. The panel receives the same starter text from each scene.
+
+## Fragment lab examples
+
+The six files in [`fragment-lab-examples/`](fragment-lab-examples/) are also
+original DEGU teaching WGSL under the
+[repository MIT license](../../../LICENSE). Their order, titles and short
+descriptions live in [`fragment-lab-examples.json`](../fragment-lab-examples.json).
+Each file uses the same template v1 interface as the starter: one `parameters`
+uniform at group 1, binding 0, `fragment_main` taking UV at `@location(0)`, and
+linear `vec4f` output. `Split` (`parameters.x`) changes each example in its own
+way, from wave phase to palette and tunnel depth. The web panel loads them as
+editor drafts without compiling; Rust/Wasm and TypeScript scenes provide the
+same list from these shared files.

@@ -39,12 +39,24 @@ class Slot {
       });
   }
 
+  descendants() {
+    const result = [];
+    const stack = [...this.elements];
+    while (stack.length) {
+      const element = stack.shift();
+      result.push(element);
+      stack.push(...element.children);
+    }
+    return result;
+  }
+
   querySelector(selector) {
-    return this.elements.find((element) => element.attributes.get("id") === selector.slice(1)) ?? null;
+    return this.descendants().find((element) => element.attributes.get("id") === selector.slice(1)) ?? null;
   }
 
   querySelectorAll(selector) {
-    return this.elements.filter((element) => element.attributes.has(selector.slice(1, -1)));
+    const attribute = selector.slice(1, -1);
+    return this.descendants().filter((element) => element.attributes.has(attribute));
   }
 }
 

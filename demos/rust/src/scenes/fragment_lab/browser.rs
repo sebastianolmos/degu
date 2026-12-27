@@ -117,6 +117,10 @@ impl BrowserFragmentLab {
         Ok(serde_json::to_string(&state.lesson.scene.readout())?)
     }
 
+    pub fn examples(&self) -> Result<String, JsError> {
+        Ok(serde_json::to_string(&super::examples_readout())?)
+    }
+
     pub fn draw(&mut self, width: u32, height: u32) -> Result<(), JsError> {
         let mut state = self.state.borrow_mut();
         let BrowserState {

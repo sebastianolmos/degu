@@ -16,6 +16,7 @@ artifacts are not current.
 | **Split** | **← / →** | 0–100%, step 1 percentage point, initial 50%. The vertical boundary follows the percentage. At 0% the inside is turquoise; at 100% it is amber. |
 | **WGSL fragment shader** + **Apply shader** | Edit the working file printed in the terminal, save, return and press **F5** | Editing changes only the draft. Applying a valid source replaces the fragment rule while keeping the current split and geometry. Swapping the two color arguments of `mix` inverts the colors across the current split. |
 | Invalid edit then repair | Same missing-semicolon edit and **F5** | Removing the semicolon from the `return` line and applying shows the compiler diagnostic with line and column when provided. The square keeps the last valid material and **Split** keeps working. Repairing the source and applying clears the diagnostic and activates the repaired rule. |
+| **Examples** buttons | Copy any shared example WGSL into the working file if desired | In the three web routes, each button loads its shared WGSL into the editor as a draft, highlights the choice and shows a short description. It does not compile or draw; use **Apply shader** to try it. **Apply starter** clears the description and selection. |
 | **Apply starter** | **R** | Restores the original source in the browser editor and applies it at the current split. Natively it applies the built-in starter without overwriting the working file. |
 | Native working file | — | A unique copy of the starter in the system temporary directory. Its full path is printed once on launch and the file is kept after exit. An unreadable file reports an error and can be retried with **F5** after fixing it. |
 
@@ -56,6 +57,13 @@ client on real GPU hardware.
       column when available. The square keeps its last valid rule and **Split**
       still works during the rejection. Repair the source and apply again; the
       diagnostic clears and the repaired rule appears.
+- [ ] **Examples picker** — In each web route open the six example buttons,
+      load one and read its description. The shared source appears in the editor
+      as **Draft** without compiling or drawing; a manual edit clears the
+      button highlight. Apply the example, check that **Split** changes its
+      pattern, then use **Apply starter** to clear the description and
+      selection. The shared files are under
+      [`demos/shared/shaders/fragment-lab-examples/`](../shared/shaders/fragment-lab-examples/).
 - [ ] **Starter restore** — Change the source and split, then choose **Apply
       starter** or press **R**. The original colors and division rule return at
       the current split. In the browser the editor shows the starter text again.

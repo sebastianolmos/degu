@@ -173,10 +173,14 @@ configuration, starter source and MIT provenance. The Rust scene in
 [`fragment_lab`](../demos/rust/src/scenes/fragment_lab/mod.rs) and the
 independent [TypeScript scene](../demos/typescript/src/scenes/fragment-lab.ts)
 generate the square mesh, frame it at 75%, keep draft/pending/applied/rejected
-state and discard stale or disposed completions. The common
-[panel](../demos/rust/web/lessons/fragment-lab.mjs) drives all three web routes
-with a labeled editor, Split slider, Apply shader, Apply starter and text
-diagnostic area while the view and slider stay available during compilation.
+state and discard stale or disposed completions. Six shared example WGSL files
+and their metadata in [`fragment-lab-examples.json`](../demos/shared/fragment-lab-examples.json)
+feed action buttons in the common panel; clicking one loads its source as a
+draft with a short description without compiling, while Apply starter clears
+the selection. The common [panel](../demos/rust/web/lessons/fragment-lab.mjs)
+drives all three web routes with a labeled editor, Split slider, Apply shader,
+Apply starter and text diagnostic area while the view and slider stay available
+during compilation.
 Native Rust creates a unique UTF-8 working file in the system temporary
 directory, prints its full path, and supports ←/→, F5 after file or shader errors
 with the last valid material retained, and R for the built-in starter without
@@ -187,18 +191,19 @@ exports, panel loader and standalone route include `fragment-lab`. The
 per-client manual results, which remain pending.
 
 **020 block 2 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
-3.13.5. Formatting, 82 workspace tests including eight new fragment-lab scene,
-state, title and working-file tests, three doctests, the native build and both
-native and Wasm demo Clippy passed. The rebuilt demo Wasm has SHA-256 prefix
-`0bd401735f4dedf6`. `npm run verify:web` passed type checking, the production
-gallery build and all 82 gallery tests, including the three
+3.13.5. Formatting, 83 workspace tests including nine new fragment-lab scene,
+state, title, working-file and example-source tests, three doctests, the native
+build and both native and Wasm demo Clippy passed. The rebuilt demo Wasm has
+SHA-256 prefix `406d39ec7e832c70`. `npm run verify:web` passed type checking,
+the production gallery build and all 83 gallery tests, including the four
 [fragment-lab panel tests](../apps/gallery/test/fragment-lab-controls.test.mjs)
 and the
 [direct-link route test](../apps/gallery/test/direct-links.test.mjs) for
 gallery Rust/Wasm, gallery TypeScript and standalone Rust/Wasm with real Wasm
 and simulated WebGPU covering initial framing, split extremes, uniform writes,
-draft editing, pending compilation with live slider updates, shader rejection
-and repair, starter restore, wide/tall/density/zero-size resizing and delayed
+all six shared example buttons and descriptions as non-compiling drafts, draft
+editing, pending compilation with live slider updates, shader rejection and
+repair, starter restore, wide/tall/density/zero-size resizing and delayed
 teardown with remount. Core, bridge, facade and distribution inputs remained
 unchanged from block 1, so its 16 native GPU readbacks, bridge Wasm artifact
 (`ba3ca4ada1520e19`) and nine-test isolated package rehearsal (63.2 s) remain

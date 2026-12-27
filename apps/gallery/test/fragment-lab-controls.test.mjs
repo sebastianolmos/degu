@@ -17,6 +17,20 @@ const swappedSource = starterSource.replace(
 );
 const brokenSource = starterSource.replace("return vec4f(color, 1.0);", "return vec4f(color, 1.0)");
 const ids = ["split", "source", "apply", "starter"];
+const examples = [
+  {
+    id: "waves",
+    title: "Concentric waves",
+    description: "Split shifts the phase of concentric rings instead of moving a boundary.",
+    source: "// example: waves\n@fragment fn fragment_main() -> @location(0) vec4f { return vec4f(1.0); }\n",
+  },
+  {
+    id: "checker",
+    title: "Checker divider",
+    description: "A bright vertical line follows Split across a checkerboard.",
+    source: "// example: checker\n@fragment fn fragment_main() -> @location(0) vec4f { return vec4f(0.0, 0.0, 0.0, 1.0); }\n",
+  },
+];
 
 function snap(value) {
   if (!Number.isFinite(value) || value < 0 || value > 1) return undefined;
@@ -64,6 +78,7 @@ async function setup({ apply } = {}) {
       });
     },
     readout: () => ({ ...state }),
+    examples: () => examples,
     draw: (...args) => calls.push(["draw", ...args]),
     dispose: () => calls.push("dispose"),
   };
@@ -273,6 +288,60 @@ test("the fragment panel keeps controls available while compiling and recovers f
   lesson.frame(170);
 });
 
+test("the fragment panel loads example shaders as drafts with descriptions and no compile", async () => {
+  const lesson = await setup();
+  const control = lesson.control;
+  const example = (id) => lesson.after.querySelector(`#fragment-lab-example-${id}`);
+  const state = () => control("state").textContent;
+  const description = () => control("example-description").textContent;
+  const buttons = lesson.after.querySelectorAll("[aria-pressed]");
+  assert.equal(buttons.length, 2);
+  assert.equal(example("waves").textContent, "Concentric waves");
+  assert.equal(example("checker").textContent, "Checker divider");
+  assert.equal(example("waves").attributes.get("aria-pressed"), "false");
+  assert.equal(description(), "");
+  lesson.frame(100);
+  const drawCount = lesson.calls.filter((call) => call[0] === "draw").length;
+  const applyCount = lesson.calls.filter((call) => call[0] === "apply").length;
+
+  example("waves").dispatchEvent(new Event("click"));
+  assert.equal(control("source").value, examples[0].source);
+  assert.equal(state(), "Draft · Split 50%");
+  assert.equal(description(), examples[0].description);
+  assert.equal(example("waves").attributes.get("aria-pressed"), "true");
+  assert.equal(example("checker").attributes.get("aria-pressed"), "false");
+  assert.equal(lesson.frames.size, 0);
+  assert.equal(lesson.calls.filter((call) => call[0] === "apply").length, applyCount);
+  assert.equal(lesson.calls.filter((call) => call[0] === "draw").length, drawCount);
+
+  example("checker").dispatchEvent(new Event("click"));
+  assert.equal(control("source").value, examples[1].source);
+  assert.equal(description(), examples[1].description);
+  assert.equal(example("waves").attributes.get("aria-pressed"), "false");
+  assert.equal(example("checker").attributes.get("aria-pressed"), "true");
+  assert.equal(state(), "Draft · Split 50%");
+
+  control("source").value = `${examples[1].source}// edited`;
+  control("source").dispatchEvent(new Event("input"));
+  assert.equal(state(), "Draft · Split 50%");
+  assert.equal(example("checker").attributes.get("aria-pressed"), "false");
+  assert.equal(description(), examples[1].description);
+
+  example("waves").dispatchEvent(new Event("click"));
+  control("apply").dispatchEvent(new Event("click"));
+  assert.equal(state(), "Compiling… · Split 50%");
+  await new Promise(setImmediate);
+  await new Promise(setImmediate);
+  assert.equal(state(), "Applied · Split 50%");
+  assert.equal(example("waves").attributes.get("aria-pressed"), "true");
+
+  control("starter").dispatchEvent(new Event("click"));
+  assert.equal(control("source").value, starterSource);
+  assert.equal(description(), "");
+  assert.equal(example("waves").attributes.get("aria-pressed"), "false");
+  assert.equal(example("checker").attributes.get("aria-pressed"), "false");
+});
+
 test("the fragment panel disables its editor and ignores late completion after pagehide", async () => {
   const deferred = Promise.withResolvers();
   const lesson = await setup({ apply: () => deferred.promise });
@@ -285,6 +354,9 @@ test("the fragment panel disables its editor and ignores late completion after p
   assert.equal(lesson.frames.size, 0);
   assert.equal(lesson.calls.at(-1), "dispose");
   for (const id of ids) assert.equal(control(id).disabled, true);
+  for (const button of lesson.after.querySelectorAll("[aria-pressed]")) {
+    assert.equal(button.disabled, true);
+  }
 
   deferred.resolve({ status: "installed" });
   await new Promise(setImmediate);

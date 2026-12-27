@@ -16,6 +16,63 @@ use serde::{Deserialize, Serialize};
 
 const STARTER_SOURCE: &str = include_str!("../../../../shared/shaders/fragment-lab-v1.wgsl");
 
+#[cfg(any(target_arch = "wasm32", test))]
+const EXAMPLE_METADATA: &str = include_str!("../../../../shared/fragment-lab-examples.json");
+
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Deserialize)]
+struct ExampleMetadata {
+    id: String,
+    title: String,
+    description: String,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExampleReadout {
+    id: String,
+    title: String,
+    description: String,
+    source: &'static str,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn example_source(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "concentric-waves" => {
+            include_str!("../../../../shared/shaders/fragment-lab-examples/concentric-waves.wgsl")
+        }
+        "checker-divider" => {
+            include_str!("../../../../shared/shaders/fragment-lab-examples/checker-divider.wgsl")
+        }
+        "dual-plasma" => {
+            include_str!("../../../../shared/shaders/fragment-lab-examples/dual-plasma.wgsl")
+        }
+        "radial-mandala" => {
+            include_str!("../../../../shared/shaders/fragment-lab-examples/radial-mandala.wgsl")
+        }
+        "tunnel" => include_str!("../../../../shared/shaders/fragment-lab-examples/tunnel.wgsl"),
+        "uv-map" => include_str!("../../../../shared/shaders/fragment-lab-examples/uv-map.wgsl"),
+        _ => return None,
+    })
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn examples_readout() -> Vec<ExampleReadout> {
+    let metadata: Vec<ExampleMetadata> =
+        serde_json::from_str(EXAMPLE_METADATA).expect("bundled fragment lab examples");
+    metadata
+        .into_iter()
+        .map(|example| ExampleReadout {
+            source: example_source(&example.id).expect("fragment lab example source"),
+            id: example.id,
+            title: example.title,
+            description: example.description,
+        })
+        .collect()
+}
+
 #[derive(Clone, Copy, Deserialize)]
 struct ControlRange {
     min: f64,
@@ -549,6 +606,50 @@ mod tests {
         }
         assert!(frame_transform([0, 128], 0.75).is_none());
         assert!(frame_transform([128, 0], 0.75).is_none());
+    }
+
+    #[test]
+    fn examples_metadata_and_sources_are_complete_and_target_the_template() {
+        let examples = examples_readout();
+        assert_eq!(examples.len(), 6);
+        assert_eq!(examples[0].id, "concentric-waves");
+        assert_eq!(examples[5].id, "uv-map");
+        for example in &examples {
+            assert!(!example.title.is_empty(), "{} title", example.id);
+            assert!(
+                !example.description.is_empty(),
+                "{} description",
+                example.id
+            );
+            assert!(
+                example
+                    .source
+                    .contains("@group(1) @binding(0) var<uniform> parameters: vec4f;"),
+                "{} binding",
+                example.id
+            );
+            assert!(
+                example.source.contains("fn fragment_main"),
+                "{} entry point",
+                example.id
+            );
+            assert!(
+                example.source.contains("parameters.x"),
+                "{} split parameter",
+                example.id
+            );
+        }
+        assert!(example_source("missing").is_none());
+        let json = serde_json::to_value(&examples).unwrap();
+        assert_eq!(json[0]["id"], "concentric-waves");
+        assert_eq!(json[0]["title"], "Concentric waves");
+        assert!(json[0]["description"].as_str().unwrap().contains("phase"));
+        assert!(
+            json[0]["source"]
+                .as_str()
+                .unwrap()
+                .contains("radius * 28.0")
+        );
     }
 
     #[test]

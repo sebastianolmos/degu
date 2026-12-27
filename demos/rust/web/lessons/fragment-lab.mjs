@@ -8,6 +8,7 @@ export function adaptRustDemo(demo) {
     setSplit: (value) => demo.set_split(value),
     applyFragmentSource: async (source) => JSON.parse(await demo.apply_fragment_source(source)),
     readout: () => JSON.parse(demo.readout()),
+    examples: () => JSON.parse(demo.examples()),
     draw: (width, height) => demo.draw(width, height),
     dispose: () => demo.free(),
   };
@@ -44,6 +45,11 @@ export function mountPanel(mount) {
       <output id="${prefix}-split-value" for="${prefix}-split">50%</output>
       <label for="${prefix}-source">WGSL fragment shader</label>
       <textarea id="${prefix}-source" rows="12" spellcheck="false" disabled></textarea>
+      <div class="fragment-lab-examples" id="${prefix}-examples">
+        <span id="${prefix}-examples-label">Examples</span>
+        <div class="fragment-lab-example-list" id="${prefix}-example-list" role="group" aria-labelledby="${prefix}-examples-label"></div>
+      </div>
+      <p id="${prefix}-example-description" class="fragment-lab-example-description" aria-live="polite"></p>
       <button id="${prefix}-apply" type="button" disabled>Apply shader</button>
       <button id="${prefix}-starter" type="button" disabled>Apply starter</button>
     </div>
@@ -58,6 +64,8 @@ export function mountPanel(mount) {
   const starter = control("starter");
   const feedback = control("state");
   const diagnosticNode = control("diagnostic");
+  const exampleList = control("example-list");
+  const exampleDescription = control("example-description");
   const controls = [split, editor, apply, starter];
 
   return mountCanvasDemo({
@@ -69,7 +77,41 @@ export function mountPanel(mount) {
         readout.state === "pending" ? "pending" : "applied";
       let diagnostic = readout.diagnostic ?? undefined;
       let requestId = 0;
+      const exampleData = demo.examples?.();
+      const examples = Array.isArray(exampleData) ? exampleData : [];
+      const exampleButtons = [];
+      let selectedExample;
       editor.value = readout.starterSource;
+
+      function setExampleSelection(id) {
+        selectedExample = id;
+        for (const [exampleId, button] of exampleButtons) {
+          button.setAttribute("aria-pressed", String(exampleId === id));
+        }
+      }
+
+      for (const example of examples) {
+        const button = document.createElement("button");
+        button.setAttribute("type", "button");
+        button.setAttribute("id", `${prefix}-example-${example.id}`);
+        button.setAttribute("aria-pressed", "false");
+        button.textContent = example.title;
+        button.addEventListener("click", () => {
+          if (options.signal.aborted) return;
+          try {
+            editor.value = example.source;
+            diagnostic = undefined;
+            updateDraftState();
+            exampleDescription.textContent = example.description;
+            setExampleSelection(example.id);
+          } catch (error) {
+            fail(error);
+          }
+        }, options);
+        exampleList.append(button);
+        exampleButtons.push([example.id, button]);
+        controls.push(button);
+      }
 
       function refresh() {
         readout = demo.readout();
@@ -129,7 +171,7 @@ export function mountPanel(mount) {
         });
       }
 
-      editor.addEventListener("input", () => {
+      function updateDraftState() {
         if (options.signal.aborted || phase === "pending") return;
         try {
           if (editor.value === appliedText) {
@@ -142,6 +184,14 @@ export function mountPanel(mount) {
         } catch (error) {
           fail(error);
         }
+      }
+
+      editor.addEventListener("input", () => {
+        if (selectedExample) {
+          const current = examples.find((example) => example.id === selectedExample);
+          if (current && editor.value !== current.source) setExampleSelection(undefined);
+        }
+        updateDraftState();
       }, options);
 
       split.addEventListener("input", () => update(() => {
@@ -157,6 +207,8 @@ export function mountPanel(mount) {
         const source = readout.starterSource;
         setState(() => {
           editor.value = source;
+          exampleDescription.textContent = "";
+          setExampleSelection(undefined);
         });
         requestApply(source);
       }, options);
