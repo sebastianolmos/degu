@@ -220,6 +220,40 @@ fn fragment_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   assert.equal(rejected.diagnostic.message, "broken shader");
 });
 
+test("the installed facade exposes sprite regions while preserving full-image sprites", async (t) => {
+  const canvas = {};
+  globalThis.Window = class Window {};
+  globalThis.document = {};
+  recordWebGpu(canvas, []);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.match(new URL(url).pathname, /node_modules\/@degu-gfx\/core\/dist\/wasm\/degu_web_bg\.wasm$/);
+    return new Response(await readFile(url), { headers: { "Content-Type": "application/wasm" } });
+  });
+  const view = await createView(canvas, [0.02, 0.02, 0.02, 1]);
+  t.after(() => view.dispose());
+  const bytes = Uint8Array.from(Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP438DRwPCfgQEAES4DB2Xg3loAAAAASUVORK5CYII=",
+    "base64",
+  ));
+  const image = view.registerSpriteImage(bytes);
+  const sprite = {
+    image, transform: [[1, 0], [0, 1], [0, 0]],
+    tint: [1, 1, 1], flipX: false, alpha: "blend", filter: "nearest",
+  };
+  view.setSprites([sprite]);
+  view.setSprites([{ ...sprite, region: { origin: [0, 0], size: [1, 1] } }]);
+  for (const region of [
+    { origin: [0, 0], size: [0, 1] },
+    { origin: [1, 0], size: [2, 1] },
+    { origin: [0xffffffff, 0], size: [1, 1] },
+    { origin: [0.5, 0], size: [1, 1] },
+    { origin: [NaN, 0], size: [1, 1] },
+  ]) {
+    assert.throws(() => view.setSprites([{ ...sprite, region }]),
+      (error) => error instanceof DeguError && error.code === "INVALID_SPRITE_REGION");
+  }
+});
+
 test("the installed time stepper advances without WebGPU and discards paused time", async (t) => {
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
   t.mock.method(globalThis, "fetch", async (url) => {

@@ -226,6 +226,40 @@ confirmed all manual checks in the
 [Fragment lab checklist](../demos/checklists/fragment-lab.md) for native Rust,
 gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
 
+**021 Atlas playback · Block 1** · Rust and TypeScript expose reusable pixel
+regions on sprites. Rust adds `SpriteDraw2d { sprite, region: Option<PixelRect> }`
+and `View::set_sprite_draws`, keeping `Sprite2d` and `set_sprites` for full
+images. TypeScript adds optional `region?: PixelRect` to `Sprite2d` and exports
+`INVALID_SPRITE_REGION`. `PixelRect` uses a top-left origin and exclusive right
+and bottom edges; registered dimensions are retained across upload for bounds
+and overflow validation. Invalid lists preserve previous order and image uses.
+Local UV maps to region edges, `flip_x` / `flipX` reflects inside the region,
+and fragment sampling clamps to the centers of the first and last texel so
+Linear filtering does not bleed from touching atlas cells. Region changes update
+only per-draw parameters and reuse the texture upload, sampler, quad and
+pipelines. See the [public contract](api/contract.md#sprite-regions--021),
+[textures and paired examples](api/textures.md#sprite-regions--021) and
+[examples](api/examples.md#sprite-regions--021).
+
+**021 block 1 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `606757e7afab` with the pre-created block 2
+textures left untracked. Formatting, 53 demo tests, 50 degu-gfx tests (33 active
+and 17 native readbacks ignored in the normal run), four doctests, both Clippy
+targets and both Wasm builds passed. All 17
+[native GPU readbacks](../crates/degu-gfx/src/vertex_color.rs) passed on Intel
+UHD Graphics 630 with DX12, including
+`samples_sprite_regions_with_origin_orientation_flip_and_texel_clamping`, which
+checks origin, orientation, local flipping, Nearest and Linear edges, one-texel
+regions, transparency, composition and mixed full-image/region order. The
+rebuilt bridge Wasm has SHA-256 prefix `d08507bab2d3b9c0` and the demo Wasm
+`ade55e1d7d1be653`. `npm run verify:web` passed type checking, the production
+gallery build and 92 gallery tests, including two new
+[sprite region facade tests](../apps/gallery/test/sprites.test.mjs). The
+[isolated package rehearsal](development/setup.md#run-isolated-consumers)
+passed 10 tests with the reused target (97.8 s), including the packaged sprite
+region Rust contract and installed TypeScript test; crate SHA-256 prefix
+`c2ae46f4cb09486f`. Block 2 remains pending authorization.
+
 **Open acceptance** · [Manual checks](verification/pending.md) cover the
 host refactor and 011–013. Record developer confirmation per item before
 advancing verified status.

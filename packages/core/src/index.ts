@@ -183,11 +183,13 @@ export interface Sprite2d {
   readonly transform: Transform2d;
   /** Linear RGB multiplier in [0, 1]. */
   readonly tint: VertexColor;
-  /** Reflect U without moving the quad. */
+  /** Reflect U within the sampled region without moving the quad. */
   readonly flipX: boolean;
   /** Blend over earlier draws, or discard alpha below 0.5 and write opaque color. */
   readonly alpha: "blend" | "cutout";
   readonly filter: TextureSampling["filter"];
+  /** Optional pixel region with top-left origin and exclusive right and bottom edges. */
+  readonly region?: PixelRect;
 }
 
 declare const meshIdBrand: unique symbol;
@@ -226,7 +228,8 @@ export type DeguErrorCode =
 export type TextureErrorCode = "INVALID_TEXTURE" | "INVALID_TEXTURE_UV_SCALE" |
   "INVALID_TEXTURE_PAIR_PARAMETERS" | "INVALID_UV_DISTORTION_PARAMETERS" | "TEXTURE_LOAD_FAILED";
 export type FragmentMaterialErrorCode = "INVALID_FRAGMENT_MATERIAL_PARAMETERS";
-export type SpriteErrorCode = "INVALID_SPRITE" | "INVALID_SPRITE_IMAGE_ID" | "SPRITE_IMAGE_IN_USE";
+export type SpriteErrorCode = "INVALID_SPRITE" | "INVALID_SPRITE_REGION" |
+  "INVALID_SPRITE_IMAGE_ID" | "SPRITE_IMAGE_IN_USE";
 type ErrorCode = DeguErrorCode | TextureErrorCode | FragmentMaterialErrorCode | SpriteErrorCode;
 
 export class DeguError<Code extends ErrorCode = DeguErrorCode> extends Error {
@@ -390,6 +393,7 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<Erro
     case "INVALID_UV_DISTORTION_PARAMETERS":
     case "INVALID_FRAGMENT_MATERIAL_PARAMETERS":
     case "INVALID_SPRITE":
+    case "INVALID_SPRITE_REGION":
     case "INVALID_SPRITE_IMAGE_ID":
     case "SPRITE_IMAGE_IN_USE":
     case "INVALID_TRANSFORM_2D":
@@ -731,7 +735,7 @@ function resolveHandle<Id, Handle>(
 
 function encodeSprites(draws: readonly Sprite2d[], images: Map<SpriteImageId, number>): [Uint32Array, Float32Array] {
   if (!Array.isArray(draws)) throw new DeguError("INVALID_SPRITE", "Provide a sprite array.");
-  const options = new Uint32Array(draws.length * 4);
+  const options = new Uint32Array(draws.length * 9);
   const values = new Float32Array(draws.length * 9);
   for (let i = 0; i < draws.length; i++) {
     const draw: Sprite2d = draws[i];
@@ -740,8 +744,21 @@ function encodeSprites(draws: readonly Sprite2d[], images: Map<SpriteImageId, nu
         (draw.filter !== "nearest" && draw.filter !== "linear")) {
       throw new DeguError("INVALID_SPRITE", `Check tint, flipX, alpha and filter for sprite ${i}.`);
     }
+    let region = [0, 0, 0, 0, 0];
+    if (draw.region !== undefined) {
+      const rect = draw.region;
+      if (!rect || typeof rect !== "object" ||
+          !isPair(rect.origin, isExtent) || !isPair(rect.size, isExtent)) {
+        throw new DeguError("INVALID_SPRITE_REGION",
+          `Provide a u32 pixel origin and size for sprite ${i} region.`);
+      }
+      region = [1, rect.origin[0], rect.origin[1], rect.size[0], rect.size[1]];
+    }
     const key = resolveHandle(images, draw.image, "INVALID_SPRITE_IMAGE_ID");
-    options.set([key, Number(draw.flipX), Number(draw.alpha === "cutout"), Number(draw.filter === "linear")], i * 4);
+    options.set([
+      key, Number(draw.flipX), Number(draw.alpha === "cutout"), Number(draw.filter === "linear"),
+      ...region,
+    ], i * 9);
     values.set(encodeTransform2d(draw.transform), i * 9);
     values.set(draw.tint, i * 9 + 6);
   }

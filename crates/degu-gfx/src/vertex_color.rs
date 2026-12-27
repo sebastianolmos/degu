@@ -1185,6 +1185,201 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn samples_sprite_regions_with_origin_orientation_flip_and_texel_clamping() {
+        use crate::{
+            PixelRect, Sprite2d, SpriteAlpha, SpriteDraw2d, TextureFilter, sprites::Sprites,
+        };
+
+        let (device, queue) = test_device();
+        let mut sprites = Sprites::default();
+        // Asymmetric 4 × 2 sheet: contrasting cells touch with no gutter and the last
+        // cell is half-opacity red to cover premultiplied composition.
+        let sheet = TextureImage::from_rgba_for_test(
+            [4, 2],
+            vec![
+                255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 0,
+                255, 0, 255, 255, 255, 255, 0, 255, 255, 255, 0, 0, 128,
+            ],
+        );
+        let image = sprites.register(sheet, 64).unwrap();
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let mut render = |draws: &[SpriteDraw2d]| {
+            sprites.set_draws(draws).unwrap();
+            read_target_pixels(
+                &device,
+                &queue,
+                &mut VertexColorDraw::default(),
+                Layers {
+                    sprites: Some(&mut sprites),
+                    ..Default::default()
+                },
+                format,
+                wgpu::Color::BLACK,
+            )
+        };
+        let check = |actual: [u8; 4], expected: [u8; 4]| {
+            assert!(
+                actual
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| a.abs_diff(b) <= 2),
+                "expected {expected:?}, read {actual:?}"
+            );
+        };
+        // Shift the 64 × 64 target by half a pixel so a 2 × 2 region aligns its texel
+        // centers with the sampled pixel centers under both filters.
+        let full = Transform2d::from_columns([[2.0, 0.0], [0.0, 2.0], [1.0 / 64.0, -1.0 / 64.0]]);
+        let base = Sprite2d {
+            image,
+            transform: full,
+            tint: [1.0; 3],
+            flip_x: false,
+            alpha: SpriteAlpha::Blend,
+            filter: TextureFilter::Nearest,
+        };
+        let with_region = |sprite, origin, size| SpriteDraw2d {
+            sprite,
+            region: Some(PixelRect { origin, size }),
+        };
+
+        // Origin, row order and local extent for both filters.
+        for filter in [TextureFilter::Nearest, TextureFilter::Linear] {
+            let draw = with_region(Sprite2d { filter, ..base }, [0, 0], [2, 2]);
+            let pixels = render(&[draw]);
+            check(pixel(&pixels, 16, 16), [255, 0, 0, 255]);
+            check(pixel(&pixels, 48, 16), [0, 255, 0, 255]);
+            check(pixel(&pixels, 16, 48), [255, 255, 0, 255]);
+            check(pixel(&pixels, 48, 48), [0, 255, 255, 255]);
+        }
+
+        // Flip mirrors within the selected region, not the full sheet.
+        let flipped = with_region(
+            Sprite2d {
+                flip_x: true,
+                ..base
+            },
+            [0, 0],
+            [2, 2],
+        );
+        let pixels = render(&[flipped]);
+        check(pixel(&pixels, 16, 16), [0, 255, 0, 255]);
+        check(pixel(&pixels, 48, 16), [255, 0, 0, 255]);
+        check(pixel(&pixels, 16, 48), [0, 255, 255, 255]);
+        check(pixel(&pixels, 48, 48), [255, 255, 0, 255]);
+
+        // A nonzero origin selects different cells by column and by row.
+        let pixels = render(&[with_region(base, [2, 0], [2, 1])]);
+        for y in [8, 32, 56] {
+            check(pixel(&pixels, 16, y), [0, 0, 255, 255]);
+            check(pixel(&pixels, 48, y), [255, 255, 255, 255]);
+        }
+        let pixels = render(&[with_region(base, [0, 1], [2, 1])]);
+        for y in [8, 32, 56] {
+            check(pixel(&pixels, 16, y), [255, 255, 0, 255]);
+            check(pixel(&pixels, 48, y), [0, 255, 255, 255]);
+        }
+
+        // A one-texel region samples only its center, including with Linear filtering.
+        for filter in [TextureFilter::Nearest, TextureFilter::Linear] {
+            let pixels = render(&[with_region(Sprite2d { filter, ..base }, [1, 0], [1, 1])]);
+            for y in [0, 1, 16, 31, 32, 47, 62, 63] {
+                for x in [0, 1, 16, 31, 32, 47, 62, 63] {
+                    check(pixel(&pixels, x, y), [0, 255, 0, 255]);
+                }
+            }
+        }
+
+        // Linear filtering clamps to the first and last texel centers of the region,
+        // so adjacent red/white and bottom-row cells cannot tint the green-blue pair.
+        let pixels = render(&[with_region(
+            Sprite2d {
+                filter: TextureFilter::Linear,
+                ..base
+            },
+            [1, 0],
+            [2, 1],
+        )]);
+        check(pixel(&pixels, 0, 32), [0, 255, 0, 255]);
+        check(pixel(&pixels, 63, 32), [0, 0, 255, 255]);
+        for x in 0..64 {
+            assert_eq!(
+                pixel(&pixels, x, 32)[0],
+                0,
+                "horizontal neighbor bleed at {x}"
+            );
+        }
+        for x in [0, 16, 48, 63] {
+            let center = pixel(&pixels, x, 32);
+            assert_eq!(pixel(&pixels, x, 0), center);
+            assert_eq!(pixel(&pixels, x, 63), center);
+        }
+
+        // Translucent regions compose over earlier draws in list order.
+        let blue = with_region(base, [2, 0], [1, 1]);
+        let half_red = with_region(base, [3, 1], [1, 1]);
+        let pixels = render(&[blue, half_red]);
+        for (x, y) in [(0, 0), (32, 32), (63, 63)] {
+            check(pixel(&pixels, x, y), [188, 0, 188, 255]);
+        }
+        let pixels = render(&[half_red, blue]);
+        check(pixel(&pixels, 32, 32), [0, 0, 255, 255]);
+        let pixels = render(&[half_red]);
+        check(pixel(&pixels, 32, 32), [188, 0, 0, 255]);
+
+        // Full images and regions share one list, and list order decides occlusion.
+        let left = Transform2d::from_columns([[1.0, 0.0], [0.0, 2.0], [-0.5, 0.0]]);
+        let right = Transform2d::from_columns([[1.0, 0.0], [0.0, 2.0], [0.5, 0.0]]);
+        let full_left = SpriteDraw2d {
+            sprite: Sprite2d {
+                transform: left,
+                ..base
+            },
+            region: None,
+        };
+        let blue_left = with_region(
+            Sprite2d {
+                transform: left,
+                ..base
+            },
+            [2, 0],
+            [1, 1],
+        );
+        let region_right = with_region(
+            Sprite2d {
+                transform: right,
+                ..base
+            },
+            [1, 0],
+            [2, 1],
+        );
+        let pixels = render(&[full_left, region_right]);
+        check(pixel(&pixels, 4, 16), [255, 0, 0, 255]);
+        check(pixel(&pixels, 12, 16), [0, 255, 0, 255]);
+        check(pixel(&pixels, 20, 16), [0, 0, 255, 255]);
+        check(pixel(&pixels, 28, 16), [255, 255, 255, 255]);
+        check(pixel(&pixels, 4, 48), [255, 255, 0, 255]);
+        check(pixel(&pixels, 28, 48), [188, 0, 0, 255]);
+        check(pixel(&pixels, 40, 32), [0, 255, 0, 255]);
+        check(pixel(&pixels, 56, 32), [0, 0, 255, 255]);
+        let pixels = render(&[full_left, blue_left]);
+        check(pixel(&pixels, 4, 16), [0, 0, 255, 255]);
+        let pixels = render(&[blue_left, full_left]);
+        check(pixel(&pixels, 4, 16), [255, 0, 0, 255]);
+        check(pixel(&pixels, 4, 48), [255, 255, 0, 255]);
+
+        // The registered dimensions stay available for validation after the upload.
+        assert!(matches!(
+            sprites.set_draws(&[with_region(base, [3, 0], [2, 1])]),
+            Err(ViewError::InvalidSpriteRegion { index: 0 })
+        ));
+        assert!(matches!(
+            sprites.set_draws(&[with_region(base, [0, 0], [0, 1])]),
+            Err(ViewError::InvalidSpriteRegion { index: 0 })
+        ));
+    }
+
+    #[test]
     #[ignore = "requires a native graphics adapter and the teaching chart from the checkout"]
     fn samples_the_texture_chart_and_preserves_rgb_replacement() {
         use crate::{TextureAddress, TextureColorSpace, TextureFilter, TexturedVertex};

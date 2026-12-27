@@ -23,7 +23,8 @@ The preparation script runs the [production smoke tests](web/test/production.tes
 From the staged `web` directory, use `npm test` to repeat them after building.
 The tests cover each packaged WebAssembly entry point under the deployment
 prefix, mesh uploads and draw order, the two-sampler contract, the editable
-fragment material contract, disposal, and missing-WebGPU diagnostics.
+fragment material contract, sprite regions, disposal, and missing-WebGPU
+diagnostics.
 With a native adapter, run the quad readback from the staging directory.
 
 ```sh

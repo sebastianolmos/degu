@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Sprite2d, SpriteAlpha, SpriteImageId, TextureAddress, TextureFilter, TextureImage,
+    SpriteAlpha, SpriteDraw2d, SpriteImageId, TextureAddress, TextureFilter, TextureImage,
     TextureSampling, TexturedMesh, TexturedVertex,
     texture_draw::{
         TextureBuffers, texture_layout, texture_sampler, textured_pipeline, upload_image,
@@ -23,6 +23,7 @@ fn unit_quad() -> TexturedMesh {
 pub(crate) enum SpriteImage {
     Pending(TextureImage),
     Uploaded {
+        size: [u32; 2],
         view: wgpu::TextureView,
         nearest: Option<wgpu::BindGroup>,
         linear: Option<wgpu::BindGroup>,
@@ -30,6 +31,13 @@ pub(crate) enum SpriteImage {
 }
 
 impl SpriteImage {
+    pub(crate) fn size(&self) -> [u32; 2] {
+        match self {
+            Self::Pending(image) => image.size(),
+            Self::Uploaded { size, .. } => *size,
+        }
+    }
+
     fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -39,6 +47,7 @@ impl SpriteImage {
         sampler: &wgpu::Sampler,
     ) {
         if let Self::Pending(image) = self {
+            let size = image.size();
             image.premultiply_for_sprite();
             let texture = upload_image(device, queue, image);
             let view = texture.create_view(&wgpu::TextureViewDescriptor {
@@ -46,6 +55,7 @@ impl SpriteImage {
                 ..Default::default()
             });
             *self = Self::Uploaded {
+                size,
                 view,
                 nearest: None,
                 linear: None,
@@ -55,6 +65,7 @@ impl SpriteImage {
             view,
             nearest,
             linear,
+            ..
         } = self
         else {
             unreachable!()
@@ -97,8 +108,9 @@ impl SpriteImage {
     }
 }
 
-// WGSL packs tint.xyz at offset 0 and flip_x at byte 12 in a single 16-byte uniform.
-type Parameters = [f32; 4];
+// WGSL packs tint.xyz, flip_x, the normalized region origin and size, and the
+// texel-center clamp bounds into three 16-byte rows.
+type Parameters = [f32; 12];
 
 struct SpriteSlot {
     transform: DrawTransform,
@@ -136,14 +148,39 @@ impl SpriteSlot {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         pipelines: &VertexColorPipelines,
-        draw: &Sprite2d,
+        draw: &SpriteDraw2d,
+        [width, height]: [u32; 2],
     ) {
+        let sprite = &draw.sprite;
         self.transform
-            .set(draw.transform)
+            .set(sprite.transform)
             .expect("validated sprite transform");
         self.transform.prepare(device, queue, pipelines);
-        let [r, g, b] = draw.tint;
-        let parameters = [r, g, b, f32::from(draw.flip_x)];
+        let [x, y, w, h] = draw.region.map_or([0, 0, width, height], |region| {
+            [
+                region.origin[0],
+                region.origin[1],
+                region.size[0],
+                region.size[1],
+            ]
+        });
+        let [width, height] = [width as f32, height as f32];
+        let [x, y, w, h] = [x as f32, y as f32, w as f32, h as f32];
+        let [r, g, b] = sprite.tint;
+        let parameters = [
+            r,
+            g,
+            b,
+            f32::from(sprite.flip_x),
+            x / width,
+            y / height,
+            w / width,
+            h / height,
+            (x + 0.5) / width,
+            (y + 0.5) / height,
+            (x + w - 0.5) / width,
+            (y + h - 0.5) / height,
+        ];
         if self.previous != Some(parameters) {
             let bytes = parameters.map(f32::to_le_bytes);
             queue.write_buffer(&self.buffer, 0, bytes.as_flattened());
@@ -207,12 +244,13 @@ impl SpriteRenderer {
         pipelines: &VertexColorPipelines,
         format: wgpu::TextureFormat,
         images: &mut BTreeMap<SpriteImageId, SpriteImage>,
-        draws: &[Sprite2d],
+        draws: &[SpriteDraw2d],
     ) {
         self.slots
             .resize_with(draws.len(), || SpriteSlot::new(device, &self.parameters));
         for (slot, draw) in self.slots.iter_mut().zip(draws) {
-            let (pipeline, entry, blend) = match draw.alpha {
+            let sprite = &draw.sprite;
+            let (pipeline, entry, blend) = match sprite.alpha {
                 SpriteAlpha::Blend => (
                     &mut self.blend,
                     "blend",
@@ -237,7 +275,7 @@ impl SpriteRenderer {
                     ),
                 ));
             }
-            let sampler = match draw.filter {
+            let sampler = match sprite.filter {
                 TextureFilter::Nearest => &mut self.nearest,
                 TextureFilter::Linear => &mut self.linear,
             }
@@ -246,15 +284,16 @@ impl SpriteRenderer {
                     device,
                     TextureSampling {
                         address: TextureAddress::Clamp,
-                        filter: draw.filter,
+                        filter: sprite.filter,
                     },
                 )
             });
-            images
-                .get_mut(&draw.image)
-                .expect("registered sprite image")
-                .prepare(device, queue, &self.images, draw.filter, sampler);
-            slot.prepare(device, queue, pipelines, draw);
+            let image = images
+                .get_mut(&sprite.image)
+                .expect("registered sprite image");
+            image.prepare(device, queue, &self.images, sprite.filter, sampler);
+            let size = image.size();
+            slot.prepare(device, queue, pipelines, draw, size);
         }
     }
 
@@ -262,17 +301,18 @@ impl SpriteRenderer {
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         images: &BTreeMap<SpriteImageId, SpriteImage>,
-        draws: &[Sprite2d],
+        draws: &[SpriteDraw2d],
     ) {
         // The list itself is the compositing order, even across pipeline changes.
         for (slot, draw) in self.slots.iter().zip(draws) {
-            let pipeline = match draw.alpha {
+            let sprite = &draw.sprite;
+            let pipeline = match sprite.alpha {
                 SpriteAlpha::Blend => &self.blend,
                 SpriteAlpha::Cutout => &self.cutout,
             };
             pass.set_pipeline(&pipeline.as_ref().expect("prepared sprite pipeline").1);
             slot.transform.bind(pass);
-            pass.set_bind_group(1, images[&draw.image].binding(draw.filter), &[]);
+            pass.set_bind_group(1, images[&sprite.image].binding(sprite.filter), &[]);
             pass.set_bind_group(2, &slot.binding, &[]);
             self.quad.draw(pass);
         }

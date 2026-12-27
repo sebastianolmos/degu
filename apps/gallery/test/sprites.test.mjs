@@ -39,7 +39,13 @@ test("sprites share an upload and quad, keep independent parameters and preserve
   assert.deepEqual(gpu.draws, Array(3).fill(["triangle-list", 6]));
   assert.deepEqual(gpu.drawTransforms.map((m) => m[8]), [-0.25, 0.25, -0.25]);
   const first = gpu.drawBindings.slice();
-  assert.deepEqual(first.map((d) => d.sprite), [[1, 0, 0, 0], [0, 0.5, 1, 1], [1, 0, 0, 0]]);
+  assert.deepEqual(first.map((d) => d.sprite.slice(0, 4)), [[1, 0, 0, 0], [0, 0.5, 1, 1], [1, 0, 0, 0]]);
+  // The 2 × 1 image maps the full region and clamps to both texel centers on X and the only center on Y.
+  assert.deepEqual(first[0].sprite, [
+    1, 0, 0, 0,
+    0, 0, 1, 1,
+    0.25, 0.5, 0.75, 0.5,
+  ]);
   for (const key of ["vertex", "index"]) assert.equal(new Set(first.map((d) => d[key])).size, 1);
   for (const key of ["uniform", "spriteBuffer"]) assert.equal(new Set(first.map((d) => d[key])).size, 3);
   assert.deepEqual(first.map((d) => d.pipeline.entry), ["blend", "cutout", "blend"]);
@@ -71,7 +77,7 @@ test("sprites share an upload and quad, keep independent parameters and preserve
   view.resize(128, 64);
   view.draw();
   const last = gpu.drawBindings.slice(-2);
-  assert.deepEqual(last.map((d) => d.sprite), [[1, 0.5, 1, 1], [1, 0, 0, 0]]);
+  assert.deepEqual(last.map((d) => d.sprite.slice(0, 4)), [[1, 0.5, 1, 1], [1, 0, 0, 0]]);
   assert.deepEqual(gpu.drawTransforms.slice(-2).map((m) => m[8]), [0.25, 0.75]);
   assert.equal(last[0].material, first[1].material);
   assert.equal(last[1].pipeline, first[0].pipeline);
@@ -195,4 +201,105 @@ test("sprites coexist with a pending main texture, RGB placements, clipping and 
   view.draw();
   assert.equal(gpu.draws.length, before + 3);
   assert.equal(gpu.textureUploads.length, 2);
+});
+
+test("sprite regions share one upload and update only parameters when a region changes", async (t) => {
+  const gpu = recordWebGpu();
+  const view = await createView(gpu.canvas, clear);
+  t.after(() => view.dispose());
+  view.resize(64, 64);
+  const image = view.registerSpriteImage(png);
+  const left = { ...sprite(image, -0.25), region: { origin: [0, 0], size: [1, 1] } };
+  const right = { ...sprite(image, 0.25), filter: "nearest", region: { origin: [1, 0], size: [1, 1] } };
+  const whole = { ...sprite(image, 0), filter: "nearest" };
+  view.setSprites([left, right, whole]);
+  view.draw();
+
+  assert.equal(gpu.textureUploads.length, 1);
+  assert.deepEqual(gpu.drawBindings.map((d) => d.sprite.slice(4)), [
+    [0, 0, 0.5, 1, 0.25, 0.5, 0.25, 0.5],
+    [0.5, 0, 0.5, 1, 0.75, 0.5, 0.75, 0.5],
+    [0, 0, 1, 1, 0.25, 0.5, 0.75, 0.5],
+  ]);
+  const uploads = gpu.textureUploads.length;
+  const pipelines = gpu.pipelines.length;
+  const quad = gpu.buffers.filter((buffer) =>
+    buffer.label === "Textured vertices" || buffer.label === "Textured triangle indices");
+  const writes = gpu.spriteWrites.length;
+  const before = gpu.draws.length;
+
+  view.setSprites([{ ...left, region: { origin: [1, 0], size: [1, 1] } }, right, whole]);
+  view.draw();
+  assert.equal(gpu.draws.length, before + 3);
+  assert.equal(gpu.textureUploads.length, uploads);
+  assert.equal(gpu.pipelines.length, pipelines);
+  assert.deepEqual(gpu.buffers.filter((buffer) =>
+    buffer.label === "Textured vertices" || buffer.label === "Textured triangle indices"), quad);
+  assert.equal(gpu.spriteWrites.length, writes + 1);
+  assert.deepEqual(gpu.drawBindings.slice(-3).map((d) => d.sprite.slice(4)), [
+    [0.5, 0, 0.5, 1, 0.75, 0.5, 0.75, 0.5],
+    [0.5, 0, 0.5, 1, 0.75, 0.5, 0.75, 0.5],
+    [0, 0, 1, 1, 0.25, 0.5, 0.75, 0.5],
+  ]);
+});
+
+test("sprite regions reject invalid rectangles atomically and share image ownership", async (t) => {
+  const gpu = recordWebGpu();
+  const view = await createView(gpu.canvas, clear);
+  const other = await createView(gpu.canvas, clear);
+  t.after(() => { view.dispose(); other.dispose(); });
+  view.resize(64, 64);
+  const image = view.registerSpriteImage(png);
+  const extra = view.registerSpriteImage(png);
+  const foreign = other.registerSpriteImage(png);
+  const original = { ...sprite(image), region: { origin: [0, 0], size: [1, 1] } };
+  view.setSprites([original]);
+
+  for (const region of [
+    { origin: [0, 0], size: [0, 1] },
+    { origin: [0, 0], size: [1, 0] },
+    { origin: [2, 0], size: [1, 1] },
+    { origin: [1, 0], size: [2, 1] },
+    { origin: [0, 1], size: [1, 1] },
+    { origin: [0xffffffff, 0], size: [1, 1] },
+    { origin: [0, 0xffffffff], size: [1, 1] },
+    { origin: [-1, 0], size: [1, 1] },
+    { origin: [0.5, 0], size: [1, 1] },
+    { origin: [NaN, 0], size: [1, 1] },
+    { origin: [Infinity, 0], size: [1, 1] },
+    { origin: [0, 0], size: [Infinity, 1] },
+    { origin: [0, 0], size: [0x100000000, 1] },
+    { origin: [0], size: [1, 1] },
+    { origin: [0, 0], size: [1] },
+    { origin: ["0", 0], size: [1, 1] },
+    {},
+    null,
+  ]) {
+    assert.throws(
+      () => view.setSprites([sprite(extra, 0.5), { ...original, region }]),
+      error("INVALID_SPRITE_REGION"),
+      JSON.stringify(region),
+    );
+  }
+  assert.throws(() => view.setSprites([
+    sprite(extra, 0.5),
+    { ...original, image: foreign },
+  ]), error("INVALID_SPRITE_IMAGE_ID"));
+
+  view.draw();
+  assert.equal(gpu.draws.length, 1);
+  assert.equal(gpu.textureUploads.length, 1);
+  assert.equal(gpu.drawTransforms.at(-1)[8], 0);
+  assert.deepEqual(gpu.drawBindings[0].sprite.slice(4), [0, 0, 0.5, 1, 0.25, 0.5, 0.25, 0.5]);
+
+  assert.throws(() => view.releaseSpriteImage(image), error("SPRITE_IMAGE_IN_USE"));
+  view.releaseSpriteImage(extra);
+  assert.throws(() => view.setSprites([{ ...original, image: extra }]),
+    error("INVALID_SPRITE_IMAGE_ID"));
+  view.draw();
+  assert.equal(gpu.draws.length, 2);
+  assert.equal(gpu.textureUploads.length, 1);
+  view.setSprites([]);
+  view.releaseSpriteImage(image);
+  assert.throws(() => view.setSprites([original]), error("INVALID_SPRITE_IMAGE_ID"));
 });

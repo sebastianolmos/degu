@@ -200,6 +200,31 @@ The [Rust and TypeScript sprite examples](textures.md#sprite-examples)
 draw two overlapping quads from one image. Reverse their order, reflect
 one and compare partial transparency with a cutout.
 
+## Sprite regions · 021
+
+Select a half-open pixel rectangle from a registered sheet with `SpriteDraw2d`
+and `set_sprite_draws` in Rust or the optional `region` field on `Sprite2d` in
+TypeScript. The [region contract and full examples](textures.md#sprite-regions--021)
+cover bounds validation, local flipping, texel-center clamping and mixing full
+images with regions.
+
+```rust
+use degu_gfx::{PixelRect, SpriteDraw2d};
+
+let frame = PixelRect { origin: [32, 0], size: [32, 32] };
+view.set_sprite_draws(&[
+    SpriteDraw2d { sprite, region: None },
+    SpriteDraw2d { sprite, region: Some(frame) },
+])?;
+view.draw(|| {})?;
+```
+
+```ts
+const frame = { origin: [32, 0], size: [32, 32] } as const;
+view.setSprites([sprite, { ...sprite, region: frame }]);
+view.draw();
+```
+
 ## 2D inspection
 
 On a mounted view with main geometry, apply the same world-to-clip correction
