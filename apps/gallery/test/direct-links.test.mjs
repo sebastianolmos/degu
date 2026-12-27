@@ -7,6 +7,7 @@ import test, { after, before, beforeEach } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "vite";
 import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
+import collisionCircles from "../../../demos/shared/collision-circles.json" with { type: "json" };
 import fragmentLabExamples from "../../../demos/shared/fragment-lab-examples.json" with { type: "json" };
 import scrollingLayers from "../../../demos/shared/scrolling-layers.json" with { type: "json" };
 import { isolateBrowserGlobals, recordWebGpu } from "../test-support/webgpu.mjs";
@@ -102,13 +103,16 @@ for (const { key, title, clients } of catalog) {
       if (key === "orthographic-view") Object.assign(rect, { width: 960, height: 600 });
       if (key === "minimal-inspector") Object.assign(rect, { width: 640, height: 480 });
       if (["two-samplers", "water-on-a-quad", "fragment-lab", "atlas-playback"].includes(key)) Object.assign(rect, { width: 256, height: 128 });
-      if (key === "scrolling-layers") Object.assign(rect, { width: 480, height: 270 });
+      if (key === "scrolling-layers" || key === "collision-circles") {
+        Object.assign(rect, { width: 480, height: 270 });
+      }
       if (["input-recovery", "orthographic-view", "minimal-inspector", "independent-clocks",
         "two-samplers", "water-on-a-quad", "fragment-lab", "atlas-playback",
-        "scrolling-layers"].includes(key)) {
+        "scrolling-layers", "collision-circles"].includes(key)) {
         canvas.getBoundingClientRect = () => rect;
       }
       const textureCount = gpu.textureUploads.length;
+      const colliderUploadCount = gpu.colliderVertexUploads.length;
       await open(1);
       assert.equal(document.title, `DEGU | ${title}`);
       if (key === "sprites-and-alpha") await new Promise(setImmediate);
@@ -128,6 +132,12 @@ for (const { key, title, clients } of catalog) {
         for (let turn = 0; turn < 20; turn++) {
           await new Promise(setImmediate);
           if (!after.querySelector("#scrolling-layers-speed").disabled) break;
+        }
+      }
+      if (key === "collision-circles") {
+        for (let turn = 0; turn < 20; turn++) {
+          await new Promise(setImmediate);
+          if (!after.querySelector("#collision-circles-distance").disabled) break;
         }
       }
       const firstPass = gpu.clearColors.length;
@@ -342,6 +352,12 @@ for (const { key, title, clients } of catalog) {
           after, canvas, status, frame, frames, open, mode, rect,
           textureRequests, interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
           textureCount, initialStart: firstDraw,
+        });
+      } else if (key === "collision-circles") {
+        await verifyCollisionCircles(gpu, {
+          after, canvas, status, frame, frames, open, mode, rect,
+          textureRequests, interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
+          textureCount, initialStart: firstDraw, colliderUploadCount,
         });
       } else if (key === "scene-tree") {
         assert.equal(gpu.drawTransforms.length - firstDraw, 7);
@@ -1002,6 +1018,482 @@ async function verifyWaterOnAQuad(gpu, {
     for (const [index, resolve] of delayedResolvers.entries()) {
       resolve(new Response(delayedAssets[index].source));
     }
+    await settle();
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, drawsBefore);
+    assert.equal(gpu.textureUploads.length, uploadsBefore);
+    interceptTexture();
+  }
+}
+
+async function verifyCollisionCircles(gpu, {
+  after, canvas, status, frame, frames, open, mode, rect,
+  textureRequests, interceptTexture, textureCount, initialStart, colliderUploadCount,
+}) {
+  const prefix = "collision-circles";
+  const control = (id) => after.querySelector(`#${prefix}-${id}`);
+  const click = (id) => control(id).dispatchEvent(new Event("click"));
+  const change = (id, value, type = "change") => {
+    const element = control(id);
+    element.value = String(value);
+    element.dispatchEvent(new Event(type));
+  };
+  const settle = async (turns = 6) => {
+    for (let turn = 0; turn < turns; turn++) await new Promise(setImmediate);
+  };
+  const state = () => control("state").textContent;
+  const announcement = () => control("announcement").textContent;
+  const ids = ["distance", "bounds", "circles", "bounds-overlap", "tangent", "circle-overlap", "reset"];
+  const labels = { separated: "Separated", tangent: "Tangent", overlapping: "Overlapping" };
+  const near = (actual, expected, label, tolerance = 1e-4) => {
+    assert.ok(Math.abs(actual - expected) <= tolerance,
+      `${label}: ${actual} != ${expected}`);
+  };
+  const stateText = (distance, contact) =>
+    `Distance ${distance} \u00b7 Sum of radii 44 \u00b7 ${contact}`;
+  const overlays = (upload) => {
+    const result = [];
+    for (let index = 0; index < upload.length; index += 6) {
+      result.push({ position: upload.slice(index, index + 2), color: upload.slice(index + 2, index + 6) });
+    }
+    return result;
+  };
+  const drawable = () => [
+    Math.round(rect.width * window.devicePixelRatio),
+    Math.round(rect.height * window.devicePixelRatio),
+  ];
+  const expectedClip = ([width, height]) => {
+    const logical = collisionCircles.logicalSize;
+    const fit = Math.min(width / logical[0], height / logical[1]);
+    const fitted = [logical[0] * fit, logical[1] * fit];
+    const axis = (extent, span) => {
+      const start = Math.ceil((extent - span) * 0.5 - 0.5) || 0;
+      const end = Math.ceil((extent + span) * 0.5 - 0.5);
+      return [start, end - start];
+    };
+    const [originX, widthPx] = axis(width, fitted[0]);
+    const [originY, heightPx] = axis(height, fitted[1]);
+    return { origin: [originX, originY], size: [widthPx, heightPx], ppu: fit };
+  };
+  const snapshot = () => ({
+    draws: gpu.draws.length,
+    transforms: gpu.drawTransforms.length,
+    bindings: gpu.drawBindings.length,
+    scissors: gpu.scissors.length,
+    uploads: gpu.colliderVertexUploads.length,
+  });
+  const captured = (before) => ({
+    draws: gpu.draws.slice(before.draws),
+    transforms: gpu.drawTransforms.slice(before.transforms),
+    bindings: gpu.drawBindings.slice(before.bindings),
+    scissors: gpu.scissors.slice(before.scissors),
+    uploads: gpu.colliderVertexUploads.slice(before.uploads),
+  });
+  const transformParts = (transform) => ({
+    sx: transform[0], sy: transform[5], tx: transform[8], ty: transform[9],
+  });
+  const checkWorld = (data, size, label) => {
+    const clip = expectedClip(size);
+    const [width, height] = size;
+    assert.equal(data.draws.length, data.transforms.length, `${label}: one transform per draw`);
+    assert.equal(data.bindings.length, data.transforms.length, `${label}: one binding per draw`);
+    const board = data.bindings.findIndex((binding) => binding.vertex.label === "Vertex colors and positions");
+    assert.equal(board, 0, `${label}: board first`);
+    const world = data.transforms[board];
+    const { sx, sy, tx, ty } = transformParts(world);
+    const ppu = clip.ppu;
+    near(sx * width / 2, ppu, `${label}: uniform X scale`);
+    near(sy * height / 2, ppu, `${label}: uniform Y scale`);
+    near(tx, 0, `${label}: centered X`);
+    near(ty, 0, `${label}: centered Y`);
+    assert.deepEqual(data.scissors.at(-1),
+      [clip.origin[0], clip.origin[1], clip.size[0], clip.size[1]], `${label}: scene clip`);
+    const sprites = data.bindings
+      .map((binding, index) => ({ binding, index }))
+      .filter(({ binding }) => binding.vertex.label === "Textured vertices");
+    assert.equal(sprites.length, 2, `${label}: two sprites`);
+    const [left, right] = sprites;
+    const [leftSize, rightSize] = collisionCircles.spriteSizes;
+    const leftCenterX = collisionCircles.leftCenter[0] * sx + tx;
+    const rightCenterX = (collisionCircles.leftCenter[0] + collisionCircles.initial.distance) * sx + tx;
+    const leftTransform = data.transforms[left.index];
+    const rightTransform = data.transforms[right.index];
+    near(leftTransform[0], leftSize[0] * sx, `${label}: left sprite X scale`);
+    near(leftTransform[5], leftSize[1] * sy, `${label}: left sprite Y scale`);
+    near(leftTransform[8], leftCenterX, `${label}: left sprite X`);
+    near(leftTransform[9], 0, `${label}: left sprite Y`);
+    near(rightTransform[0], rightSize[0] * sx, `${label}: right sprite X scale`);
+    near(rightTransform[5], rightSize[1] * sy, `${label}: right sprite Y scale`);
+    near(rightTransform[8], rightCenterX, `${label}: initial right sprite X`);
+    near(rightTransform[9], 0, `${label}: right sprite Y`);
+    const overlayBindings = data.bindings.filter((binding) =>
+      binding.vertex.label === "Collider overlay vertices");
+    for (const binding of overlayBindings) {
+      assert.deepEqual(binding.uniform.transform, world, `${label}: overlay shares camera`);
+    }
+    return { clip, world, board, sprites, overlayBindings };
+  };
+  const verifyFrame = (before, expectedDistance, options = {}) => {
+    const { bounds = true, circles = true, contact, trigger = () => {} } = options;
+    const label = options.label ?? `${expectedDistance}`;
+    trigger();
+    frame(options.time ?? 1000);
+    const data = captured(before);
+    const size = drawable();
+    const clip = expectedClip(size);
+    const [width, height] = size;
+    const world = data.transforms[0];
+    const { sx, sy, tx, ty } = transformParts(world);
+    near(sx * width / 2, clip.ppu, `${label}: uniform X scale`);
+    near(sy * height / 2, clip.ppu, `${label}: uniform Y scale`);
+    near(tx, 0, `${label}: centered X`);
+    near(ty, 0, `${label}: centered Y`);
+    assert.deepEqual(data.scissors.at(-1),
+      [clip.origin[0], clip.origin[1], clip.size[0], clip.size[1]], `${label}: scene clip`);
+    const expectedDraws = [["triangle-list", 6], ["triangle-list", 6], ["triangle-list", 6]];
+    if (circles) expectedDraws.push(["triangle-list", 192], ["triangle-list", 192]);
+    if (bounds) expectedDraws.push(["line-list", 8], ["line-list", 8]);
+    assert.deepEqual(data.draws, expectedDraws, `${label}: board, sprites, circles, bounds`);
+    const spriteBindings = data.bindings.filter((binding) =>
+      binding.vertex.label === "Textured vertices");
+    assert.equal(spriteBindings.length, 2, `${label}: two sprites`);
+    assert.equal(spriteBindings[0].material, spriteBindings[1].material, `${label}: shared image`);
+    assert.equal(spriteBindings[0].vertex, spriteBindings[1].vertex, `${label}: shared quad`);
+    assert.equal(spriteBindings[0].index, spriteBindings[1].index, `${label}: shared indices`);
+    assert.equal(spriteBindings[0].pipeline, spriteBindings[1].pipeline, `${label}: shared pipeline`);
+    assert.equal(spriteBindings[0].pipeline.entry, "blend", `${label}: sprite blend`);
+    assert.equal(spriteBindings[0].material.entries[1].resource.magFilter, "linear", `${label}: linear fish`);
+    assert.equal(spriteBindings[0].material.entries[1].resource.addressModeU, "clamp-to-edge",
+      `${label}: sprite clamp`);
+    assert.equal(spriteBindings[0].material.entries[0].resource.format, "rgba8unorm-srgb",
+      `${label}: sRGB fish view`);
+    assert.deepEqual(spriteBindings.map((binding) => binding.sprite[3]), [0, 1],
+      `${label}: right fish mirrored`);
+    const leftTint = collisionCircles.colors.tints[0].map(Math.fround);
+    const rightTint = collisionCircles.colors.tints[1].map(Math.fround);
+    assert.deepEqual(spriteBindings[0].sprite.slice(0, 3), leftTint, `${label}: left tint`);
+    assert.deepEqual(spriteBindings[1].sprite.slice(0, 3), rightTint, `${label}: right tint`);
+    const [leftSize, rightSize] = collisionCircles.spriteSizes;
+    const leftTransform = data.transforms[1];
+    const rightTransform = data.transforms[2];
+    const rightCenter = collisionCircles.leftCenter[0] + expectedDistance;
+    near(leftTransform[0], leftSize[0] * sx, `${label}: left sprite X scale`);
+    near(leftTransform[5], leftSize[1] * sy, `${label}: left sprite Y scale`);
+    near(leftTransform[8], collisionCircles.leftCenter[0] * sx + tx, `${label}: left sprite X`);
+    near(leftTransform[9], 0, `${label}: left sprite Y`);
+    near(rightTransform[0], rightSize[0] * sx, `${label}: right sprite X scale`);
+    near(rightTransform[5], rightSize[1] * sy, `${label}: right sprite Y scale`);
+    near(rightTransform[8], rightCenter * sx + tx, `${label}: right sprite X`);
+    near(rightTransform[9], 0, `${label}: right sprite Y`);
+    const overlayBindings = data.bindings.filter((binding) =>
+      binding.vertex.label === "Collider overlay vertices");
+    assert.equal(overlayBindings.length, expectedDraws.length - 3, `${label}: overlay count`);
+    for (const binding of overlayBindings) {
+      assert.deepEqual(binding.uniform.transform, world, `${label}: overlay camera once`);
+    }
+    assert.equal(state(), stateText(expectedDistance, labels[contact]), `${label}: readout`);
+    if (data.uploads.length) {
+      const uploaded = overlays(data.uploads.at(-1));
+      const diskColor = contact === "separated"
+        ? collisionCircles.colors.separatedDisk : collisionCircles.colors.contactDisk;
+      let offset = 0;
+      if (circles) {
+        for (let index = 0; index < 2; index++) {
+          const centerX = collisionCircles.leftCenter[0] + (index === 1 ? expectedDistance : 0);
+          assert.deepEqual(uploaded[offset].position, [centerX, 0], `${label}: disk ${index} center`);
+          assert.deepEqual(uploaded[offset].color, diskColor.map(Math.fround),
+            `${label}: disk ${index} color`);
+          offset += 65;
+        }
+      }
+      if (bounds) {
+        const [leftSizeData, rightSizeData] = collisionCircles.spriteSizes;
+        for (let index = 0; index < 2; index++) {
+          const centerX = collisionCircles.leftCenter[0] + (index === 1 ? expectedDistance : 0);
+          const size = index === 0 ? leftSizeData : rightSizeData;
+          assert.deepEqual(uploaded[offset].position,
+            [centerX - size[0] / 2, size[1] / 2], `${label}: bounds ${index} corner`);
+          assert.deepEqual(uploaded[offset].color, collisionCircles.colors.bounds.map(Math.fround),
+            `${label}: bounds ${index} color`);
+          offset += 4;
+        }
+      }
+      assert.equal(offset, uploaded.length, `${label}: overlay geometry length`);
+    }
+    return { data };
+  };
+
+  // Initial mount uses one fish upload for both sprites and one image per view.
+  assert.match(canvas.attributes.get("aria-label"), /480 by 270.*bounds.*circles/i);
+  assert.equal(control("distance").min, "0");
+  assert.equal(control("distance").max, "160");
+  assert.equal(control("distance").step, "1");
+  assert.equal(control("distance").value, "112");
+  assert.equal(control("distance-value").textContent, "112");
+  assert.equal(control("distance-value").attributes.get("for"), `${prefix}-distance`);
+  assert.equal(control("bounds").checked, true);
+  assert.equal(control("circles").checked, true);
+  assert.equal(control("bounds-overlap").textContent, "Bounds overlap");
+  assert.equal(control("tangent").textContent, "Tangent");
+  assert.equal(control("circle-overlap").textContent, "Circle overlap");
+  assert.equal(control("reset").textContent, "Reset");
+  for (const id of ids) assert.equal(control(id).disabled, false);
+  assert.equal(state(), stateText(112, "Separated"));
+  assert.equal(announcement(), "");
+  assert.equal(gpu.textureUploads.length - textureCount, 1, "one shared fish upload");
+  assert.equal(gpu.textureUploads.at(-1).length, 160 * 96 * 4);
+  const initialData = {
+    draws: gpu.draws.slice(initialStart),
+    transforms: gpu.drawTransforms.slice(initialStart),
+    bindings: gpu.drawBindings.slice(initialStart),
+    scissors: gpu.scissors.slice(-1),
+    uploads: gpu.colliderVertexUploads.slice(colliderUploadCount),
+  };
+  assert.equal(initialData.draws.length, 7);
+  const initialCheck = checkWorld(initialData, drawable(), "initial");
+  assert.equal(initialData.uploads.length, 1, "initial overlay upload");
+  // The initial frame was already drawn by the top loop, so verify its contents directly.
+  assert.deepEqual(initialData.draws, [
+    ["triangle-list", 6], ["triangle-list", 6], ["triangle-list", 6],
+    ["triangle-list", 192], ["triangle-list", 192], ["line-list", 8], ["line-list", 8],
+  ]);
+  const initialSprites = initialCheck.sprites.map(({ index }) => initialData.bindings[index]);
+  assert.equal(initialSprites[0].material, initialSprites[1].material);
+  assert.equal(initialSprites[0].vertex, initialSprites[1].vertex);
+  assert.equal(initialSprites[0].pipeline, initialSprites[1].pipeline);
+  const frame0 = 1000;
+
+  // Distances, buttons and announcements follow the contact table.
+  let time = frame0;
+  const testDistance = (distance, contact, expectedAnnouncement, trigger) => {
+    const result = verifyFrame(snapshot(), distance, {
+      contact, time: time + 100, trigger,
+      label: `distance ${distance}`,
+    });
+    time += 100;
+    assert.equal(announcement(), expectedAnnouncement, `announcement at ${distance}`);
+    return result;
+  };
+  testDistance(70, "separated", "", () => change("distance", 70, "input"));
+  testDistance(45, "separated", "", () => change("distance", 45, "input"));
+  testDistance(44, "tangent", "Tangent.", () => change("distance", 44, "input"));
+  testDistance(43, "overlapping", "Overlapping.", () => change("distance", 43, "input"));
+  testDistance(32, "overlapping", "Overlapping.", () => click("circle-overlap"));
+  assert.equal(control("distance").value, "32");
+  testDistance(70, "separated", "Separated.", () => click("bounds-overlap"));
+  assert.equal(control("distance").value, "70");
+  testDistance(44, "tangent", "Tangent.", () => click("tangent"));
+  assert.equal(control("distance").value, "44");
+
+  // Slider invalid values preserve the accepted selection and do not announce.
+  control("distance").value = "161";
+  control("distance").dispatchEvent(new Event("input"));
+  frame(time += 100);
+  assert.equal(control("distance").value, "44");
+  assert.equal(control("distance-value").textContent, "44");
+  assert.equal(state(), stateText(44, "Tangent"));
+  assert.equal(announcement(), "Tangent.");
+  control("distance").value = "44.5";
+  control("distance").dispatchEvent(new Event("input"));
+  frame(time += 100);
+  assert.equal(control("distance").value, "44");
+  assert.equal(state(), stateText(44, "Tangent"));
+
+  // Reset restores 112 and both aids, and announces the contact change.
+  const beforeReset = snapshot();
+  verifyFrame(beforeReset, 112, {
+    bounds: true, circles: true, contact: "separated", time: time + 100,
+    label: "reset",
+    trigger: () => click("reset"),
+  });
+  time += 100;
+  assert.equal(control("distance").value, "112");
+  assert.equal(control("bounds").checked, true);
+  assert.equal(control("circles").checked, true);
+  assert.equal(announcement(), "Separated.");
+
+  // Visibility combinations keep the readout and announcements, changing only overlays.
+  const hiddenContact = "separated";
+  const hidden = verifyFrame(snapshot(), 112, {
+    bounds: true, circles: false, contact: hiddenContact, time: time + 100,
+    label: "bounds only",
+    trigger: () => {
+      control("circles").checked = false;
+      control("circles").dispatchEvent(new Event("change"));
+    },
+  });
+  time += 100;
+  assert.equal(state(), stateText(112, "Separated"));
+  assert.equal(announcement(), "Separated.");
+  assert.equal(hidden.data.uploads.length, 1);
+  verifyFrame(snapshot(), 112, {
+    bounds: false, circles: true, contact: hiddenContact, time: time + 100,
+    label: "circles only",
+    trigger: () => {
+      control("bounds").checked = false;
+      control("bounds").dispatchEvent(new Event("change"));
+      control("circles").checked = true;
+      control("circles").dispatchEvent(new Event("change"));
+    },
+  });
+  time += 100;
+  assert.equal(control("bounds").checked, false);
+  assert.equal(control("circles").checked, true);
+  const none = verifyFrame(snapshot(), 112, {
+    bounds: false, circles: false, contact: hiddenContact, time: time + 100,
+    label: "no aids",
+    trigger: () => {
+      control("circles").checked = false;
+      control("circles").dispatchEvent(new Event("change"));
+    },
+  });
+  time += 100;
+  assert.equal(none.data.uploads.length, 0, "clearing overlays does not rewrite geometry");
+  assert.equal(state(), stateText(112, "Separated"));
+  assert.equal(announcement(), "Separated.");
+  verifyFrame(snapshot(), 112, {
+    bounds: true, circles: true, contact: hiddenContact, time: time + 100,
+    label: "both aids restored",
+    trigger: () => {
+      control("bounds").checked = true;
+      control("bounds").dispatchEvent(new Event("change"));
+      control("circles").checked = true;
+      control("circles").dispatchEvent(new Event("change"));
+    },
+  });
+  time += 100;
+  control("distance").value = "32";
+  control("distance").dispatchEvent(new Event("input"));
+  verifyFrame(snapshot(), 32, {
+    bounds: true, circles: true, contact: "overlapping", time: time + 100,
+    label: "circle overlap",
+  });
+  time += 100;
+  assert.equal(state(), stateText(32, "Overlapping"));
+  assert.equal(announcement(), "Overlapping.");
+  const uploadsBeforeResize = gpu.colliderVertexUploads.length;
+  for (const [width, height, ratio, label] of [
+    [800, 270, 1, "wide"],
+    [270, 960, 1, "tall"],
+    [480, 270, 1.5, "density"],
+  ]) {
+    Object.assign(rect, { width, height });
+    window.devicePixelRatio = ratio;
+    window.dispatchEvent(new Event("resize"));
+    const before = snapshot();
+    const resized = verifyFrame(before, 32, {
+      bounds: true, circles: true, contact: "overlapping",
+      time: time + 100, label: `resize ${label}`,
+    });
+    time += 100;
+    assert.equal(gpu.colliderVertexUploads.length, uploadsBeforeResize,
+      `${label}: camera-only resize reuses overlay geometry`);
+    assert.equal(resized.data.draws.length, 7);
+    assert.equal(state(), stateText(32, "Overlapping"));
+    assert.equal(control("distance").value, "32");
+    assert.equal(control("bounds").checked, true);
+    assert.equal(control("circles").checked, true);
+  }
+  // Zero-size suspension keeps state and draws the last valid update after recovery.
+  Object.assign(rect, { width: 0, height: 270 });
+  window.devicePixelRatio = 1;
+  window.dispatchEvent(new Event("resize"));
+  const zeroDraws = gpu.draws.length;
+  const zeroUploads = gpu.colliderVertexUploads.length;
+  frame(time += 100, "Rendering paused at zero size.");
+  assert.equal(gpu.draws.length, zeroDraws);
+  assert.equal(frames.size, 0);
+  assert.equal(state(), stateText(32, "Overlapping"));
+  const beforeRecover = snapshot();
+  control("distance").value = "44";
+  control("distance").dispatchEvent(new Event("input"));
+  frame(time += 100, "Rendering paused at zero size.");
+  assert.equal(gpu.draws.length, zeroDraws);
+  assert.equal(control("distance").value, "44");
+  assert.equal(state(), stateText(44, "Tangent"));
+  Object.assign(rect, { width: 480, height: 270 });
+  window.dispatchEvent(new Event("resize"));
+  const recovered = verifyFrame(beforeRecover, 44, {
+    bounds: true, circles: true, contact: "tangent", time: time + 100,
+    label: "zero-size recovery",
+  });
+  time += 100;
+  assert.equal(recovered.data.uploads.length, 1, "recovery redraws the changed state");
+  assert.equal(gpu.colliderVertexUploads.length, zeroUploads + 1);
+  assert.equal(frames.size, 0);
+
+  // Remount starts in the initial state with one fresh image upload per view.
+  const uploadsBeforeRemount = gpu.textureUploads.length;
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(frames.size, 0);
+  for (const id of ids) assert.equal(control(id).disabled, true);
+  await open(2);
+  for (let turn = 0; turn < 20; turn++) {
+    await new Promise(setImmediate);
+    if (!control("distance").disabled) break;
+  }
+  const remountStart = snapshot();
+  frame(time += 100);
+  assert.equal(gpu.textureUploads.length, uploadsBeforeRemount + 1);
+  assert.equal(control("distance").value, "112");
+  assert.equal(control("bounds").checked, true);
+  assert.equal(control("circles").checked, true);
+  assert.equal(state(), stateText(112, "Separated"));
+  assert.equal(announcement(), "");
+  const remountData = captured(remountStart);
+  assert.equal(remountData.draws.length, 7);
+  checkWorld(remountData, drawable(), "remount");
+  assert.equal(frames.size, 0);
+
+  if (mode === "typescript") {
+    const serve = (asset) => new Response(asset.source);
+    window.dispatchEvent(new Event("pagehide"));
+    interceptTexture((asset) => asset.fileName.includes("sprites-and-alpha-fish")
+      ? new Response(null, { status: 404 }) : serve(asset));
+    const failedDraws = gpu.draws.length;
+    const failedUploads = gpu.textureUploads.length;
+    await open(3);
+    await settle();
+    assert.match(status.textContent, /fish image/);
+    assert.match(state(), /reopen/i);
+    for (const id of ids) assert.equal(control(id).disabled, true);
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, failedDraws);
+    assert.equal(gpu.textureUploads.length, failedUploads);
+
+    window.dispatchEvent(new Event("pagehide"));
+    interceptTexture((asset) => asset.fileName.includes("sprites-and-alpha-fish")
+      ? new Response(Uint8Array.of(0), { status: 200 }) : serve(asset));
+    await open(4);
+    await settle();
+    assert.match(status.textContent, /register the fish image/);
+    assert.match(state(), /reopen/i);
+    for (const id of ids) assert.equal(control(id).disabled, true);
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, failedDraws);
+    assert.equal(gpu.textureUploads.length, failedUploads);
+
+    window.dispatchEvent(new Event("pagehide"));
+    const delayedResolvers = [];
+    const delayedAssets = [];
+    interceptTexture((asset) => {
+      delayedAssets.push(asset);
+      return new Promise((resolve) => delayedResolvers.push(resolve));
+    });
+    const requestsBefore = textureRequests.length;
+    const drawsBefore = gpu.draws.length;
+    const uploadsBefore = gpu.textureUploads.length;
+    await open(5);
+    for (let turn = 0; turn < 5 && textureRequests.length < requestsBefore + 1; turn++) {
+      await new Promise(setImmediate);
+    }
+    assert.equal(textureRequests.length - requestsBefore, 1);
+    const pending = textureRequests.at(-1);
+    assert.match(pending.name, /sprites-and-alpha-fish\.png$/);
+    assert.equal(pending.signal.aborted, false);
+    window.dispatchEvent(new Event("pagehide"));
+    assert.equal(pending.signal.aborted, true);
+    delayedResolvers[0](new Response(delayedAssets[0].source));
     await settle();
     assert.equal(frames.size, 0);
     assert.equal(gpu.draws.length, drawsBefore);

@@ -23,7 +23,8 @@
     "./water-on-a-quad": "./src/scenes/water-on-a-quad.ts",
     "./fragment-lab": "./src/scenes/fragment-lab.ts",
     "./atlas-playback": "./src/scenes/atlas-playback.ts",
-    "./scrolling-layers": "./src/scenes/scrolling-layers.ts"
+    "./scrolling-layers": "./src/scenes/scrolling-layers.ts",
+    "./collision-circles": "./src/scenes/collision-circles.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
