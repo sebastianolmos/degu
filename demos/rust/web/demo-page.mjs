@@ -23,6 +23,7 @@ export const lessonPanels = new Map([
   ["atlas-playback", () => import("./lessons/atlas-playback.mjs")],
   ["scrolling-layers", () => import("./lessons/scrolling-layers.mjs")],
   ["collision-circles", () => import("./lessons/collision-circles.mjs")],
+  ["grayscale-transition", () => import("./lessons/grayscale-transition.mjs")],
 ]);
 
 export function loadLessonPanel(scene) {

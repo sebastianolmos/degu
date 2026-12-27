@@ -136,10 +136,13 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
   assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=scrolling-layers");
   index.query("#023");
   assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=collision-circles");
+  index.query("#024");
+  assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=grayscale-transition");
   index.query("");
   const otherTopic = index.topics.find((link) => link.textContent === "Other lessons");
   assert.deepEqual(open(otherTopic.href).cards().map(({ children }) => children[0].href),
-    ["?mode=typescript&scene=two-samplers", "?mode=typescript&scene=water-on-a-quad", "?mode=typescript&scene=atlas-playback"]);
+    ["?mode=typescript&scene=two-samplers", "?mode=typescript&scene=water-on-a-quad",
+      "?mode=typescript&scene=atlas-playback", "?mode=typescript&scene=grayscale-transition"]);
   index.query("animation");
   assert.equal(index.feedback(), "6 lessons");
   const topic = index.topics.find((link) => link.textContent === "Transforms and animation");

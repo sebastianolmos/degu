@@ -9,6 +9,7 @@ import { build } from "vite";
 import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
 import collisionCircles from "../../../demos/shared/collision-circles.json" with { type: "json" };
 import fragmentLabExamples from "../../../demos/shared/fragment-lab-examples.json" with { type: "json" };
+import grayscaleTransition from "../../../demos/shared/grayscale-transition.json" with { type: "json" };
 import scrollingLayers from "../../../demos/shared/scrolling-layers.json" with { type: "json" };
 import { isolateBrowserGlobals, recordWebGpu } from "../test-support/webgpu.mjs";
 import { lessonDom } from "../test-support/lesson-dom.mjs";
@@ -103,12 +104,13 @@ for (const { key, title, clients } of catalog) {
       if (key === "orthographic-view") Object.assign(rect, { width: 960, height: 600 });
       if (key === "minimal-inspector") Object.assign(rect, { width: 640, height: 480 });
       if (["two-samplers", "water-on-a-quad", "fragment-lab", "atlas-playback"].includes(key)) Object.assign(rect, { width: 256, height: 128 });
-      if (key === "scrolling-layers" || key === "collision-circles") {
+      if (key === "scrolling-layers" || key === "collision-circles" ||
+          key === "grayscale-transition") {
         Object.assign(rect, { width: 480, height: 270 });
       }
       if (["input-recovery", "orthographic-view", "minimal-inspector", "independent-clocks",
         "two-samplers", "water-on-a-quad", "fragment-lab", "atlas-playback",
-        "scrolling-layers", "collision-circles"].includes(key)) {
+        "scrolling-layers", "collision-circles", "grayscale-transition"].includes(key)) {
         canvas.getBoundingClientRect = () => rect;
       }
       const textureCount = gpu.textureUploads.length;
@@ -140,12 +142,18 @@ for (const { key, title, clients } of catalog) {
           if (!after.querySelector("#collision-circles-distance").disabled) break;
         }
       }
+      if (key === "grayscale-transition") {
+        for (let turn = 0; turn < 20; turn++) {
+          await new Promise(setImmediate);
+          if (!after.querySelector("#grayscale-transition-play").disabled) break;
+        }
+      }
       const firstPass = gpu.clearColors.length;
       const firstDraw = gpu.drawTransforms.length;
       const firstOverlay = gpu.overlays.length;
       frame(100);
       assert.equal(gpu.clearColors.length, firstPass + 1, String(search));
-      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha", "scene-tree", "moon-orbit", "water-on-a-quad", "atlas-playback", "scrolling-layers"].includes(key);
+      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha", "scene-tree", "moon-orbit", "water-on-a-quad", "atlas-playback", "scrolling-layers", "grayscale-transition"].includes(key);
       assert.equal(frames.size, animated ? 1 : 0);
       const hasExtent = ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"].includes(key);
       const extent = before.querySelector("#extent");
@@ -358,6 +366,12 @@ for (const { key, title, clients } of catalog) {
           after, canvas, status, frame, frames, open, mode, rect,
           textureRequests, interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
           textureCount, initialStart: firstDraw, colliderUploadCount,
+        });
+      } else if (key === "grayscale-transition") {
+        await verifyGrayscaleTransition(gpu, {
+          after, canvas, status, frame, frames, open, mode, rect,
+          textureRequests, interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
+          textureCount, initialStart: firstDraw,
         });
       } else if (key === "scene-tree") {
         assert.equal(gpu.drawTransforms.length - firstDraw, 7);
@@ -2255,6 +2269,686 @@ async function verifyScrollingLayers(gpu, {
     const pendingRequests = textureRequests.slice(requestsBefore);
     assert.ok(pendingRequests.every(({ name }) =>
       name.startsWith("scrolling-layers-") || name === "atlas-playback-degu.png"));
+    assert.ok(pendingRequests.every(({ signal }) => !signal.aborted));
+    window.dispatchEvent(new Event("pagehide"));
+    assert.ok(pendingRequests.every(({ signal }) => signal.aborted));
+    assert.equal(delayedResolvers.length, 5);
+    for (const [index, resolve] of delayedResolvers.entries()) {
+      resolve(new Response(delayedAssets[index].source));
+    }
+    await settle(6);
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, drawsBefore);
+    assert.equal(gpu.textureUploads.length, uploadsBefore);
+    interceptTexture();
+  }
+}
+
+async function verifyGrayscaleTransition(gpu, {
+  after, canvas, status, frame, frames, open, mode, rect,
+  textureRequests, interceptTexture, textureCount, initialStart,
+}) {
+  const control = (id) => after.querySelector(`#grayscale-transition-${id}`);
+  const click = (id) => control(id).dispatchEvent(new Event("click"));
+  const changeSlider = (value) => {
+    control("grayscale").value = String(value);
+    control("grayscale").dispatchEvent(new Event("input"));
+  };
+  const key = (keyName, extra = {}) => {
+    canvas.focus();
+    const event = Object.assign(new Event("keydown", { cancelable: true }), {
+      key: keyName, ...extra,
+    });
+    canvas.dispatchEvent(event);
+    return event;
+  };
+  const settle = async (turns = 4) => {
+    for (let turn = 0; turn < turns; turn++) await new Promise(setImmediate);
+  };
+  const state = () => control("state").textContent;
+  const announcement = () => control("announcement").textContent;
+  const ids = ["play", "pause", "grayscale", "reset"];
+  const near = (actual, expected, label, tolerance = 1e-5) => {
+    assert.ok(Math.abs(actual - expected) <= tolerance,
+      `${label}: ${actual} != ${expected}`);
+  };
+  const duration = grayscaleTransition.durationSeconds;
+  const banner = grayscaleTransition.banner;
+  const grayscaleControls = grayscaleTransition.controls;
+  const logical = scrollingLayers.logicalSize;
+  const tile = scrollingLayers.tile;
+  const atlas = scrollingLayers.atlas;
+  const indicators = scrollingLayers.indicators;
+  const layerSpeeds = scrollingLayers.layers.map((layer) => layer.speed);
+  const actor = scrollingLayers.actors[0];
+  const drawable = () => [
+    Math.round(rect.width * window.devicePixelRatio),
+    Math.round(rect.height * window.devicePixelRatio),
+  ];
+  const expectedClip = ([width, height]) => {
+    const fit = Math.min(width / logical[0], height / logical[1]);
+    const fitted = [logical[0] * fit, logical[1] * fit];
+    const axis = (extent, span) => {
+      const start = Math.ceil((extent - span) * 0.5 - 0.5) || 0;
+      const end = Math.ceil((extent + span) * 0.5 - 0.5);
+      return [start, end - start];
+    };
+    const [originX, widthPx] = axis(width, fitted[0]);
+    const [originY, heightPx] = axis(height, fitted[1]);
+    return { origin: [originX, originY], size: [widthPx, heightPx], ppu: fit };
+  };
+  const transformParts = (transform) => ({
+    sx: transform[0], sy: transform[5], tx: transform[8], ty: transform[9],
+  });
+  const pixelRect = (transform, [width, height]) => {
+    const { sx, sy, tx, ty } = transformParts(transform);
+    return [
+      (tx - sx / 2 + 1) * width / 2,
+      (1 - ty - sy / 2) * height / 2,
+      (tx + sx / 2 + 1) * width / 2,
+      (1 - ty + sy / 2) * height / 2,
+    ];
+  };
+  const expectedIndicatorRects = (referenceOrigin, ppu) => {
+    const contentWidth = indicators.items.reduce((sum, item) => sum + item.size[0], 0) +
+      indicators.gap * (indicators.items.length - 1);
+    const contentHeight = Math.max(...indicators.items.map((item) => item.size[1]));
+    const backdropWidth = 2 * indicators.padding + contentWidth;
+    const backdropHeight = 2 * indicators.padding + contentHeight;
+    const left = referenceOrigin[0] + indicators.margin * ppu;
+    const top = referenceOrigin[1] + indicators.margin * ppu;
+    const rects = [[left, top, left + backdropWidth * ppu, top + backdropHeight * ppu]];
+    let cursor = left + indicators.padding * ppu;
+    for (const item of indicators.items) {
+      const width = item.size[0] * ppu;
+      const height = item.size[1] * ppu;
+      const itemTop = top + (indicators.padding + (contentHeight - item.size[1]) * 0.5) * ppu;
+      rects.push([cursor, itemTop, cursor + width, itemTop + height]);
+      cursor += width + indicators.gap * ppu;
+    }
+    return rects;
+  };
+  const expectedBannerRects = (centerY, clip, ppu) => {
+    const centerX = clip.origin[0] + clip.size[0] * 0.5;
+    const centerYPx = clip.origin[1] + clip.size[1] * 0.5 - centerY * ppu;
+    const part = (center, size) => {
+      const x = centerX + center[0] * ppu;
+      const y = centerYPx - center[1] * ppu;
+      return [
+        x - size[0] * ppu * 0.5, y - size[1] * ppu * 0.5,
+        x + size[0] * ppu * 0.5, y + size[1] * ppu * 0.5,
+      ];
+    };
+    return [
+      { rect: part([0, 0], [banner.width, banner.height]), tint: banner.backdropColor },
+      ...banner.stripes.map((stripe) => ({
+        rect: part(stripe.center, stripe.size), tint: stripe.color,
+      })),
+    ];
+  };
+  const nearRect = (actual, expected, label, tolerance = 0.08) => {
+    for (let edge = 0; edge < 4; edge++) {
+      near(actual[edge], expected[edge], `${label}.${edge}`, tolerance);
+    }
+  };
+
+  const model = {
+    paused: false,
+    active: false,
+    transitionTime: 0,
+    completionAnnounced: false,
+    completions: 0,
+    phases: [0, 0, 0],
+    pathTime: 0,
+    framePosition: 0,
+    discard: false,
+  };
+  const progress = () => Math.min(1, Math.max(0, model.transitionTime / duration));
+  const grayscalePercent = () => Math.round(
+    grayscaleControls.grayscaleMin +
+    progress() * (grayscaleControls.grayscaleMax - grayscaleControls.grayscaleMin),
+  );
+  const modelState = () => {
+    if (model.paused) return "Paused";
+    if (!model.active) return "Ready";
+    return model.transitionTime + 1e-9 >= duration ? "Complete" : "Running";
+  };
+  const expectedState = () => `Grayscale ${grayscalePercent()}% \u00b7 ${modelState()}`;
+  const bannerCenterY = () => {
+    const rest = -logical[1] * 0.5 + banner.bottomMargin + banner.height * 0.5;
+    const start = -logical[1] * 0.5 - banner.height * 0.5;
+    if (model.transitionTime < banner.entrySeconds) {
+      const entered = Math.min(1, Math.max(0, model.transitionTime / banner.entrySeconds));
+      return start + (rest - start) * entered;
+    }
+    const phase = 2 * Math.PI * (model.transitionTime - banner.entrySeconds) /
+      banner.oscillationPeriodSeconds;
+    return rest + banner.oscillationAmplitude * Math.sin(phase);
+  };
+  const frameIndex = () => Math.min(Math.floor(model.framePosition), 5);
+  const actorCenter = () => {
+    const soleUnits = atlas.drawSize * atlas.soleRow / atlas.cell[1];
+    const offset = actor.amplitude * Math.sin(2 * Math.PI * model.pathTime / actor.period);
+    const centerFromTop = actor.feetY - soleUnits + atlas.drawSize * 0.5;
+    return [
+      actor.startX + offset - logical[0] * 0.5,
+      logical[1] * 0.5 - centerFromTop,
+    ];
+  };
+  const positiveMod = (value, period) => value - Math.floor(value / period) * period;
+  function simulate(delta) {
+    for (let index = 0; index < 3; index++) {
+      model.phases[index] = positiveMod(
+        model.phases[index] + layerSpeeds[index] * delta, tile.width,
+      );
+    }
+    model.pathTime += delta;
+    model.framePosition = positiveMod(model.framePosition + delta * atlas.fps, 6);
+    if (model.active) {
+      model.transitionTime += delta;
+      if (!model.completionAnnounced && model.transitionTime + 1e-9 >= duration) {
+        model.completions += 1;
+        model.completionAnnounced = true;
+      }
+    }
+  }
+  function modelAdvance(elapsed) {
+    if (model.paused) return;
+    const valid = Number.isFinite(elapsed) && elapsed > 0;
+    if (model.discard) {
+      model.discard = false;
+      return;
+    }
+    if (!valid) return;
+    simulate(Math.min(elapsed, 0.1));
+  }
+  const snapshot = () => ({
+    draws: gpu.drawTransforms.length,
+    bindings: gpu.drawBindings.length,
+    scissors: gpu.scissors.length,
+    drawCalls: gpu.draws.length,
+    groupWrites: gpu.spriteGroupWrites.length,
+    buffers: gpu.buffers.length,
+  });
+  const captured = (from) => ({
+    transforms: gpu.drawTransforms.slice(from.draws),
+    bindings: gpu.drawBindings.slice(from.bindings),
+    scissors: gpu.scissors.slice(from.scissors),
+    drawCalls: gpu.draws.slice(from.drawCalls),
+    groupWrites: gpu.spriteGroupWrites.slice(from.groupWrites),
+    buffers: gpu.buffers.length - from.buffers,
+  });
+
+  const checkFrame = (data, size, label) => {
+    const [width, height] = size;
+    const clip = expectedClip(size);
+    const ppu = clip.ppu;
+    const { transforms, bindings, scissors, drawCalls } = data;
+    assert.equal(transforms.length, 17, `${label}: seventeen sprite draws`);
+    assert.equal(bindings.length, 17, `${label}: one binding per draw`);
+    assert.deepEqual(drawCalls, Array(17).fill(["triangle-list", 6]), `${label}: draw order`);
+    const sceneScissor = [clip.origin[0], clip.origin[1], clip.size[0], clip.size[1]];
+    assert.ok(scissors.length >= 1, `${label}: scene scissor`);
+    for (const scissor of scissors) {
+      assert.deepEqual(scissor, sceneScissor, `${label}: scene clip`);
+    }
+    const world = bindings.slice(0, 14);
+    const bannerDraws = bindings.slice(14);
+    assert.equal(new Set(world.map((binding) => binding.spriteGroup)).size, 1,
+      `${label}: world and HUD share one group binding`);
+    assert.equal(new Set(bannerDraws.map((binding) => binding.spriteGroup)).size, 1,
+      `${label}: banner group binding`);
+    assert.equal(world[0].spriteGroup, bannerDraws[0].spriteGroup,
+      `${label}: one group bind group with dynamic offsets`);
+    const worldOffset = world[0].spriteGroupOffset;
+    const bannerOffset = bannerDraws[0].spriteGroupOffset;
+    assert.equal(worldOffset, 0, `${label}: first uniform range`);
+    assert.notEqual(bannerOffset, worldOffset, `${label}: banner range is independent`);
+    assert.ok(world.every((binding) => binding.spriteGroupOffset === worldOffset),
+      `${label}: world draws share the world range`);
+    assert.ok(bannerDraws.every((binding) => binding.spriteGroupOffset === bannerOffset),
+      `${label}: banner draws share the banner range`);
+    const groupBuffer = world[0].spriteGroupBuffer;
+    assert.equal(groupBuffer.label, "Sprite group parameters");
+    const worldUniform = groupBuffer.ranges.get(worldOffset);
+    const bannerUniform = groupBuffer.ranges.get(bannerOffset);
+    near(worldUniform[0], Math.fround(progress()), `${label}: world grayscale uniform`, 1e-6);
+    assert.equal(bannerUniform[0], 0, `${label}: banner stays at zero grayscale`);
+
+    const viewIds = new Map();
+    const views = bindings.map((binding) => {
+      assert.equal(binding.pipeline.entry, "blend", `${label}: blend pipeline`);
+      assert.ok(binding.pipeline.depthStencil == null, `${label}: no depth`);
+      const material = binding.material;
+      assert.equal(material.entries.length, 2, `${label}: image and sampler`);
+      const view = material.entries[0].resource;
+      if (!viewIds.has(view)) viewIds.set(view, viewIds.size);
+      return viewIds.get(view);
+    });
+    assert.equal(viewIds.size, 5, `${label}: five images used`);
+    assert.equal(new Set(views.slice(0, 3)).size, 1, `${label}: three far copies`);
+    assert.equal(new Set(views.slice(3, 6)).size, 1, `${label}: three middle copies`);
+    assert.equal(new Set(views.slice(7, 10)).size, 1, `${label}: three near copies`);
+    assert.equal(new Set(views.slice(10, 17)).size, 1, `${label}: HUD and banner share the texel`);
+    assert.notEqual(views[0], views[3]);
+    assert.notEqual(views[3], views[6]);
+    assert.notEqual(views[6], views[7]);
+    assert.notEqual(views[7], views[10]);
+    for (let index = 0; index < 17; index++) {
+      const sampler = bindings[index].material.entries[1].resource;
+      assert.equal(sampler.magFilter, index === 6 ? "linear" : "nearest",
+        `${label}: filter at draw ${index}`);
+      assert.equal(sampler.addressModeU, "clamp-to-edge", `${label}: clamp U`);
+      assert.equal(sampler.addressModeV, "clamp-to-edge", `${label}: clamp V`);
+    }
+    const region = bindings[6].sprite.slice(4, 8);
+    const [column, row] = scrollingLayers.cells[frameIndex()];
+    near(region[0], column / atlas.columns, `${label}: actor region x`);
+    near(region[1], row / atlas.rows, `${label}: actor region y`);
+    near(region[2], 1 / atlas.columns, `${label}: actor region width`);
+    near(region[3], 1 / atlas.rows, `${label}: actor region height`);
+    const referenceX = width / 2 - logical[0] * ppu / 2;
+    const referenceRight = width / 2 + logical[0] * ppu / 2;
+    const tileTop = height / 2 - tile.height * ppu / 2;
+    const tileBottom = height / 2 + tile.height * ppu / 2;
+    for (const [start, layerIndex] of [[0, 0], [3, 1], [7, 2]]) {
+      const rects = transforms.slice(start, start + 3)
+        .map((transform) => pixelRect(transform, size));
+      for (let index = 0; index < 3; index++) {
+        const expectedLeft = width / 2 +
+          ((index - 1) * tile.width - model.phases[layerIndex]) * ppu;
+        const expectedRight = width / 2 +
+          (index * tile.width - model.phases[layerIndex]) * ppu;
+        near(rects[index][0], expectedLeft, `${label}: layer ${layerIndex} left ${index}`, 0.1);
+        near(rects[index][2], expectedRight, `${label}: layer ${layerIndex} right ${index}`, 0.1);
+        near(rects[index][1], tileTop, `${label}: layer ${layerIndex} top`, 0.1);
+        near(rects[index][3], tileBottom, `${label}: layer ${layerIndex} bottom`, 0.1);
+        if (index > 0) {
+          near(rects[index - 1][2], rects[index][0],
+            `${label}: layer ${layerIndex} seam ${index}`, 0.05);
+        }
+      }
+      assert.ok(rects[0][0] <= referenceX + 0.1, `${label}: layer covers left`);
+      assert.ok(rects[2][2] >= referenceRight - 0.1, `${label}: layer covers right`);
+    }
+    const center = actorCenter();
+    const actorRect = pixelRect(transforms[6], size);
+    const actorWidth = atlas.drawSize * ppu;
+    near(f32Midpoint(actorRect[0], actorRect[2]), width / 2 + center[0] * ppu,
+      `${label}: actor center x`, 0.1);
+    near(f32Midpoint(actorRect[1], actorRect[3]), height / 2 - center[1] * ppu,
+      `${label}: actor center y`, 0.1);
+    near(actorRect[2] - actorRect[0], actorWidth, `${label}: actor width`, 0.1);
+    near(actorRect[3] - actorRect[1], actorWidth, `${label}: actor height`, 0.1);
+
+    const hud = bindings.slice(10, 14);
+    const hudRects = transforms.slice(10, 14).map((transform) => pixelRect(transform, size));
+    const expectedHud = expectedIndicatorRects([clip.origin[0], clip.origin[1]], ppu);
+    for (let index = 0; index < 4; index++) {
+      const tint = index === 0 ? indicators.backdropColor : indicators.items[index - 1].color;
+      nearRect(hudRects[index], expectedHud[index], `${label}: HUD ${index}`);
+      for (let channel = 0; channel < 3; channel++) {
+        near(hud[index].sprite[channel], tint[channel], `${label}: HUD tint ${index}.${channel}`, 1e-6);
+      }
+    }
+    const bannerRects = transforms.slice(14, 17).map((transform) => pixelRect(transform, size));
+    const expectedBanner = expectedBannerRects(bannerCenterY(), clip, ppu);
+    for (let index = 0; index < 3; index++) {
+      nearRect(bannerRects[index], expectedBanner[index].rect, `${label}: banner ${index}`);
+      for (let channel = 0; channel < 3; channel++) {
+        near(bannerDraws[index].sprite[channel], expectedBanner[index].tint[channel],
+          `${label}: banner tint ${index}.${channel}`, 1e-6);
+      }
+    }
+    const frameBottom = clip.origin[1] + clip.size[1];
+    if (bannerCenterY() <= -logical[1] * 0.5 - banner.height * 0.5 + 1e-9) {
+      assert.ok(bannerRects[0][1] >= frameBottom - 0.2, `${label}: banner starts below frame`);
+    }
+    return {
+      worldOffset, bannerOffset, groupBuffer, bannerRects,
+      views, transforms, bindings,
+    };
+  };
+  const f32Midpoint = (a, b) => (a + b) * 0.5;
+
+  const initial = {
+    transforms: gpu.drawTransforms.slice(initialStart),
+    bindings: gpu.drawBindings.slice(initialStart),
+    scissors: gpu.scissors.slice(-1),
+    drawCalls: gpu.draws.slice(-17),
+  };
+  assert.equal(initial.transforms.length, 17);
+  assert.equal(state(), "Grayscale 0% \u00b7 Ready");
+  assert.equal(announcement(), "");
+  assert.equal(control("play").textContent, "Play transition");
+  assert.equal(control("pause").textContent, "Pause");
+  assert.equal(control("reset").textContent, "Reset");
+  assert.equal(control("grayscale").min, "0");
+  assert.equal(control("grayscale").max, "100");
+  assert.equal(control("grayscale").step, "1");
+  assert.equal(control("grayscale").value, "0");
+  assert.equal(control("grayscale-value").textContent, "0%");
+  for (const id of ids) assert.equal(control(id).disabled, false);
+  const initialFrame = checkFrame(initial, drawable(), "initial");
+  assert.equal(gpu.textureUploads.length - textureCount, 5);
+  assert.deepEqual(
+    gpu.textureUploads.slice(-5).map((bytes) => bytes.length).sort((a, b) => a - b),
+    [4, 96 * 64 * 4, 240 * 270 * 4, 240 * 270 * 4, 240 * 270 * 4],
+  );
+  const pipelineCount = gpu.pipelineFormats.length;
+  const bufferCount = gpu.buffers.length;
+  const shaderCount = gpu.shaderModules.length;
+  const samplerCount = gpu.samplers.length;
+  const bannerWrites = () => gpu.spriteGroupWrites.filter(({ buffer, offset }) =>
+    buffer === initialFrame.groupBuffer && offset === initialFrame.bannerOffset).length;
+  assert.equal(bannerWrites(), 1, "banner uniform written once");
+
+  let time = 100;
+  let hostPrevious = 100;
+  function render(deltaMs = 50, message = "") {
+    const next = time + deltaMs;
+    const [width, height] = drawable();
+    const hasArea = width > 0 && height > 0;
+    const animate = hasArea && !model.paused;
+    const seconds = animate && hostPrevious !== null ? (next - hostPrevious) / 1000 : 0;
+    if (!hasArea) model.discard = true;
+    else modelAdvance(seconds);
+    time = next;
+    const from = snapshot();
+    frame(time, message);
+    hostPrevious = animate ? time : null;
+    return captured(from);
+  }
+  function resetModel() {
+    model.paused = false;
+    model.active = false;
+    model.transitionTime = 0;
+    model.completionAnnounced = false;
+    model.completions = 0;
+    model.phases = [0, 0, 0];
+    model.pathTime = 0;
+    model.framePosition = 0;
+    model.discard = false;
+    hostPrevious = null;
+  }
+
+  const readyMotion = render(100);
+  checkFrame(readyMotion, drawable(), "motion before play");
+  assert.equal(state(), "Grayscale 0% \u00b7 Ready");
+  assert.equal(frames.size, 1);
+
+  click("play");
+  model.active = true;
+  model.transitionTime = 0;
+  model.completionAnnounced = false;
+  assert.equal(state(), "Grayscale 0% \u00b7 Running");
+  assert.equal(announcement(), "");
+  for (let step = 0; step < 5; step++) checkFrame(render(50), drawable(), `transition ${step}`);
+  assert.equal(state(), "Grayscale 25% \u00b7 Running");
+  for (let step = 0; step < 5; step++) checkFrame(render(50), drawable(), `transition 25+ ${step}`);
+  assert.equal(state(), "Grayscale 50% \u00b7 Running");
+  assert.equal(announcement(), "");
+  for (let step = 0; step < 10; step++) checkFrame(render(50), drawable(), `transition 50+ ${step}`);
+  assert.equal(state(), "Grayscale 100% \u00b7 Complete");
+  assert.equal(announcement(), "Transition complete.");
+  assert.equal(model.completions, 1);
+  const completePose = bannerCenterY();
+  const writesAtComplete = gpu.spriteGroupWrites.length;
+  for (let step = 0; step < 4; step++) {
+    checkFrame(render(50), drawable(), `post complete ${step}`);
+  }
+  assert.ok(Math.abs(bannerCenterY() - completePose) > 0.1, "banner keeps oscillating");
+  assert.equal(gpu.spriteGroupWrites.length, writesAtComplete, "stable grayscale writes no uniform");
+  assert.equal(bannerWrites(), 1);
+  assert.equal(announcement(), "Transition complete.");
+  assert.equal(model.completions, 1);
+  assert.equal(gpu.textureUploads.length - textureCount, 5);
+  assert.equal(gpu.pipelineFormats.length, pipelineCount);
+  assert.equal(gpu.buffers.length, bufferCount);
+  assert.equal(gpu.shaderModules.length, shaderCount);
+  assert.equal(gpu.samplers.length, samplerCount);
+
+  click("pause");
+  model.paused = true;
+  assert.equal(state(), "Grayscale 100% \u00b7 Paused");
+  assert.equal(control("pause").textContent, "Resume");
+  render(50);
+  assert.equal(frames.size, 0);
+  assert.equal(state(), "Grayscale 100% \u00b7 Paused");
+
+  changeSlider(50);
+  model.paused = true;
+  model.active = true;
+  model.transitionTime = 0.5;
+  model.completionAnnounced = false;
+  assert.equal(state(), "Grayscale 50% \u00b7 Paused");
+  assert.equal(control("grayscale-value").textContent, "50%");
+  assert.equal(announcement(), "");
+  const heldPhases = [...model.phases];
+  const pausedEdit = render(50);
+  checkFrame(pausedEdit, drawable(), "edited pause");
+  assert.equal(frames.size, 0);
+  assert.deepEqual(model.phases, heldPhases);
+  assert.equal(state(), "Grayscale 50% \u00b7 Paused");
+
+  for (const [width, height, ratio, label] of [
+    [800, 300, 1, "wide"],
+    [300, 600, 1, "tall"],
+    [481, 271, 1, "odd"],
+    [480, 270, 1.5, "density"],
+  ]) {
+    Object.assign(rect, { width, height });
+    window.devicePixelRatio = ratio;
+    window.dispatchEvent(new Event("resize"));
+    const resized = render(50);
+    assert.equal(resized.buffers, 0);
+    checkFrame(resized, drawable(), `resize ${label}`);
+    assert.equal(state(), "Grayscale 50% \u00b7 Paused");
+    assert.equal(control("grayscale").value, "50");
+  }
+  Object.assign(rect, { width: 480, height: 270 });
+  window.devicePixelRatio = 1;
+  window.dispatchEvent(new Event("resize"));
+  checkFrame(render(50), drawable(), "restored size");
+  assert.equal(gpu.textureUploads.length - textureCount, 5);
+  assert.equal(gpu.pipelineFormats.length, pipelineCount);
+  assert.equal(gpu.buffers.length, bufferCount);
+
+  Object.assign(rect, { width: 0, height: 270 });
+  window.dispatchEvent(new Event("resize"));
+  const zero = render(50, "Rendering paused at zero size.");
+  assert.equal(zero.transforms.length, 0);
+  assert.equal(frames.size, 0);
+  assert.equal(state(), "Grayscale 50% \u00b7 Paused");
+  changeSlider(75);
+  model.transitionTime = 0.75;
+  model.completionAnnounced = false;
+  assert.equal(state(), "Grayscale 75% \u00b7 Paused");
+  const zeroEdit = render(50, "Rendering paused at zero size.");
+  assert.equal(zeroEdit.transforms.length, 0);
+  assert.equal(control("grayscale-value").textContent, "75%");
+  assert.equal(frames.size, 0);
+  Object.assign(rect, { width: 480, height: 270 });
+  window.dispatchEvent(new Event("resize"));
+  checkFrame(render(50), drawable(), "zero recovery");
+  assert.equal(control("grayscale").value, "75");
+  assert.equal(frames.size, 0);
+
+  click("pause");
+  model.paused = false;
+  model.discard = true;
+  assert.equal(state(), "Grayscale 75% \u00b7 Running");
+  checkFrame(render(50), drawable(), "resume discard");
+  assert.equal(state(), "Grayscale 75% \u00b7 Running");
+  checkFrame(render(50), drawable(), "resume motion");
+  assert.equal(state(), "Grayscale 80% \u00b7 Running");
+
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(frames.size, 0);
+  model.discard = true;
+  hostPrevious = null;
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(frames.size, 1);
+  model.discard = true;
+  hostPrevious = null;
+  const hiddenState = state();
+  checkFrame(render(50), drawable(), "visible discard");
+  assert.equal(state(), hiddenState);
+  checkFrame(render(50), drawable(), "visible motion");
+  assert.notEqual(state(), hiddenState);
+  assert.equal(control("pause").textContent, "Pause");
+
+  for (let step = 0; step < 6; step++) checkFrame(render(50), drawable(), `finish ${step}`);
+  assert.equal(state(), "Grayscale 100% \u00b7 Complete");
+  assert.equal(announcement(), "Transition complete.");
+  assert.equal(model.completions, 2);
+
+  const resetStart = snapshot();
+  click("reset");
+  resetModel();
+  model.discard = true;
+  assert.equal(state(), "Grayscale 0% \u00b7 Ready");
+  assert.equal(control("grayscale").value, "0");
+  assert.equal(control("grayscale-value").textContent, "0%");
+  assert.equal(control("pause").textContent, "Pause");
+  assert.equal(announcement(), "");
+  checkFrame(render(50), drawable(), "reset frame");
+  assert.equal(state(), "Grayscale 0% \u00b7 Ready");
+  assert.equal(control("grayscale").value, "0");
+  assert.equal(announcement(), "");
+  assert.ok(gpu.drawTransforms.length > resetStart.draws);
+
+  assert.equal(key("g").defaultPrevented, true);
+  model.active = true;
+  model.transitionTime = 0;
+  model.completionAnnounced = false;
+  assert.equal(state(), "Grayscale 0% \u00b7 Running");
+  assert.equal(key(" ").defaultPrevented, true);
+  model.paused = true;
+  assert.equal(state(), "Grayscale 0% \u00b7 Paused");
+  render(50);
+  assert.equal(frames.size, 0);
+  assert.equal(key("ArrowRight").defaultPrevented, true);
+  model.paused = true;
+  model.active = true;
+  model.transitionTime = 0.01;
+  assert.equal(state(), "Grayscale 1% \u00b7 Paused");
+  assert.equal(control("grayscale").value, "1");
+  assert.equal(key("ArrowLeft").defaultPrevented, true);
+  model.transitionTime = 0;
+  assert.equal(state(), "Grayscale 0% \u00b7 Paused");
+  assert.equal(key("End").defaultPrevented, true);
+  model.transitionTime = 1;
+  model.completionAnnounced = true;
+  assert.equal(state(), "Grayscale 100% \u00b7 Paused");
+  assert.equal(announcement(), "");
+  assert.equal(key("Home").defaultPrevented, true);
+  model.transitionTime = 0;
+  model.completionAnnounced = false;
+  assert.equal(state(), "Grayscale 0% \u00b7 Paused");
+  assert.equal(key(" ").defaultPrevented, true);
+  model.paused = false;
+  model.discard = true;
+  assert.equal(state(), "Grayscale 0% \u00b7 Running");
+  checkFrame(render(50), drawable(), "keyboard resume discard");
+  assert.equal(state(), "Grayscale 0% \u00b7 Running");
+  checkFrame(render(50), drawable(), "keyboard motion");
+  assert.equal(state(), "Grayscale 5% \u00b7 Running");
+  const ignored = key("g", { ctrlKey: true });
+  assert.equal(ignored.defaultPrevented, false);
+  assert.equal(state(), "Grayscale 5% \u00b7 Running");
+
+  assert.equal(key("r").defaultPrevented, true);
+  resetModel();
+  model.discard = true;
+  assert.equal(state(), "Grayscale 0% \u00b7 Ready");
+  assert.equal(announcement(), "");
+  checkFrame(render(50), drawable(), "keyboard reset");
+  assert.equal(state(), "Grayscale 0% \u00b7 Ready");
+  assert.equal(frames.size, 1);
+
+  const uploadsBeforeRemount = gpu.textureUploads.length;
+  const requestsBeforeRemount = textureRequests.length;
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(frames.size, 0);
+  for (const id of ids) assert.equal(control(id).disabled, true);
+  await open(2);
+  for (let turn = 0; turn < 20; turn++) {
+    await new Promise(setImmediate);
+    if (!control("play").disabled) break;
+  }
+  resetModel();
+  model.discard = false;
+  hostPrevious = null;
+  assert.equal(state(), "Grayscale 0% \u00b7 Ready");
+  const remountFrame = render(50);
+  checkFrame(remountFrame, drawable(), "remount");
+  assert.equal(gpu.textureUploads.length, uploadsBeforeRemount + 5);
+  if (mode === "typescript") {
+    const remountRequests = textureRequests.slice(requestsBeforeRemount);
+    assert.equal(remountRequests.length, 5, "one request per PNG on remount");
+    assert.deepEqual(new Set(remountRequests.map(({ name }) => name)), new Set([
+      "scrolling-layers-far.png", "scrolling-layers-middle.png",
+      "scrolling-layers-near.png", "scrolling-layers-indicator.png",
+      "atlas-playback-degu.png",
+    ]));
+  }
+  assert.equal(state(), "Grayscale 0% \u00b7 Ready");
+  assert.equal(control("grayscale").value, "0");
+  assert.equal(announcement(), "");
+  assert.equal(frames.size, 1);
+
+  if (mode === "typescript") {
+    const serve = (asset) => new Response(asset.source);
+    window.dispatchEvent(new Event("pagehide"));
+    interceptTexture((asset) => asset.fileName.includes("scrolling-layers-middle")
+      ? new Response(null, { status: 404 }) : serve(asset));
+    const failedDraws = gpu.draws.length;
+    const failedUploads = gpu.textureUploads.length;
+    await open(3);
+    await settle();
+    assert.match(status.textContent, /grayscale-transition images/);
+    assert.match(state(), /reopen/i);
+    for (const id of ids) assert.equal(control(id).disabled, true);
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, failedDraws);
+    assert.equal(gpu.textureUploads.length, failedUploads);
+
+    window.dispatchEvent(new Event("pagehide"));
+    interceptTexture((asset) => asset.fileName.includes("scrolling-layers-far")
+      ? new Response(Uint8Array.of(0), { status: 200 }) : serve(asset));
+    await open(4);
+    await settle();
+    assert.match(status.textContent, /register the grayscale-transition images/);
+    assert.match(state(), /reopen/i);
+    for (const id of ids) assert.equal(control(id).disabled, true);
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, failedDraws);
+    assert.equal(gpu.textureUploads.length, failedUploads);
+
+    window.dispatchEvent(new Event("pagehide"));
+    const delayedResolvers = [];
+    const delayedAssets = [];
+    interceptTexture((asset) => {
+      delayedAssets.push(asset);
+      return new Promise((resolve) => delayedResolvers.push(resolve));
+    });
+    const requestsBefore = textureRequests.length;
+    const drawsBefore = gpu.draws.length;
+    const uploadsBefore = gpu.textureUploads.length;
+    await open(5);
+    for (let turn = 0; turn < 5 && textureRequests.length < requestsBefore + 5; turn++) {
+      await new Promise(setImmediate);
+    }
+    assert.equal(textureRequests.length - requestsBefore, 5);
+    const pendingRequests = textureRequests.slice(requestsBefore);
+    assert.deepEqual(new Set(pendingRequests.map(({ name }) => name)), new Set([
+      "scrolling-layers-far.png", "scrolling-layers-middle.png",
+      "scrolling-layers-near.png", "scrolling-layers-indicator.png",
+      "atlas-playback-degu.png",
+    ]));
     assert.ok(pendingRequests.every(({ signal }) => !signal.aborted));
     window.dispatchEvent(new Event("pagehide"));
     assert.ok(pendingRequests.every(({ signal }) => signal.aborted));

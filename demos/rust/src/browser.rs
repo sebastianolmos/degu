@@ -6,6 +6,7 @@ use crate::scenes::{
     atlas_playback::browser::BrowserAtlasPlayback,
     collision_circles::browser::BrowserCollisionCircles, four_clocks::browser::BrowserClocks,
     fragment_lab::browser::BrowserFragmentLab,
+    grayscale_transition::browser::BrowserGrayscaleTransition,
     independent_clocks::browser::BrowserIndependentClocks, indexed_quad::browser::BrowserQuad,
     input_recovery::browser::BrowserRecovery, local_world_axes::browser::BrowserAxes,
     minimal_inspector::browser::BrowserInspector, moon_orbit::browser::BrowserMoonOrbit,
@@ -43,6 +44,7 @@ pub async fn mount_lesson(canvas: HtmlCanvasElement, key: String) -> Result<JsVa
         "atlas-playback" => BrowserAtlasPlayback::new(view)?.into(),
         "scrolling-layers" => BrowserScrollingLayers::new(view)?.into(),
         "collision-circles" => BrowserCollisionCircles::new(view)?.into(),
+        "grayscale-transition" => BrowserGrayscaleTransition::new(view)?.into(),
         _ => BrowserClear::new(view)?.into(),
     };
     Ok(lesson)

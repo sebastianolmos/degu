@@ -116,6 +116,7 @@ count. Existing host lifecycle and registration cover this control.
 | 021 | `atlas-playback` | [Atlas playback](checklists/atlas-playback.md) |
 | 022 | `scrolling-layers` | [Scrolling layers](checklists/scrolling-layers.md) |
 | 023 | `collision-circles` | [Collision circles](checklists/collision-circles.md) |
+| 024 | `grayscale-transition` | [Grayscale transition](checklists/grayscale-transition.md) |
 
 ## Browser host regression
 
@@ -469,3 +470,7 @@ serves [the same lesson](http://127.0.0.1:8000/?scene=independent-clocks).
 ## Collision circles
 
 [Launch, controls and verification for 023](checklists/collision-circles.md)
+
+## Grayscale transition
+
+[Launch, controls and verification for 024](checklists/grayscale-transition.md)
