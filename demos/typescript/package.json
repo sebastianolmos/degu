@@ -22,7 +22,8 @@
     "./two-samplers": "./src/scenes/two-samplers.ts",
     "./water-on-a-quad": "./src/scenes/water-on-a-quad.ts",
     "./fragment-lab": "./src/scenes/fragment-lab.ts",
-    "./atlas-playback": "./src/scenes/atlas-playback.ts"
+    "./atlas-playback": "./src/scenes/atlas-playback.ts",
+    "./scrolling-layers": "./src/scenes/scrolling-layers.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

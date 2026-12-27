@@ -1,0 +1,59 @@
+{
+  "background": [0.035, 0.042, 0.06, 1.0],
+  "logicalSize": [480.0, 270.0],
+  "tile": {
+    "width": 240.0,
+    "height": 270.0
+  },
+  "layers": [
+    { "key": "far", "speed": 12.0 },
+    { "key": "middle", "speed": 36.0 },
+    { "key": "near", "speed": 72.0 }
+  ],
+  "actors": [
+    { "startX": 144.0, "feetY": 166.0, "amplitude": 32.0, "period": 8.0 },
+    { "startX": 336.0, "feetY": 212.0, "amplitude": 36.0, "period": 6.0 }
+  ],
+  "atlas": {
+    "columns": 3,
+    "rows": 2,
+    "cell": [32, 32],
+    "drawSize": 64.0,
+    "soleRow": 28,
+    "fps": 6.0
+  },
+  "cells": [
+    [0, 0],
+    [1, 0],
+    [2, 0],
+    [0, 1],
+    [1, 1],
+    [2, 1]
+  ],
+  "indicators": {
+    "margin": 12.0,
+    "padding": 4.0,
+    "gap": 3.0,
+    "backdropColor": [0.04, 0.055, 0.08],
+    "items": [
+      { "color": [0.62, 0.8, 0.98], "size": [10.0, 10.0] },
+      { "color": [0.42, 0.78, 0.5], "size": [12.0, 12.0] },
+      { "color": [0.98, 0.68, 0.34], "size": [14.0, 14.0] }
+    ]
+  },
+  "controls": {
+    "speeds": [0.5, 1.0, 2.0],
+    "initialSpeed": 1.0,
+    "initialDirection": "left",
+    "initialPaused": false,
+    "stepSeconds": 0.016666666666666666
+  },
+  "debugCamera": {
+    "initialZoom": 0.5,
+    "minZoom": 0.25,
+    "maxZoom": 1.0,
+    "zoomPerStep": 1.1,
+    "borderColor": [0.96, 0.86, 0.42],
+    "borderWidth": 2.0
+  }
+}

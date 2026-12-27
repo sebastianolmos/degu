@@ -114,6 +114,7 @@ count. Existing host lifecycle and registration cover this control.
 | 019 | `water-on-a-quad` | [Water on a quad](checklists/water-on-a-quad.md) |
 | 020 | `fragment-lab` | [Fragment lab](checklists/fragment-lab.md) |
 | 021 | `atlas-playback` | [Atlas playback](checklists/atlas-playback.md) |
+| 022 | `scrolling-layers` | [Scrolling layers](checklists/scrolling-layers.md) |
 
 ## Browser host regression
 
@@ -459,3 +460,7 @@ serves [the same lesson](http://127.0.0.1:8000/?scene=independent-clocks).
 ## Atlas playback
 
 [Launch, controls and verification for 021](checklists/atlas-playback.md)
+
+## Scrolling layers
+
+[Launch, controls and verification for 022](checklists/scrolling-layers.md)
