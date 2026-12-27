@@ -130,12 +130,14 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
   assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=water-on-a-quad");
   index.query("#020");
   assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=fragment-lab");
+  index.query("#021");
+  assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=atlas-playback");
   index.query("");
   const otherTopic = index.topics.find((link) => link.textContent === "Other lessons");
   assert.deepEqual(open(otherTopic.href).cards().map(({ children }) => children[0].href),
-    ["?mode=typescript&scene=two-samplers", "?mode=typescript&scene=water-on-a-quad"]);
+    ["?mode=typescript&scene=two-samplers", "?mode=typescript&scene=water-on-a-quad", "?mode=typescript&scene=atlas-playback"]);
   index.query("animation");
-  assert.equal(index.feedback(), "4 lessons");
+  assert.equal(index.feedback(), "5 lessons");
   const topic = index.topics.find((link) => link.textContent === "Transforms and animation");
   const filtered = open(topic.href);
   assert.equal(filtered.groups().length, 1);
@@ -200,7 +202,7 @@ test("production gallery keeps its navigation and assets under a deployment subp
       checkAsset(path, new URL(fileName, base));
       wasm.add(path);
     }
-    for (const [, path, name, ext] of code.matchAll(/new URL\("([^"]*(texture-sampling|sprites-and-alpha-(?:ground|fish)|two-samplers-(?:a|b)|water-on-a-quad-(?:color|noise))-[^"]+\.(png|jpg))",\s*import\.meta\.url\)/g)) {
+    for (const [, path, name, ext] of code.matchAll(/new URL\("([^"]*(texture-sampling|sprites-and-alpha-(?:ground|fish)|two-samplers-(?:a|b)|water-on-a-quad-(?:color|noise)|atlas-playback-(?:degu-0[1-6]|degu|sprout))-[^"]+\.(png|jpg))",\s*import\.meta\.url\)/g)) {
       const location = new URL(fileName, base);
       checkAsset(path, location);
       imagePaths.set(`${name}.${ext}`, new URL(path, location).href.slice(base.href.length));
@@ -212,6 +214,10 @@ test("production gallery keeps its navigation and assets under a deployment subp
     "sprites-and-alpha-ground.png", "sprites-and-alpha-fish.png",
     "two-samplers-a.png", "two-samplers-b.png",
     "water-on-a-quad-color.png", "water-on-a-quad-noise.png",
+    "atlas-playback-degu.png", "atlas-playback-sprout.png",
+    "atlas-playback-degu-01.png", "atlas-playback-degu-02.png",
+    "atlas-playback-degu-03.png", "atlas-playback-degu-04.png",
+    "atlas-playback-degu-05.png", "atlas-playback-degu-06.png",
   ]) {
     const asset = output.find(({ fileName }) => fileName === imagePaths.get(name));
     assert.equal(asset?.type, "asset", `Missing deployed ${name}`);

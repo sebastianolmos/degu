@@ -21,7 +21,8 @@
     "./moon-orbit": "./src/scenes/moon-orbit.ts",
     "./two-samplers": "./src/scenes/two-samplers.ts",
     "./water-on-a-quad": "./src/scenes/water-on-a-quad.ts",
-    "./fragment-lab": "./src/scenes/fragment-lab.ts"
+    "./fragment-lab": "./src/scenes/fragment-lab.ts",
+    "./atlas-playback": "./src/scenes/atlas-playback.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

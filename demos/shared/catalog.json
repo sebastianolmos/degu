@@ -150,5 +150,13 @@
     "tags": ["shader", "UI"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Change a uniform split without recompiling, edit WGSL and keep the last valid material when compilation fails."
+  },
+  {
+    "key": "atlas-playback",
+    "step": "021",
+    "title": "Atlas playback",
+    "tags": ["2D", "animation"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Play six-frame sprites from atlas regions or separate images with independent rates, pause, loop and one-shot completion."
   }
 ]

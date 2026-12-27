@@ -1,21 +1,20 @@
 # Current state
 
-**Last verified** · 020 [Fragment lab](../demos/checklists/fragment-lab.md).
+**Last verified** · 021 [Atlas playback](../demos/checklists/atlas-playback.md).
 On 2026-12-27, the developer confirmed all manual checks for native Rust,
 gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
 
-**Previous acceptance** · On 2026-12-26, the developer confirmed 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
+**Previous acceptance** · On 2026-12-27, the developer confirmed 020 [Fragment lab](../demos/checklists/fragment-lab.md); on 2026-12-26, 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 
-**Latest implementation** · 020 [Fragment lab](../demos/checklists/fragment-lab.md)
+**Latest implementation** · 021 [Atlas playback](../demos/checklists/atlas-playback.md)
 is integrated in native Rust, gallery Rust/Wasm and TypeScript, and standalone
-Rust/Wasm. A centered opaque square shows amber on the left and turquoise on the
-right from the shared editable fragment template and movable uniform split. The
-common browser panel exposes Split, an editable WGSL draft, Apply shader, Apply
-starter, draft/pending/applied/rejected state and text diagnostics; native edits
-a temporary working file with F5 and R. The web editor provides reusable WGSL
-syntax highlighting with an editable palette, wrapped lines without horizontal
-scrolling and a resizable gallery panel. The developer confirmed the manual
-checks for all four clients.
+Rust/Wasm. Two pixel-art degus play six-frame clips from atlas regions or
+separate PNGs with independent frame rates, pause, Loop and Once modes and a
+single completion event. The common browser panel exposes per-sprite Source,
+Frames per second, Mode, Pause/Resume and Restart plus Reset all, a region-versus-
+PNG readout and completion-only status announcements; native Rust adds keyboard
+controls, a title summary and terminal completion lines. The developer confirmed
+the manual checks for all four clients.
 
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend
@@ -259,6 +258,54 @@ gallery build and 92 gallery tests, including two new
 passed 10 tests with the reused target (97.8 s), including the packaged sprite
 region Rust contract and installed TypeScript test; crate SHA-256 prefix
 `c2ae46f4cb09486f`. Block 2 remains pending authorization.
+
+**021 Atlas playback · Block 2** · The shared
+[`atlas-playback.json`](../demos/shared/atlas-playback.json) stores the neutral
+background, 3 × 2 grid and cell order, framing, integer fps range and initial
+sources, rates, modes and pause state. The two original 96 × 64 DEGU sheets and
+six derived 32 × 32 crops are embedded in Rust and imported as Vite URLs in
+TypeScript with recorded MIT credits. The Rust scene in
+[`atlas_playback`](../demos/rust/src/scenes/atlas_playback/mod.rs) and the
+independent [TypeScript scene](../demos/typescript/src/scenes/atlas-playback.ts)
+register all images once per mount, retain per-sprite source, fps, mode, pause,
+frame position and completion count on one shared delta clock, and draw two
+nearest-filtered sprites from atlas pixel regions or separate full PNGs. Loop
+wraps preserving the remainder; Once shows the last frame for its full interval,
+completes once after six intervals and stays there. The common
+[panel](../demos/rust/web/lessons/atlas-playback.mjs) exposes per-sprite Source,
+Frames per second, Mode, Pause/Resume and Restart, plus Reset all, a visible
+two-sprite readout distinguishing pixel regions from full PNGs, and a status
+region that announces only completions. Native Rust adds keyboard selection,
+source cycling, fps nudging, mode, pause, restart and reset shortcuts, title
+summary and terminal completion lines. Catalog, native registry, gallery loader,
+TypeScript export, panel loader, production assets and direct links include
+`atlas-playback`. The
+[checklist](../demos/checklists/atlas-playback.md) records launch, controls,
+expected results and confirmed per-client manual results.
+
+**021 block 2 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `b4c9859`. Formatting, 63 demo tests including ten
+new atlas scene and native title tests, 50 `degu-gfx` tests (33 active and 17
+ignored readbacks), four doctests, the native build and native and Wasm demo
+Clippy passed. The rebuilt demo Wasm has SHA-256 prefix `9f870af53261955d`.
+`npm run verify:web` passed type checking, the production gallery build and all
+96 gallery tests, including three new
+[atlas panel tests](../apps/gallery/test/atlas-playback-controls.test.mjs) and
+the expanded [catalog and production asset tests](../apps/gallery/test/catalog.test.mjs).
+The [atlas direct-link regression](../apps/gallery/test/direct-links.test.mjs)
+passed with real Wasm and simulated WebGPU on gallery Rust/Wasm, gallery
+TypeScript and standalone Rust/Wasm, covering independent rates, fps changes
+within a frame, independent pause and resume without jump, Loop wrapping, the
+exact Once boundary and last-frame retention, single completion and
+announcement, Restart and Reset all, invalid rate rejection, region versus full
+PNG readout, one upload per used sheet with reuse and separate-frame cycling,
+wide/tall/density/zero-size/visibility/remount framing and TypeScript download,
+decode and delayed-teardown failures. Library, bridge and distribution inputs
+are unchanged from block 1: the bridge Wasm remains `d08507bab2d3b9c0` and the
+packaged crate `c2ae46f4cb09486f`, so the 17 native GPU readbacks and 10-test
+isolated package rehearsal remain applicable. The developer confirmed all
+manual checks in the [Atlas playback checklist](../demos/checklists/atlas-playback.md)
+for native Rust, gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
 
 **Open acceptance** · [Manual checks](verification/pending.md) cover the
 host refactor and 011–013. Record developer confirmation per item before

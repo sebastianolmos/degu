@@ -3,7 +3,8 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 use crate::scenes::{
-    four_clocks::browser::BrowserClocks, fragment_lab::browser::BrowserFragmentLab,
+    atlas_playback::browser::BrowserAtlasPlayback, four_clocks::browser::BrowserClocks,
+    fragment_lab::browser::BrowserFragmentLab,
     independent_clocks::browser::BrowserIndependentClocks, indexed_quad::browser::BrowserQuad,
     input_recovery::browser::BrowserRecovery, local_world_axes::browser::BrowserAxes,
     minimal_inspector::browser::BrowserInspector, moon_orbit::browser::BrowserMoonOrbit,
@@ -37,6 +38,7 @@ pub async fn mount_lesson(canvas: HtmlCanvasElement, key: String) -> Result<JsVa
         "two-samplers" => BrowserTwoSamplers::new(view)?.into(),
         "water-on-a-quad" => BrowserWaterOnAQuad::new(view)?.into(),
         "fragment-lab" => BrowserFragmentLab::new(view).await?.into(),
+        "atlas-playback" => BrowserAtlasPlayback::new(view)?.into(),
         _ => BrowserClear::new(view)?.into(),
     };
     Ok(lesson)

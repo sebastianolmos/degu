@@ -20,6 +20,7 @@ export const lessonPanels = new Map([
   ["two-samplers", () => import("./lessons/two-samplers.mjs")],
   ["water-on-a-quad", () => import("./lessons/water-on-a-quad.mjs")],
   ["fragment-lab", () => import("./lessons/fragment-lab.mjs")],
+  ["atlas-playback", () => import("./lessons/atlas-playback.mjs")],
 ]);
 
 export function loadLessonPanel(scene) {
