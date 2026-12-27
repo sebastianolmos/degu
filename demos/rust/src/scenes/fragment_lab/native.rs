@@ -2,6 +2,7 @@ use std::{
     fs::{self, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use degu_gfx::{FragmentMaterialDiagnostic, FragmentMaterialResult, View, ViewError};
@@ -47,10 +48,17 @@ struct WorkingFile {
 
 impl WorkingFile {
     fn create(source: &str) -> io::Result<Self> {
+        // Never reuse a path within this process, even after a file was removed.
+        // Parallel tests or remounts can otherwise observe a newly created empty file
+        // between create_new and write_all.
+        static NEXT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+        let sequence = NEXT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let directory = std::env::temp_dir();
         let process = std::process::id();
         for attempt in 0..10_000_u32 {
-            let path = directory.join(format!("degu-fragment-lab-{process}-{attempt}.wgsl"));
+            let path = directory.join(format!(
+                "degu-fragment-lab-{process}-{sequence}-{attempt}.wgsl"
+            ));
             match OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(mut file) => {
                     file.write_all(source.as_bytes())?;
