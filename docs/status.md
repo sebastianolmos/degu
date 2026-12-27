@@ -8,9 +8,11 @@ debug-camera extension awaits manual confirmation in
 
 **Previous acceptance** · On 2026-12-27, the developer confirmed 021 [Atlas playback](../demos/checklists/atlas-playback.md) and 020 [Fragment lab](../demos/checklists/fragment-lab.md); on 2026-12-26, 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 
-**Latest implementation** · 023 [Collision circles](../demos/checklists/collision-circles.md)
-is integrated in native Rust, gallery Rust/Wasm and TypeScript, and standalone
-Rust/Wasm. Two tinted fish face each other on a fixed 480 × 270 board; the left
+**Latest implementation** · 024 Grayscale transition Block 1 adds ordered sprite
+groups with a shared grayscale factor to the Rust renderer and the TypeScript
+facade, described below. The 023 [Collision circles](../demos/checklists/collision-circles.md)
+lesson is integrated in native Rust, gallery Rust/Wasm and TypeScript, and
+standalone Rust/Wasm. Two tinted fish face each other on a fixed 480 × 270 board; the left
 stays at (-72, 0) and the right moves from 112 units through a 0–160 distance
 slider. Clear sprite bounds and translucent 64-sided collision circles turn from
 cyan to amber at contact, computed from the squared center distance against
@@ -98,6 +100,50 @@ and TypeScript download, decode and pending-teardown failures. Core, renderer,
 WGSL, bridge, facade and package inputs remained unchanged from block 1, so its
 18 native GPU readbacks and 11-test isolated package rehearsal remain
 applicable. Manual checks are pending in [pending checks](verification/pending.md).
+
+**024 Grayscale transition · Block 1** · Rust adds
+`SpriteGroup2d<'a> { draws: &'a [SpriteDraw2d], grayscale: f32 }` and
+`View::set_sprite_groups`; TypeScript adds `SpriteGroup2d` with
+`draws: readonly Sprite2d[]` and `grayscale: number` plus `setSpriteGroups` on
+the `SpriteCanvasView`. Groups and draws keep input order, empty groups draw
+nothing and an empty list clears only sprites. `set_sprites`,
+`set_sprite_draws` and `setSprites` keep their behavior and use grayscale `0`.
+The parameter is finite float32 in `[0, 1]` (TypeScript uses `Math.fround`).
+Invalid groups report `InvalidSpriteGroup { index }` /
+`INVALID_SPRITE_GROUP`; existing sprite errors keep their meaning and the
+flattened draw index, and rejections preserve accepted groups, draws, image uses
+and parameters. In
+[`sprite.wgsl`](../crates/degu-gfx/src/shaders/sprite.wgsl), Blend averages
+tinted premultiplied linear RGB with `(r + g + b) / 3` without changing alpha;
+Cutout keeps its 0.5 discard and opaque output with grayscale applied after tint.
+Each active group uses its own aligned dynamic uniform range, so changing only
+grayscale writes only that range and reuses images, samplers, quad, shaders,
+pipelines and per-draw buffers. See the
+[public contract](api/contract.md#sprite-groups--024) and
+[paired examples](api/textures.md#sprite-group-examples).
+
+**024 block 1 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `528d2f4`. Formatting, 83 `degu-demos` tests, 39
+active `degu-gfx` tests (19 native readbacks ignored in the normal run), six
+doctests, both Clippy targets and both Wasm builds passed. All 19
+[native GPU readbacks](../crates/degu-gfx/src/vertex_color.rs) passed on Intel
+UHD Graphics 630 with DX12, including
+`samples_sprite_groups_with_shared_grayscale_and_preserved_composition`, which
+checks independently computed `t = 0`, `0.5` and `1` pixels with and without
+tint, partial alpha over transparent, opaque overlap, Cutout on both sides of
+the threshold, a `t = 0` banner group above grayscale content, regions, scene
+clip, empty groups and return to `set_draws` / `set_sprites` in color. The
+rebuilt bridge Wasm has SHA-256 prefix `de76fe2d398f2afc`; the demo Wasm prefix
+is `b6af0c0468e288ab`. `npm.cmd run verify:web` passed type checking, the
+production gallery build and all 108 gallery tests, including two new
+[sprite group tests](../apps/gallery/test/sprites.test.mjs) with real Wasm and
+simulated WebGPU covering uniform values, offsets and bindings, reuse with no
+new uploads, buffers, shaders, pipelines or samplers after a `t` change, and
+atomic validation. The
+[isolated package rehearsal](development/setup.md#run-isolated-consumers)
+passed 11 tests with the reused target (129.0 s), including the packaged
+`sprite.wgsl` and installed Rust and TypeScript sprite group contracts. Block 2
+remains pending authorization.
 
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend

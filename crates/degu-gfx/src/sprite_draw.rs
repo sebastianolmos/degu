@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use crate::{
     SpriteAlpha, SpriteDraw2d, SpriteImageId, TextureAddress, TextureFilter, TextureImage,
     TextureSampling, TexturedMesh, TexturedVertex,
+    sprites::{SpriteDrawList, SpriteGroup},
     texture_draw::{
         TextureBuffers, texture_layout, texture_sampler, textured_pipeline, upload_image,
     },
@@ -189,12 +190,74 @@ impl SpriteSlot {
     }
 }
 
+// Matches GroupParameters in shaders/sprite.wgsl: a 16-byte vec4f whose x is grayscale.
+type GroupParameters = [f32; 4];
+const GROUP_PARAMETERS_SIZE: u64 = size_of::<GroupParameters>() as u64;
+
+struct SpriteGroupUniforms {
+    buffer: wgpu::Buffer,
+    binding: wgpu::BindGroup,
+    stride: u32,
+    capacity: usize,
+    previous: Vec<Option<f32>>,
+}
+
+impl SpriteGroupUniforms {
+    fn new(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        stride: u32,
+        capacity: usize,
+    ) -> Self {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Sprite group parameters"),
+            size: u64::from(stride) * capacity as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Sprite group parameters"),
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buffer,
+                    offset: 0,
+                    size: std::num::NonZeroU64::new(GROUP_PARAMETERS_SIZE),
+                }),
+            }],
+        });
+        Self {
+            buffer,
+            binding,
+            stride,
+            capacity,
+            previous: Vec::new(),
+        }
+    }
+
+    fn prepare(&mut self, queue: &wgpu::Queue, groups: &[SpriteGroup]) {
+        self.previous.resize(groups.len(), None);
+        for (index, group) in groups.iter().enumerate() {
+            if self.previous[index] == Some(group.grayscale) {
+                continue;
+            }
+            let offset = u64::from(self.stride) * index as u64;
+            let bytes = [group.grayscale, 0.0, 0.0, 0.0].map(f32::to_le_bytes);
+            queue.write_buffer(&self.buffer, offset, bytes.as_flattened());
+            self.previous[index] = Some(group.grayscale);
+        }
+    }
+}
+
 pub(crate) struct SpriteRenderer {
     quad: TextureBuffers,
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
     images: wgpu::BindGroupLayout,
     parameters: wgpu::BindGroupLayout,
+    group_parameters: wgpu::BindGroupLayout,
+    group_uniforms: Option<SpriteGroupUniforms>,
     nearest: Option<wgpu::Sampler>,
     linear: Option<wgpu::Sampler>,
     blend: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
@@ -218,9 +281,27 @@ impl SpriteRenderer {
                 count: None,
             }],
         });
+        let group_parameters = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Sprite group parameters"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(GROUP_PARAMETERS_SIZE),
+                },
+                count: None,
+            }],
+        });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Sprite"),
-            bind_group_layouts: &[Some(transforms), Some(&images), Some(&parameters)],
+            bind_group_layouts: &[
+                Some(transforms),
+                Some(&images),
+                Some(&parameters),
+                Some(&group_parameters),
+            ],
             immediate_size: 0,
         });
         Self {
@@ -229,6 +310,8 @@ impl SpriteRenderer {
             layout,
             images,
             parameters,
+            group_parameters,
+            group_uniforms: None,
             nearest: None,
             linear: None,
             blend: None,
@@ -244,8 +327,32 @@ impl SpriteRenderer {
         pipelines: &VertexColorPipelines,
         format: wgpu::TextureFormat,
         images: &mut BTreeMap<SpriteImageId, SpriteImage>,
-        draws: &[SpriteDraw2d],
+        list: SpriteDrawList<'_>,
     ) {
+        let SpriteDrawList { draws, groups } = list;
+        if groups.is_empty() {
+            return;
+        }
+        let capacity = self
+            .group_uniforms
+            .as_ref()
+            .map_or(0, |uniforms| uniforms.capacity);
+        if capacity < groups.len() {
+            let stride = device
+                .limits()
+                .min_uniform_buffer_offset_alignment
+                .max(GROUP_PARAMETERS_SIZE as u32);
+            self.group_uniforms = Some(SpriteGroupUniforms::new(
+                device,
+                &self.group_parameters,
+                stride,
+                groups.len().max(capacity),
+            ));
+        }
+        self.group_uniforms
+            .as_mut()
+            .expect("prepared sprite group uniforms")
+            .prepare(queue, groups);
         self.slots
             .resize_with(draws.len(), || SpriteSlot::new(device, &self.parameters));
         for (slot, draw) in self.slots.iter_mut().zip(draws) {
@@ -301,21 +408,34 @@ impl SpriteRenderer {
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         images: &BTreeMap<SpriteImageId, SpriteImage>,
-        draws: &[SpriteDraw2d],
+        list: SpriteDrawList<'_>,
     ) {
-        // The list itself is the compositing order, even across pipeline changes.
-        for (slot, draw) in self.slots.iter().zip(draws) {
-            let sprite = &draw.sprite;
-            let pipeline = match sprite.alpha {
-                SpriteAlpha::Blend => &self.blend,
-                SpriteAlpha::Cutout => &self.cutout,
-            };
-            pass.set_pipeline(&pipeline.as_ref().expect("prepared sprite pipeline").1);
-            slot.transform.bind(pass);
-            pass.set_bind_group(1, images[&sprite.image].binding(sprite.filter), &[]);
-            pass.set_bind_group(2, &slot.binding, &[]);
-            self.quad.draw(pass);
+        let SpriteDrawList { draws, groups } = list;
+        let uniforms = self
+            .group_uniforms
+            .as_ref()
+            .expect("prepared sprite group uniforms");
+        // Groups and draws keep their input order, even across pipeline changes.
+        for (group_index, group) in groups.iter().enumerate() {
+            let offset = u32::try_from(u64::from(uniforms.stride) * group_index as u64)
+                .expect("sprite group uniform offset");
+            pass.set_bind_group(3, &uniforms.binding, &[offset]);
+            for index in group.start..group.start + group.len {
+                let draw = &draws[index];
+                let slot = &self.slots[index];
+                let sprite = &draw.sprite;
+                let pipeline = match sprite.alpha {
+                    SpriteAlpha::Blend => &self.blend,
+                    SpriteAlpha::Cutout => &self.cutout,
+                };
+                pass.set_pipeline(&pipeline.as_ref().expect("prepared sprite pipeline").1);
+                slot.transform.bind(pass);
+                pass.set_bind_group(1, images[&sprite.image].binding(sprite.filter), &[]);
+                pass.set_bind_group(2, &slot.binding, &[]);
+                self.quad.draw(pass);
+            }
         }
+        pass.set_bind_group(3, None, &[]);
         pass.set_bind_group(2, None, &[]);
         pass.set_bind_group(1, None, &[]);
     }

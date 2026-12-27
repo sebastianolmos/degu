@@ -1,6 +1,6 @@
 use degu_gfx::{
     ColliderOverlay2d, FragmentMaterialParameters, FragmentMaterialResult, IndexedMesh, PixelRect,
-    Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteImageId, TextureFilter, TextureImage,
+    Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteGroup2d, SpriteImageId, TextureFilter, TextureImage,
     TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh, Transform2d, TriangleVertex,
     UvDistortionParameters, View, ViewError,
 };
@@ -82,6 +82,33 @@ pub fn configure_sprite_region(
         SpriteDraw2d {
             sprite,
             region: None,
+        },
+    ])?;
+    Ok(image)
+}
+
+pub fn configure_sprite_groups(
+    view: &mut View,
+    bytes: &[u8],
+) -> Result<SpriteImageId, ViewError> {
+    let image = view.register_sprite_image(TextureImage::decode(bytes)?)?;
+    let sprite = Sprite2d {
+        image,
+        transform: Transform2d::IDENTITY,
+        tint: [1.0; 3],
+        flip_x: false,
+        alpha: SpriteAlpha::Blend,
+        filter: TextureFilter::Nearest,
+    };
+    let draw = SpriteDraw2d { sprite, region: None };
+    view.set_sprite_groups(&[
+        SpriteGroup2d {
+            draws: &[draw],
+            grayscale: 1.0,
+        },
+        SpriteGroup2d {
+            draws: &[draw],
+            grayscale: 0.0,
         },
     ])?;
     Ok(image)

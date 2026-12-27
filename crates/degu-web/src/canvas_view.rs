@@ -4,10 +4,10 @@ use degu_gfx::{
     ColliderOverlay2d, FragmentMaterialParameters,
     FragmentMaterialPreparation as GfxFragmentMaterialPreparation, FragmentMaterialPrepared,
     FragmentMaterialResult, Grid2d, IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId,
-    QuadDiagonal, Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteImageId, TextureAddress,
-    TextureColorSpace, TextureFilter, TextureImage, TexturePairParameters, TextureSampling,
-    TextureSlot, TexturedMesh, TexturedVertex, Transform2d, Triangle, TriangleDisplay,
-    TriangleVertex, UvDistortionParameters, View, ViewError,
+    QuadDiagonal, Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteGroup2d, SpriteImageId,
+    TextureAddress, TextureColorSpace, TextureFilter, TextureImage, TexturePairParameters,
+    TextureSampling, TextureSlot, TexturedMesh, TexturedVertex, Transform2d, Triangle,
+    TriangleDisplay, TriangleVertex, UvDistortionParameters, View, ViewError,
 };
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -39,6 +39,7 @@ pub(crate) fn js_error(error: ViewError) -> JsValue {
         ViewError::InvalidFragmentMaterialParameters => "INVALID_FRAGMENT_MATERIAL_PARAMETERS",
         ViewError::InvalidSprite { .. } => "INVALID_SPRITE",
         ViewError::InvalidSpriteRegion { .. } => "INVALID_SPRITE_REGION",
+        ViewError::InvalidSpriteGroup { .. } => "INVALID_SPRITE_GROUP",
         ViewError::InvalidSpriteImageId => "INVALID_SPRITE_IMAGE_ID",
         ViewError::SpriteImageInUse => "SPRITE_IMAGE_IN_USE",
         ViewError::InvalidMeshId => "INVALID_MESH_ID",
@@ -408,7 +409,7 @@ impl CanvasView {
         Ok(())
     }
 
-    pub fn set_sprites(&mut self, options: &[u32], values: &[f32]) -> Result<(), JsValue> {
+    fn sprite_draws(&self, options: &[u32], values: &[f32]) -> Result<Vec<SpriteDraw2d>, JsValue> {
         // One options row (image, flip, cutout, linear, has region, x, y, width, height)
         // and one XY/XY/XY/RGB row per draw.
         let (options, trailing_options) = options.as_chunks::<9>();
@@ -460,7 +461,53 @@ impl CanvasView {
                 region,
             });
         }
+        Ok(draws)
+    }
+
+    pub fn set_sprites(&mut self, options: &[u32], values: &[f32]) -> Result<(), JsValue> {
+        let draws = self.sprite_draws(options, values)?;
         self.view.set_sprite_draws(&draws).map_err(js_error)
+    }
+
+    pub fn set_sprite_groups(
+        &mut self,
+        counts: &[u32],
+        grayscale: &[f32],
+        options: &[u32],
+        values: &[f32],
+    ) -> Result<(), JsValue> {
+        if counts.len() != grayscale.len() {
+            return Err(js_error(ViewError::InvalidSpriteGroup {
+                index: counts.len().min(grayscale.len()),
+            }));
+        }
+        for (index, &value) in grayscale.iter().enumerate() {
+            if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+                return Err(js_error(ViewError::InvalidSpriteGroup { index }));
+            }
+        }
+        let draws = self.sprite_draws(options, values)?;
+        let mut groups = Vec::with_capacity(counts.len());
+        let mut start = 0usize;
+        for (index, &count) in counts.iter().enumerate() {
+            let Some(end) = start.checked_add(count as usize) else {
+                return Err(js_error(ViewError::InvalidSpriteGroup { index }));
+            };
+            if end > draws.len() {
+                return Err(js_error(ViewError::InvalidSpriteGroup { index }));
+            }
+            groups.push(SpriteGroup2d {
+                draws: &draws[start..end],
+                grayscale: grayscale[index],
+            });
+            start = end;
+        }
+        if start != draws.len() {
+            return Err(js_error(ViewError::InvalidSpriteGroup {
+                index: counts.len().saturating_sub(1),
+            }));
+        }
+        self.view.set_sprite_groups(&groups).map_err(js_error)
     }
 
     pub fn set_collider_overlays_2d(

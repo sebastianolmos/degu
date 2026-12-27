@@ -1399,6 +1399,340 @@ mod tests {
 
     #[test]
     #[ignore = "requires a native graphics adapter"]
+    fn samples_sprite_groups_with_shared_grayscale_and_preserved_composition() {
+        use crate::{
+            PixelRect, Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteGroup2d, TextureFilter,
+            sprites::Sprites,
+        };
+
+        fn linear(byte: u8) -> f32 {
+            let srgb = f32::from(byte) / 255.0;
+            if srgb <= 0.04045 {
+                srgb / 12.92
+            } else {
+                ((srgb + 0.055) / 1.055).powf(2.4)
+            }
+        }
+        fn encode(value: f32) -> u8 {
+            let srgb = if value <= 0.0031308 {
+                value * 12.92
+            } else {
+                1.055 * value.powf(1.0 / 2.4) - 0.055
+            };
+            (srgb.clamp(0.0, 1.0) * 255.0).round() as u8
+        }
+        fn grayscale(rgb: [f32; 3], factor: f32) -> [f32; 3] {
+            let average = (rgb[0] + rgb[1] + rgb[2]) / 3.0;
+            std::array::from_fn(|index| rgb[index] * (1.0 - factor) + average * factor)
+        }
+        fn linear_rgb(byte: [u8; 3]) -> [f32; 3] {
+            byte.map(linear)
+        }
+        fn rgba(rgb: [f32; 3]) -> [u8; 4] {
+            let [red, green, blue] = rgb.map(encode);
+            [red, green, blue, 255]
+        }
+        fn check(actual: [u8; 4], expected: [u8; 4], label: &str) {
+            assert!(
+                actual
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| a.abs_diff(b) <= 4),
+                "{label}: expected {expected:?}, read {actual:?}"
+            );
+        }
+
+        let (device, queue) = test_device();
+        let mut sprites = Sprites::default();
+        let unequal = sprites
+            .register(
+                TextureImage::from_rgba_for_test([1, 1], vec![220, 100, 30, 255]),
+                64,
+            )
+            .unwrap();
+        let white = sprites
+            .register(
+                TextureImage::from_rgba_for_test([1, 1], vec![255, 255, 255, 255]),
+                64,
+            )
+            .unwrap();
+        let translucent = sprites
+            .register(
+                TextureImage::from_rgba_for_test([1, 1], vec![200, 80, 40, 128]),
+                64,
+            )
+            .unwrap();
+        let cutout = sprites
+            .register(
+                TextureImage::from_rgba_for_test(
+                    [2, 1],
+                    vec![220, 100, 30, 127, 50, 180, 240, 128],
+                ),
+                64,
+            )
+            .unwrap();
+        let sheet = sprites
+            .register(
+                TextureImage::from_rgba_for_test(
+                    [2, 2],
+                    vec![
+                        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 30, 180, 70, 255,
+                    ],
+                ),
+                64,
+            )
+            .unwrap();
+        let old_image = sprites
+            .register(
+                TextureImage::from_rgba_for_test([1, 1], vec![40, 200, 120, 255]),
+                64,
+            )
+            .unwrap();
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let read = |sprites: &mut Sprites, clip: Option<PixelRect>, clear: wgpu::Color| {
+            read_target_pixels(
+                &device,
+                &queue,
+                &mut VertexColorDraw::default(),
+                Layers {
+                    sprites: Some(sprites),
+                    clip,
+                    ..Default::default()
+                },
+                format,
+                clear,
+            )
+        };
+        let full = Transform2d::from_columns([[2.0, 0.0], [0.0, 2.0], [0.0, 0.0]]);
+        let right_half = Transform2d::from_columns([[1.0, 0.0], [0.0, 2.0], [0.5, 0.0]]);
+        let base = Sprite2d {
+            image: unequal,
+            transform: full,
+            tint: [1.0; 3],
+            flip_x: false,
+            alpha: SpriteAlpha::Blend,
+            filter: TextureFilter::Nearest,
+        };
+        let full_draw = |sprite| SpriteDraw2d {
+            sprite,
+            region: None,
+        };
+        let black = wgpu::Color::BLACK;
+        let transparent = wgpu::Color {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+        };
+        let source = linear_rgb([220, 100, 30]);
+
+        for (factor, tint) in [
+            (0.0, [1.0; 3]),
+            (0.5, [1.0; 3]),
+            (1.0, [1.0; 3]),
+            (0.0, [0.25, 0.8, 0.5]),
+            (0.5, [0.25, 0.8, 0.5]),
+            (1.0, [0.25, 0.8, 0.5]),
+        ] {
+            let draw = SpriteDraw2d {
+                sprite: Sprite2d { tint, ..base },
+                region: None,
+            };
+            sprites
+                .set_groups(&[SpriteGroup2d {
+                    draws: &[draw],
+                    grayscale: factor,
+                }])
+                .unwrap();
+            let pixels = read(&mut sprites, None, black);
+            let tinted = std::array::from_fn(|index| source[index] * tint[index]);
+            check(
+                pixel(&pixels, 32, 32),
+                rgba(grayscale(tinted, factor)),
+                "tinted grayscale",
+            );
+        }
+
+        let translucent_draw = SpriteDraw2d {
+            sprite: Sprite2d {
+                image: translucent,
+                ..base
+            },
+            region: None,
+        };
+        let alpha = 128.0 / 255.0;
+        let premultiplied = linear_rgb([200, 80, 40]).map(|channel| channel * alpha);
+        for factor in [0.0, 0.5, 1.0] {
+            sprites
+                .set_groups(&[SpriteGroup2d {
+                    draws: &[translucent_draw],
+                    grayscale: factor,
+                }])
+                .unwrap();
+            let pixels = read(&mut sprites, None, transparent);
+            let [red, green, blue] = grayscale(premultiplied, factor).map(encode);
+            check(
+                pixel(&pixels, 32, 32),
+                [red, green, blue, 128],
+                "premultiplied grayscale",
+            );
+        }
+
+        let cutout_draw = SpriteDraw2d {
+            sprite: Sprite2d {
+                image: cutout,
+                tint: [0.8, 0.6, 0.9],
+                alpha: SpriteAlpha::Cutout,
+                ..base
+            },
+            region: None,
+        };
+        let straight =
+            std::array::from_fn(|index| linear_rgb([50, 180, 240])[index] * [0.8, 0.6, 0.9][index]);
+        for factor in [0.0, 1.0] {
+            sprites
+                .set_groups(&[SpriteGroup2d {
+                    draws: &[cutout_draw],
+                    grayscale: factor,
+                }])
+                .unwrap();
+            let pixels = read(&mut sprites, None, black);
+            check(
+                pixel(&pixels, 16, 32),
+                [0, 0, 0, 255],
+                "cutout below threshold",
+            );
+            check(
+                pixel(&pixels, 48, 32),
+                rgba(grayscale(straight, factor)),
+                "cutout accepted",
+            );
+        }
+
+        let world = Sprite2d {
+            image: white,
+            transform: full,
+            tint: [0.8, 0.4, 0.1],
+            flip_x: false,
+            alpha: SpriteAlpha::Blend,
+            filter: TextureFilter::Nearest,
+        };
+        let banner = Sprite2d {
+            image: white,
+            transform: right_half,
+            tint: [0.1, 0.8, 0.9],
+            flip_x: false,
+            alpha: SpriteAlpha::Blend,
+            filter: TextureFilter::Nearest,
+        };
+        let world_draw = full_draw(world);
+        let banner_draw = full_draw(banner);
+        let world_gray = (0.8_f32 + 0.4 + 0.1) / 3.0;
+        let overlay_gray = premultiplied.iter().sum::<f32>() / 3.0;
+        let overlap = [overlay_gray + world_gray * (1.0 - alpha); 3];
+        sprites
+            .set_groups(&[
+                SpriteGroup2d {
+                    draws: &[world_draw, translucent_draw],
+                    grayscale: 1.0,
+                },
+                SpriteGroup2d {
+                    draws: &[banner_draw],
+                    grayscale: 0.0,
+                },
+            ])
+            .unwrap();
+        let pixels = read(&mut sprites, None, black);
+        check(pixel(&pixels, 16, 32), rgba(overlap), "overlap grayscale");
+        check(
+            pixel(&pixels, 48, 32),
+            rgba([0.1, 0.8, 0.9]),
+            "banner color",
+        );
+
+        let cell = SpriteDraw2d {
+            sprite: Sprite2d {
+                image: sheet,
+                tint: [0.8, 0.6, 0.9],
+                ..base
+            },
+            region: Some(PixelRect {
+                origin: [1, 1],
+                size: [1, 1],
+            }),
+        };
+        sprites
+            .set_groups(&[SpriteGroup2d {
+                draws: &[cell],
+                grayscale: 0.5,
+            }])
+            .unwrap();
+        let pixels = read(&mut sprites, None, black);
+        let cell_rgb =
+            std::array::from_fn(|index| linear_rgb([30, 180, 70])[index] * [0.8, 0.6, 0.9][index]);
+        check(
+            pixel(&pixels, 32, 32),
+            rgba(grayscale(cell_rgb, 0.5)),
+            "region grayscale",
+        );
+
+        sprites
+            .set_groups(&[
+                SpriteGroup2d {
+                    draws: &[],
+                    grayscale: 0.25,
+                },
+                SpriteGroup2d {
+                    draws: &[world_draw],
+                    grayscale: 1.0,
+                },
+            ])
+            .unwrap();
+        let pixels = read(
+            &mut sprites,
+            Some(PixelRect {
+                origin: [32, 0],
+                size: [32, 64],
+            }),
+            black,
+        );
+        check(pixel(&pixels, 16, 32), [0, 0, 0, 255], "clipped outside");
+        check(
+            pixel(&pixels, 48, 32),
+            rgba([world_gray; 3]),
+            "clipped inside",
+        );
+
+        let old_draw = SpriteDraw2d {
+            sprite: Sprite2d {
+                image: old_image,
+                ..base
+            },
+            region: None,
+        };
+        sprites.set_draws(&[old_draw]).unwrap();
+        let pixels = read(&mut sprites, None, black);
+        check(
+            pixel(&pixels, 32, 32),
+            rgba(linear_rgb([40, 200, 120])),
+            "old draw list",
+        );
+        sprites
+            .set(&[Sprite2d {
+                image: old_image,
+                ..base
+            }])
+            .unwrap();
+        let pixels = read(&mut sprites, None, black);
+        check(
+            pixel(&pixels, 32, 32),
+            rgba(linear_rgb([40, 200, 120])),
+            "old sprite list",
+        );
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
     fn samples_collider_overlays_with_order_clip_and_existing_aids() {
         use crate::ColliderOverlay2d;
 

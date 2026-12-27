@@ -225,6 +225,32 @@ view.setSprites([sprite, { ...sprite, region: frame }]);
 view.draw();
 ```
 
+## Sprite groups · 024
+
+Give ordered sprite groups one shared linear-RGB grayscale factor per group.
+`set_sprite_groups` in Rust and `setSpriteGroups` in TypeScript replace the
+sprite list atomically; existing `set_sprites` / `setSprites` still apply
+grayscale `0`. The [group contract and full examples](textures.md#sprite-groups--024)
+cover validation, empty groups, alpha preservation and uniform updates.
+
+```rust
+use degu_gfx::SpriteGroup2d;
+
+view.set_sprite_groups(&[
+    SpriteGroup2d { draws: &world_and_hud, grayscale: t },
+    SpriteGroup2d { draws: &banner, grayscale: 0.0 },
+])?;
+view.draw(|| {})?;
+```
+
+```ts
+view.setSpriteGroups([
+  { draws: worldAndHud, grayscale: t },
+  { draws: banner, grayscale: 0 },
+]);
+view.draw();
+```
+
 ## 2D inspection
 
 On a mounted view with main geometry, apply the same world-to-clip correction

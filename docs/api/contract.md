@@ -357,6 +357,28 @@ without a new upload, sampler, quad or pipeline. See the
 [textures contract](textures.md#sprite-regions--021) and
 [paired examples](examples.md#sprite-regions--021).
 
+### Sprite groups · 024
+
+Keep the 015/021 sprite path and add `SpriteGroup2d<'a> { draws: &'a
+[SpriteDraw2d], grayscale: f32 }` with `View::set_sprite_groups` in Rust, and
+`SpriteGroup2d { draws: readonly Sprite2d[]; grayscale: number }` with
+`setSpriteGroups(groups)` on the TypeScript `SpriteCanvasView`. The parameter is
+finite float32 in `[0, 1]`; TypeScript converts with `Math.fround` before
+checking. Groups and draws keep input order, empty groups draw nothing and an
+empty array clears only sprites. `set_sprites` / `setSprites` keep replacing all
+sprites with grayscale `0`, preserving clip, image uses, regions, filters,
+ordering and existing errors with the flattened draw index. Invalid groups
+report `InvalidSpriteGroup { index }` / `INVALID_SPRITE_GROUP`, and any
+rejection preserves the accepted groups, draws, image uses and parameters.
+
+The shader averages linear tinted RGB with `(r + g + b) / 3` and mixes from the
+tinted color at `0` to that average at `1`. Blend averages premultiplied color
+without changing alpha; Cutout keeps its 0.5 discard and opaque output after
+tint. Each active group uses its own aligned uniform range, so changing only
+grayscale updates that uniform without recompiling, capturing the scene or
+rebuilding resources. See [textures and sprites](textures.md#sprite-groups--024)
+and [paired examples](examples.md#sprite-groups--024).
+
 ### Planned material capabilities
 
 **Planned.** Separate per-view camera and time, shared material values and per-object tint. Add lit presets, a custom vertex/fragment pair and specialized passes. Declare required attributes, resources and parameter types. Parameter changes update data. Source changes stage a new candidate. Keep the previous working material on failure. The 020 template v1 above is the first version of the editable fragment path.
