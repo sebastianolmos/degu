@@ -3,7 +3,8 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 use crate::scenes::{
-    atlas_playback::browser::BrowserAtlasPlayback, four_clocks::browser::BrowserClocks,
+    atlas_playback::browser::BrowserAtlasPlayback,
+    collision_circles::browser::BrowserCollisionCircles, four_clocks::browser::BrowserClocks,
     fragment_lab::browser::BrowserFragmentLab,
     independent_clocks::browser::BrowserIndependentClocks, indexed_quad::browser::BrowserQuad,
     input_recovery::browser::BrowserRecovery, local_world_axes::browser::BrowserAxes,
@@ -41,6 +42,7 @@ pub async fn mount_lesson(canvas: HtmlCanvasElement, key: String) -> Result<JsVa
         "fragment-lab" => BrowserFragmentLab::new(view).await?.into(),
         "atlas-playback" => BrowserAtlasPlayback::new(view)?.into(),
         "scrolling-layers" => BrowserScrollingLayers::new(view)?.into(),
+        "collision-circles" => BrowserCollisionCircles::new(view)?.into(),
         _ => BrowserClear::new(view)?.into(),
     };
     Ok(lesson)

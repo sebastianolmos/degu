@@ -166,5 +166,13 @@
     "tags": ["2D", "scene"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Recycle three landscape layers at different speeds, interleave two actors and keep indicators fixed to the frame."
+  },
+  {
+    "key": "collision-circles",
+    "step": "023",
+    "title": "Collision circles",
+    "tags": ["2D", "debug"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Compare sprite bounds and translucent physical circles with demo-computed contact while resizing."
   }
 ]

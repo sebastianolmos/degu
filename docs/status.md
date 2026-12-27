@@ -8,20 +8,96 @@ debug-camera extension awaits manual confirmation in
 
 **Previous acceptance** · On 2026-12-27, the developer confirmed 021 [Atlas playback](../demos/checklists/atlas-playback.md) and 020 [Fragment lab](../demos/checklists/fragment-lab.md); on 2026-12-26, 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 
-**Latest implementation** · 022 [Scrolling layers](../demos/checklists/scrolling-layers.md)
+**Latest implementation** · 023 [Collision circles](../demos/checklists/collision-circles.md)
 is integrated in native Rust, gallery Rust/Wasm and TypeScript, and standalone
-Rust/Wasm. Three 240 × 270 landscape layers recycle horizontally at 12, 36 and
-72 units/s (0.5×, 1× and 2×; 1:3:6), two six-frame degus patrol smooth paths
-between layers through a shared scene-tree branch and the reused 021 atlas, and
-three tinted indicators stay anchored to the visible frame. The common browser
-panel exposes Speed, Direction, Pause/Resume, Step frame, Camera and Reset plus a
-readout of the effective layer speeds and phases; native Rust adds keyboard
-controls and a title summary. Each layer draws a fixed pool of three projected
-tiles that wrap like a treadmill; a debug camera toggled by Camera / F1 zooms
-out over those same tiles, shows the 480 × 270 reference frame border and keeps
-indicators anchored to it, with wheel zoom on the focused canvas and fixed
-3 / 3 / 3 copy readout. The original manual checks are confirmed; debug-camera
-manual checks remain pending in [pending checks](verification/pending.md).
+Rust/Wasm. Two tinted fish face each other on a fixed 480 × 270 board; the left
+stays at (-72, 0) and the right moves from 112 units through a 0–160 distance
+slider. Clear sprite bounds and translucent 64-sided collision circles turn from
+cyan to amber at contact, computed from the squared center distance against
+(26 + 18)². The common browser panel exposes Distance, Sprite bounds, Collision
+circles, Bounds overlap (70), Tangent (44), Circle overlap (32) and Reset with a
+numeric readout and contact-state announcement; native Rust adds arrow, B, C,
+1/2/3 and R shortcuts and a window title summary. The shared JSON and fish image
+drive both languages, the TypeScript scene makes its own contact calculation,
+registers the image once per view and cancels pending downloads on teardown.
+Automated checks passed; manual checks per client remain pending in
+[pending checks](verification/pending.md).
+
+**023 Collision circles · Block 1** · Rust and TypeScript expose ordered,
+application-supplied 2D collider overlays through
+`View::set_collider_overlays_2d(world_to_clip, overlays)` and
+`setColliderOverlays2d(worldToClip, overlays)` on the view returned by
+`createView`. `ColliderOverlay2d::Bounds` / `bounds` draw four axis-aligned
+rectangle edges and `ColliderOverlay2d::Circle` / `circle` draw a filled
+64-sided disk with cardinal vertices. Both accept linear RGBA with straight
+alpha, use the supplied transform and scene clip, draw after sprites and before
+axes, guides and controls, blend premultiplied in list order without depth and
+persist across resizes and zero-size suspension. Each view holds at most 256
+entries, starts empty and replaces the copied list atomically. Invalid
+transforms, lists, shapes and float32 extremes report
+`InvalidColliderOverlay2d` / `INVALID_COLLIDER_OVERLAY_2D` while preserving the
+previous state. Pipelines and buffers prepare lazily, are retained for updates
+and are reused when only the camera transform changes. The shared WGSL lives in
+`crates/degu-gfx/src/shaders/collider-overlay-2d.wgsl`; see the
+[public contract](api/contract.md#collider-overlays--023) and
+[paired examples](api/examples.md#collider-overlays--023).
+
+**023 block 1 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `7c42016`. Formatting, five CPU collider overlay
+tests, five doctests, both Clippy targets and both Wasm builds passed. All 18
+[native GPU readbacks](../crates/degu-gfx/src/vertex_color.rs) passed on Intel
+UHD Graphics 630 with DX12, including
+`samples_collider_overlays_with_order_clip_and_existing_aids`, which checks the
+empty view, interior disk pixels, premultiplied order reversal, four bounds edges
+without fill or diagonal, scene clipping, grid/axis/guide ordering and outside
+clip behavior. TypeScript types passed. The 24 targeted tests across
+[collider overlays](../apps/gallery/test/collider-overlays.test.mjs), indexed
+mesh/camera/inspection and sprites passed with real Wasm and simulated WebGPU,
+and the full `npm.cmd run verify:web` suite passed.
+The rebuilt bridge Wasm has SHA-256 prefix `0981a98b32c93b7b`; the demo Wasm
+prefix is `960dbd6d9c13a607`. The
+[isolated package rehearsal](development/setup.md#run-isolated-consumers)
+passed 11 tests with the reused target (110.3 s), including the packaged
+collider overlay shader and the installed Rust and TypeScript contracts. Block
+2 followed with the lesson integration.
+
+**023 Collision circles · Block 2** · The shared
+[`collision-circles.json`](../demos/shared/collision-circles.json) defines the
+480 × 270 board, left center, distance range and test positions, sprite sizes,
+radii, colors and initial state. The Rust scene in
+[`collision_circles`](../demos/rust/src/scenes/collision_circles/mod.rs) and the
+independent [TypeScript scene](../demos/typescript/src/scenes/collision-circles.ts)
+share the same squared-distance contact calculation, exact 44-unit tangency,
+sprite and overlay lists, uniform camera framing and reset behavior. The Rust
+scene is exposed through `BrowserCollisionCircles` and the native entry with
+keyboard shortcuts and title readout; the TypeScript scene loads the shared
+fish image cancelably, registers one image per view for both tinted sprites and
+handles download, decode and teardown failures. The common
+[panel](../demos/rust/web/lessons/collision-circles.mjs) drives all three web
+routes with accessible controls, numeric readout and contact announcements.
+Catalog, registries, gallery loader, package export and standalone page include
+`collision-circles`. The
+[checklist](../demos/checklists/collision-circles.md) records launch, controls,
+expected results and the manual checks pending per client.
+
+**023 block 2 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `bccf0f3`. Formatting, the native build, 81
+workspace tests including six collision-circles scene, validation, framing and
+native title tests, five doctests, workspace Clippy all targets and demo/web
+Wasm Clippy passed. The rebuilt demo Wasm has SHA-256 prefix
+`997e106bad752e66`. `npm.cmd run verify:web` passed type checking, the
+production gallery build and the full gallery suite, including three new
+[panel tests](../apps/gallery/test/collision-circles-controls.test.mjs), catalog
+and production asset coverage for the shared fish image, and the expanded
+[direct-link regression](../apps/gallery/test/direct-links.test.mjs) for gallery
+Rust/Wasm, gallery TypeScript and standalone Rust/Wasm with real Wasm and
+simulated WebGPU. The regression covers 112, 70, 45, 44, 43 and 32, all four aid
+combinations, reset, invalid distances, wide/tall/density/zero-size framing,
+remount, contact announcements, one shared image upload per TypeScript view,
+and TypeScript download, decode and pending-teardown failures. Core, renderer,
+WGSL, bridge, facade and package inputs remained unchanged from block 1, so its
+18 native GPU readbacks and 11-test isolated package rehearsal remain
+applicable. Manual checks are pending in [pending checks](verification/pending.md).
 
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend

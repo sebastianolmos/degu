@@ -115,6 +115,7 @@ count. Existing host lifecycle and registration cover this control.
 | 020 | `fragment-lab` | [Fragment lab](checklists/fragment-lab.md) |
 | 021 | `atlas-playback` | [Atlas playback](checklists/atlas-playback.md) |
 | 022 | `scrolling-layers` | [Scrolling layers](checklists/scrolling-layers.md) |
+| 023 | `collision-circles` | [Collision circles](checklists/collision-circles.md) |
 
 ## Browser host regression
 
@@ -464,3 +465,7 @@ serves [the same lesson](http://127.0.0.1:8000/?scene=independent-clocks).
 ## Scrolling layers
 
 [Launch, controls and verification for 022](checklists/scrolling-layers.md)
+
+## Collision circles
+
+[Launch, controls and verification for 023](checklists/collision-circles.md)

@@ -134,6 +134,8 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
   assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=atlas-playback");
   index.query("#022");
   assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=scrolling-layers");
+  index.query("#023");
+  assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=collision-circles");
   index.query("");
   const otherTopic = index.topics.find((link) => link.textContent === "Other lessons");
   assert.deepEqual(open(otherTopic.href).cards().map(({ children }) => children[0].href),
@@ -211,6 +213,8 @@ test("production gallery keeps its navigation and assets under a deployment subp
     }
   }
   assert.equal(wasm.size, 2);
+  // The collision-circles lesson reuses sprites-and-alpha-fish.png under the deployment base.
+  assert.ok(imagePaths.has("sprites-and-alpha-fish.png"));
   for (const name of [
     "texture-sampling.png", "texture-sampling.jpg",
     "sprites-and-alpha-ground.png", "sprites-and-alpha-fish.png",

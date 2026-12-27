@@ -1,0 +1,17 @@
+{
+  "logicalSize": [480.0, 270.0],
+  "leftCenter": [-72.0, 0.0],
+  "distanceRange": { "min": 0, "max": 160, "step": 1 },
+  "testDistances": { "boundsOverlap": 70, "tangent": 44, "circleOverlap": 32 },
+  "spriteSizes": [[100.0, 60.0], [80.0, 48.0]],
+  "radii": [26.0, 18.0],
+  "colors": {
+    "background": [0.012, 0.018, 0.03, 1.0],
+    "board": [0.045, 0.065, 0.095],
+    "bounds": [0.84, 0.94, 1.0, 0.95],
+    "separatedDisk": [0.1, 0.84, 0.94, 0.36],
+    "contactDisk": [1.0, 0.68, 0.18, 0.42],
+    "tints": [[0.14, 0.82, 0.76], [1.0, 0.58, 0.2]]
+  },
+  "initial": { "distance": 112, "spriteBounds": true, "collisionCircles": true }
+}

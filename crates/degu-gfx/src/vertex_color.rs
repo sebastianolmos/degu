@@ -199,9 +199,18 @@ impl DrawTransform {
         queue: &wgpu::Queue,
         pipelines: &VertexColorPipelines,
     ) {
+        self.prepare_with_layout(device, queue, &pipelines.bindings);
+    }
+
+    pub(crate) fn prepare_with_layout(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+    ) {
         let binding = self.binding.get_or_insert_with(|| {
             self.dirty = true;
-            TransformBinding::new(device, &pipelines.bindings)
+            TransformBinding::new(device, layout)
         });
         if std::mem::take(&mut self.dirty) {
             binding.write(queue, self.value);
@@ -798,7 +807,8 @@ fn vertex_color_pipeline(
 mod tests {
     use super::*;
     use crate::{
-        Camera2d, Grid2d, Inspection2d, PixelRect, QuadDiagonal, inspection_2d::InspectionDraw,
+        Camera2d, Grid2d, Inspection2d, PixelRect, QuadDiagonal,
+        collider_overlay_2d::ColliderOverlay2dDraw, inspection_2d::InspectionDraw,
         shared_draws::SharedDraws, view::clip_scene,
     };
 
@@ -807,6 +817,7 @@ mod tests {
         guides: Option<&'a mut VertexColorDraw>,
         shared: Option<&'a mut SharedDraws>,
         sprites: Option<&'a mut crate::sprites::Sprites>,
+        colliders: Option<&'a mut ColliderOverlay2dDraw>,
         inspection: Option<&'a mut InspectionDraw>,
         clip: Option<PixelRect>,
         #[cfg(feature = "controls")]
@@ -874,6 +885,7 @@ mod tests {
             mut guides,
             mut shared,
             mut sprites,
+            mut colliders,
             mut inspection,
             clip,
             #[cfg(feature = "controls")]
@@ -917,6 +929,9 @@ mod tests {
         if let Some(sprites) = &mut sprites {
             sprites.prepare(device, queue, &pipelines, format);
         }
+        if let Some(colliders) = &mut colliders {
+            colliders.prepare(device, queue, &pipelines.bindings, format);
+        }
         if let Some(guides) = &mut guides {
             guides.prepare(device, queue, &mut pipelines, format);
         }
@@ -952,6 +967,9 @@ mod tests {
                 }
                 if let Some(sprites) = sprites {
                     sprites.draw(&mut pass);
+                }
+                if let Some(colliders) = colliders {
+                    colliders.draw(&mut pass);
                 }
                 if let Some(inspection) = inspection {
                     inspection.draw_axes(&mut pass, &pipelines, draw);
@@ -1377,6 +1395,210 @@ mod tests {
             sprites.set_draws(&[with_region(base, [0, 0], [0, 1])]),
             Err(ViewError::InvalidSpriteRegion { index: 0 })
         ));
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn samples_collider_overlays_with_order_clip_and_existing_aids() {
+        use crate::ColliderOverlay2d;
+
+        let (device, queue) = test_device();
+        let clear = wgpu::Color {
+            r: 0.1,
+            g: 0.2,
+            b: 0.3,
+            a: 1.0,
+        };
+        let check = |actual: [u8; 4], expected: [u8; 4], label: &str| {
+            assert!(
+                actual
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| a.abs_diff(b) <= 2),
+                "{label}: expected {expected:?}, read {actual:?}"
+            );
+        };
+        let render = |draw: &mut VertexColorDraw,
+                      colliders: &mut ColliderOverlay2dDraw,
+                      guides: Option<&mut VertexColorDraw>,
+                      inspection: Option<&mut InspectionDraw>,
+                      clip: Option<PixelRect>,
+                      clear: wgpu::Color| {
+            read_target_pixels(
+                &device,
+                &queue,
+                draw,
+                Layers {
+                    colliders: Some(colliders),
+                    guides,
+                    inspection,
+                    clip,
+                    ..Default::default()
+                },
+                wgpu::TextureFormat::Rgba8Unorm,
+                clear,
+            )
+        };
+
+        // An empty overlay list leaves only the clear color.
+        let mut draw = VertexColorDraw::default();
+        let mut colliders = ColliderOverlay2dDraw::default();
+        let empty = render(&mut draw, &mut colliders, None, None, None, clear);
+        let background = [26, 51, 77, 255];
+        for y in 0..64 {
+            for x in 0..64 {
+                check(pixel(&empty, x, y), background, "empty view");
+            }
+        }
+
+        // Two translucent disks blend premultiplied in list order.
+        let red = [1.0, 0.0, 0.0, 0.5];
+        let blue = [0.0, 0.0, 1.0, 0.5];
+        let left = ColliderOverlay2d::Circle {
+            center: [-0.25, 0.0],
+            radius: 0.35,
+            color: red,
+        };
+        let right = ColliderOverlay2d::Circle {
+            center: [0.25, 0.0],
+            radius: 0.35,
+            color: blue,
+        };
+        colliders
+            .set(Transform2d::IDENTITY, &[left, right])
+            .unwrap();
+        let forward = render(&mut draw, &mut colliders, None, None, None, clear);
+        check(pixel(&forward, 18, 32), [140, 26, 38, 255], "left interior");
+        check(
+            pixel(&forward, 46, 32),
+            [13, 26, 166, 255],
+            "right interior",
+        );
+        check(pixel(&forward, 32, 32), [70, 13, 146, 255], "red then blue");
+        colliders
+            .set(Transform2d::IDENTITY, &[right, left])
+            .unwrap();
+        let reverse = render(&mut draw, &mut colliders, None, None, None, clear);
+        check(pixel(&reverse, 32, 32), [134, 13, 83, 255], "blue then red");
+        check(
+            pixel(&reverse, 18, 32),
+            [140, 26, 38, 255],
+            "left interior again",
+        );
+        check(pixel(&reverse, 6, 6), background, "outside disks");
+
+        // The bounds aid draws four thin edges and never fills or crosses the interior.
+        let green = [0.0, 1.0, 0.0, 1.0];
+        colliders
+            .set(
+                Transform2d::IDENTITY,
+                &[ColliderOverlay2d::Bounds {
+                    center: [0.0, 0.0],
+                    size: [0.5, 0.25],
+                    color: green,
+                }],
+            )
+            .unwrap();
+        let black = wgpu::Color::BLACK;
+        let bounds = render(&mut draw, &mut colliders, None, None, None, black);
+        let green_pixel = [0, 255, 0, 255];
+        let black_pixel = [0, 0, 0, 255];
+        let near = |x: usize, y: usize, color: [u8; 4]| {
+            (x.saturating_sub(2)..=x + 2)
+                .any(|x| (y.saturating_sub(2)..=y + 2).any(|y| pixel(&bounds, x, y) == color))
+        };
+        assert!(near(24, 32, green_pixel), "left edge");
+        assert!(near(40, 32, green_pixel), "right edge");
+        assert!(near(32, 28, green_pixel), "top edge");
+        assert!(near(32, 36, green_pixel), "bottom edge");
+        for y in 30..=34 {
+            for x in 26..=38 {
+                assert_eq!(
+                    pixel(&bounds, x, y),
+                    black_pixel,
+                    "bounds interior at ({x}, {y})"
+                );
+            }
+        }
+        assert_eq!(pixel(&bounds, 6, 6), black_pixel, "outside bounds");
+        assert_eq!(pixel(&bounds, 32, 32), black_pixel, "bounds center");
+
+        // Scene clipping hides the left half of an overlay; existing grid, axes and
+        // guides keep their order and scissor behavior around the overlays.
+        let mut inspection = InspectionDraw::default();
+        inspection
+            .set(
+                Inspection2d::default()
+                    .with_axes(false, true, 0.5)
+                    .with_grid(Some(Grid2d::new(0.75, 0.25)))
+                    .with_world_to_clip(Transform2d::IDENTITY),
+            )
+            .unwrap();
+        let mut guide = VertexColorDraw::default();
+        guide.set_indexed_mesh(
+            IndexedMesh::rectangle(
+                0.12,
+                0.12,
+                [[0.0, 0.0, 1.0]; 4],
+                QuadDiagonal::TopLeftToBottomRight,
+            )
+            .unwrap(),
+        );
+        guide
+            .set_transform_2d(Transform2d::from_translation([-0.9, 0.9]))
+            .unwrap();
+        colliders
+            .set(
+                Transform2d::IDENTITY,
+                &[ColliderOverlay2d::Circle {
+                    center: [0.0, 0.0],
+                    radius: 0.45,
+                    color: [0.0, 1.0, 1.0, 1.0],
+                }],
+            )
+            .unwrap();
+        let clip = Some(PixelRect {
+            origin: [32, 0],
+            size: [32, 64],
+        });
+        let scene = render(
+            &mut draw,
+            &mut colliders,
+            Some(&mut guide),
+            Some(&mut inspection),
+            clip,
+            black,
+        );
+        check(pixel(&scene, 20, 32), black_pixel, "overlay outside clip");
+        check(pixel(&scene, 60, 8), black_pixel, "clip outside overlay");
+        let cyan = [0, 255, 255, 255];
+        check(pixel(&scene, 36, 25), cyan, "overlay inside clip");
+        // The opaque disk covers the white grid beneath it at x = 40, y = 28.
+        assert!(
+            (39..=41).any(|x| (27..=29).any(|y| pixel(&scene, x, y) == cyan)),
+            "overlay above grid"
+        );
+        assert!(
+            (39..=41).all(|x| (27..=29).all(|y| pixel(&scene, x, y) != [255; 4])),
+            "grid does not draw above overlay"
+        );
+        // A grid line outside the disk remains visible within the clip.
+        assert!(
+            (46..=50).any(|x| (14..=18).any(|y| pixel(&scene, x, y) == [255; 4])),
+            "grid remains visible"
+        );
+        // World X axis draws red over the cyan disk after the overlay.
+        assert!(
+            (36..=44).any(|x| {
+                (29..=34).any(|y| {
+                    let value = pixel(&scene, x, y);
+                    value[0] > 240 && value[2] < 10
+                })
+            }),
+            "axis draws above overlay"
+        );
+        // The clip-space guide still draws blue outside the scene clip.
+        check(pixel(&scene, 3, 3), [0, 0, 255, 255], "guide outside clip");
     }
 
     #[test]

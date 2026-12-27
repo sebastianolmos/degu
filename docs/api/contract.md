@@ -332,7 +332,8 @@ See [the paired examples](examples.md#editable-fragment-material--020) and
 ### Sprites and alpha · 015
 
 Register images on a view and supply an ordered list of centered unit quads.
-The view draws them after shared placements and before inspection axes.
+The view draws them after shared placements and before collider overlays and
+inspection axes.
 See [sprites and alpha](textures.md#sprites-and-alpha--015) for ownership,
 per-draw settings, linear blending, the cutout threshold and errors.
 
@@ -392,7 +393,7 @@ transform and rectangle remain readable, while further conversions report
 
 Apply the rectangle with `View::set_scene_clip(Some(rect))` or
 `setSceneClip(rect)`. It applies to world draws (main geometry, placements,
-sprites, grid and axes) and leaves the full drawable available to the clear and
+sprites, collider overlays, grid and axes) and leaves the full drawable available to the clear and
 clip-space guides. The rectangle persists across resizes and is intersected
 with the current drawable on each draw. When the intersection is empty,
 world draws are skipped. `None` or `null` restores full drawable drawing,
@@ -504,9 +505,9 @@ See [interactive controls usage](examples.md#interactive-controls).
 
 ## 11. Inspection
 
-**Planned.** Extend inspection with selectable planes, application-supplied
-collision volumes, frusta and intermediate image previews. Expose raw and
-linearized depth and support depth-tested diagnostics.
+**Planned.** Extend inspection with selectable planes, 3D collision volumes,
+frusta and intermediate image previews. Expose raw and linearized depth and
+support depth-tested diagnostics.
 
 004 exposes `View::set_triangle_display(TriangleDisplay)` in Rust and
 `setTriangleDisplay("fill" | "lines" | "overlay")` on the TypeScript view.
@@ -552,9 +553,9 @@ The optional white grid is centered on the world origin. The half extent
 defines the square's bounds and the spacing defines the integer offsets from
 zero in both directions. Both use world units. The view draws the grid before
 geometry, then the world and local axes after the main geometry, shared
-placements and sprites. Existing guide meshes draw last. Triangle display
-and its override apply to vertex-color geometry and guide meshes. Inspection lines use
-their own display settings.
+placements, sprites and collider overlays. Existing guide meshes draw last.
+Triangle display and its override apply to vertex-color geometry and guide
+meshes. Inspection lines use their own display settings.
 
 Axis length, grid half extent and spacing must be positive and finite in
 float32. Each grid direction allows up to 256 offsets on each side of zero
@@ -562,6 +563,45 @@ plus the center line. All world-to-clip coefficients must be finite in float32.
 Invalid settings report `ViewError::InvalidInspection2d` or
 `INVALID_INSPECTION_2D` and preserve the previous configuration. See
 [2D inspection usage](examples.md#2d-inspection).
+
+### Collider overlays · 023
+
+**Available.** A view can draw an ordered list of application-supplied 2D
+collider aids with `View::set_collider_overlays_2d(world_to_clip, overlays)` in
+Rust or `setColliderOverlays2d(worldToClip, overlays)` on the view returned by
+`createView` in TypeScript. Rust describes each entry with
+`ColliderOverlay2d::Bounds { center, size, color }` or
+`ColliderOverlay2d::Circle { center, radius, color }`. TypeScript uses the
+corresponding `{ shape: "bounds", center, size, color }` and
+`{ shape: "circle", center, radius, color }` objects. Colors are linear RGBA
+components in `[0, 1]` with straight alpha. Bounds use a center and full width
+and height; circles use a center and radius, all in world units. The library
+receives geometry, color and projection; the application chooses positions,
+radii, visibility and the meaning of contact.
+
+Bounds draw four axis-aligned rectangle edges without a fill or diagonal.
+Circles draw a filled 64-sided disk whose vertices include the four cardinal
+points. Each shape uses the supplied world-to-clip transform and the scene
+clip, independently of the main geometry transform, placements and sprites.
+The view copies and atomically replaces the whole list, accepts at most 256
+entries and starts empty. A valid empty list clears the overlays. The state is
+local to the view and persists across geometry changes, resizes and zero-size
+suspension.
+
+The overlays draw after shared placements and sprites, and before inspection
+axes, guide meshes and the controls panel. Composition follows list order with
+premultiplied linear color in the shader output, standard premultiplied alpha
+blending and no depth test or writes. The clear color and clip-space guides keep
+their existing scope. Pipelines and buffers are prepared lazily, retained for
+later updates, and reused unchanged when only the camera transform changes.
+
+Validation rejects a nonfinite transform, more than 256 entries, a nonfinite
+center, a nonpositive or nonfinite size or radius, RGBA outside `[0, 1]`, or a
+world or projected extreme that cannot be represented in `f32`. All errors use
+`ViewError::InvalidColliderOverlay2d` / `INVALID_COLLIDER_OVERLAY_2D`; a
+rejected update preserves the previous transform and list. TypeScript also
+rejects malformed JS descriptors and values that become invalid when rounded to
+`f32`. See [collider overlay usage](examples.md#collider-overlays--023).
 
 ## 12. Evolution
 

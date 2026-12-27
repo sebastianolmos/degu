@@ -7,10 +7,12 @@ use std::sync::{
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::{
-    FragmentMaterialParameters, FragmentMaterialPreparation, FragmentMaterialPrepared,
-    FragmentMaterialResult, IndexedMesh, Inspection2d, MeshId, PixelRect, PlacementId,
-    TextureColorSpace, TextureImage, TextureLoad, TexturePairParameters, TextureSampling,
-    TextureSlot, TexturedMesh, Transform2d, Triangle, TriangleDisplay, UvDistortionParameters,
+    ColliderOverlay2d, FragmentMaterialParameters, FragmentMaterialPreparation,
+    FragmentMaterialPrepared, FragmentMaterialResult, IndexedMesh, Inspection2d, MeshId, PixelRect,
+    PlacementId, TextureColorSpace, TextureImage, TextureLoad, TexturePairParameters,
+    TextureSampling, TextureSlot, TexturedMesh, Transform2d, Triangle, TriangleDisplay,
+    UvDistortionParameters,
+    collider_overlay_2d::ColliderOverlay2dDraw,
     inspection_2d::InspectionDraw,
     shared_draws::SharedDraws,
     sprites::{Sprite2d, SpriteDraw2d, SpriteImageId, Sprites},
@@ -42,6 +44,10 @@ pub enum ViewError {
         "2D inspection requires finite transform coefficients, positive finite lengths, and at most 256 grid steps on either side of the origin"
     )]
     InvalidInspection2d,
+    #[error(
+        "Collider overlays require a finite transform, at most 256 entries, positive finite float32 sizes or radii with finite extents, finite centers, and linear RGBA components in [0, 1]"
+    )]
+    InvalidColliderOverlay2d,
     #[error(
         "A circle requires at least three sides, finite radii with 0 <= inner radius < radius, and RGB in [0, 1]"
     )]
@@ -175,6 +181,7 @@ pub struct View {
     scene_clip: Option<PixelRect>,
     geometry: VertexColorDraw,
     inspection: InspectionDraw,
+    collider_overlays: ColliderOverlay2dDraw,
     guides: VertexColorDraw,
     shared_draws: SharedDraws,
     sprites: Sprites,
@@ -276,6 +283,7 @@ impl View {
             scene_clip: None,
             geometry: VertexColorDraw::default(),
             inspection: InspectionDraw::default(),
+            collider_overlays: ColliderOverlay2dDraw::default(),
             guides: VertexColorDraw::default(),
             shared_draws: SharedDraws::default(),
             sprites: Sprites::default(),
@@ -612,6 +620,49 @@ impl View {
         self.inspection.set(options.unwrap_or_default())
     }
 
+    /// Replace the ordered collider overlays drawn in world space for the next frame.
+    ///
+    /// Each overlay uses the supplied world-to-clip transform and the scene clip,
+    /// draws after sprites and before inspection axes, guides and controls, and
+    /// blends premultiplied linear color in list order without depth. Bounds draw
+    /// four rectangle edges; circles draw a 64-sided disk. Colors are linear RGBA
+    /// with straight alpha. The view copies the list, accepts at most 256 entries
+    /// and starts empty. A valid empty list clears the overlays. An invalid
+    /// transform, list or shape reports [`ViewError::InvalidColliderOverlay2d`]
+    /// and leaves the previous transform and list intact. The state persists
+    /// across resizes and zero-size suspension.
+    ///
+    /// ```
+    /// use degu_gfx::{ColliderOverlay2d, Transform2d, View, ViewError};
+    ///
+    /// fn draw_aids(view: &mut View, world_to_clip: Transform2d) -> Result<(), ViewError> {
+    ///     view.set_collider_overlays_2d(
+    ///         world_to_clip,
+    ///         &[
+    ///             ColliderOverlay2d::Bounds {
+    ///                 center: [0.0, 0.0],
+    ///                 size: [1.0, 0.5],
+    ///                 color: [0.2, 0.9, 1.0, 1.0],
+    ///             },
+    ///             ColliderOverlay2d::Circle {
+    ///                 center: [0.0, 0.0],
+    ///                 radius: 0.25,
+    ///                 color: [1.0, 0.7, 0.1, 0.5],
+    ///             },
+    ///         ],
+    ///     )?;
+    ///     view.draw(|| {})?;
+    ///     view.set_collider_overlays_2d(world_to_clip, &[])
+    /// }
+    /// ```
+    pub fn set_collider_overlays_2d(
+        &mut self,
+        world_to_clip: Transform2d,
+        overlays: &[ColliderOverlay2d],
+    ) -> Result<(), ViewError> {
+        self.collider_overlays.set(world_to_clip, overlays)
+    }
+
     /// Select the main geometry display. The default is filled.
     pub fn set_triangle_display(&mut self, display: TriangleDisplay) {
         self.geometry_display = display;
@@ -741,6 +792,7 @@ impl View {
             || self.shared_draws.has_placements()
             || self.sprites.has_draws()
             || self.inspection.has_draws(has_geometry)
+            || self.collider_overlays.has_draws()
         {
             let pipelines = self
                 .pipelines
@@ -756,6 +808,8 @@ impl View {
             );
             self.sprites
                 .prepare(&self.device, &self.queue, pipelines, format);
+            self.collider_overlays
+                .prepare(&self.device, &self.queue, &pipelines.bindings, format);
             self.guides
                 .prepare(&self.device, &self.queue, pipelines, format);
             self.inspection
@@ -792,6 +846,7 @@ impl View {
                 self.shared_draws
                     .draw(&mut pass, pipelines, placement_display);
                 self.sprites.draw(&mut pass);
+                self.collider_overlays.draw(&mut pass);
                 self.inspection
                     .draw_axes(&mut pass, pipelines, &self.geometry);
                 if self.scene_clip.is_some() && self.guides.has_geometry() {

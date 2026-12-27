@@ -263,6 +263,51 @@ axes and grid stay fixed. Run the
 both executable implementations. See the [inspection contract](contract.md#11-inspection)
 for validation and ordering.
 
+## Collider overlays · 023
+
+Draw application-owned bounds and physical circles in world units with one
+world-to-clip transform. The view applies the scene clip, preserves list order
+and composites straight-alpha linear colors as premultiplied output. The
+[collider overlay contract](contract.md#collider-overlays--023) lists the limits,
+validation and error codes.
+
+```rust
+use degu_gfx::{ColliderOverlay2d, Transform2d, View, ViewError};
+
+fn draw_colliders(view: &mut View, world_to_clip: Transform2d) -> Result<(), ViewError> {
+    view.set_collider_overlays_2d(
+        world_to_clip,
+        &[
+            ColliderOverlay2d::Bounds {
+                center: [0.0, 0.0],
+                size: [1.0, 0.5],
+                color: [0.2, 0.9, 1.0, 1.0],
+            },
+            ColliderOverlay2d::Circle {
+                center: [0.0, 0.0],
+                radius: 0.25,
+                color: [1.0, 0.7, 0.1, 0.5],
+            },
+        ],
+    )?;
+    view.draw(|| {})?;
+    view.set_collider_overlays_2d(world_to_clip, &[])
+}
+```
+
+```ts
+import type { ColliderOverlayView, Transform2d } from "@degu-gfx/core";
+
+function drawColliders(view: ColliderOverlayView, worldToClip: Transform2d): void {
+  view.setColliderOverlays2d(worldToClip, [
+    { shape: "bounds", center: [0, 0], size: [1, 0.5], color: [0.2, 0.9, 1, 1] },
+    { shape: "circle", center: [0, 0], radius: 0.25, color: [1, 0.7, 0.1, 0.5] },
+  ]);
+  view.draw();
+  view.setColliderOverlays2d(worldToClip, []);
+}
+```
+
 ## Orthographic camera
 
 Use the effective drawable extent after resize. At 960×600 this camera

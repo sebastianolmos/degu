@@ -22,6 +22,7 @@ export const lessonPanels = new Map([
   ["fragment-lab", () => import("./lessons/fragment-lab.mjs")],
   ["atlas-playback", () => import("./lessons/atlas-playback.mjs")],
   ["scrolling-layers", () => import("./lessons/scrolling-layers.mjs")],
+  ["collision-circles", () => import("./lessons/collision-circles.mjs")],
 ]);
 
 export function loadLessonPanel(scene) {

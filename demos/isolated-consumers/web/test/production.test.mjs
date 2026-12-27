@@ -254,6 +254,43 @@ test("the installed facade exposes sprite regions while preserving full-image sp
   }
 });
 
+test("the installed facade exposes the collider overlay contract", async (t) => {
+  const canvas = {};
+  globalThis.Window = class Window {};
+  globalThis.document = {};
+  recordWebGpu(canvas, []);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.match(new URL(url).pathname, /node_modules\/@degu-gfx\/core\/dist\/wasm\/degu_web_bg\.wasm$/);
+    return new Response(await readFile(url), { headers: { "Content-Type": "application/wasm" } });
+  });
+  const view = await createView(canvas, [0.02, 0.02, 0.02, 1]);
+  t.after(() => view.dispose());
+  const identity = [[1, 0], [0, 1], [0, 0]];
+  const bounds = {
+    shape: "bounds", center: [0, 0], size: [1, 0.5], color: [0.2, 0.9, 1, 0.5],
+  };
+  const circle = {
+    shape: "circle", center: [0.25, 0], radius: 0.25, color: [1, 0.7, 0.1, 1],
+  };
+  view.setColliderOverlays2d(identity, [bounds, circle]);
+  view.setColliderOverlays2d(identity, []);
+  for (const [transform, overlays] of [
+    [[[1, 0], [0, 1], [0, 0]], Array.from({ length: 257 }, () => circle)],
+    [[[1e40, 0], [0, 1], [0, 0]], [circle]],
+    [identity, [{ ...circle, shape: "box" }]],
+    [identity, [{ ...circle, center: [0, NaN] }]],
+    [identity, [{ ...circle, radius: 0 }]],
+    [identity, [{ ...circle, radius: 1e40 }]],
+    [identity, [{ ...bounds, size: [0, 1] }]],
+    [identity, [{ ...bounds, size: [1e-50, 1] }]],
+    [identity, [{ ...circle, color: [1, 0, 0, 1.1] }]],
+    [identity, null],
+  ]) {
+    assert.throws(() => view.setColliderOverlays2d(transform, overlays),
+      (error) => error instanceof DeguError && error.code === "INVALID_COLLIDER_OVERLAY_2D");
+  }
+});
+
 test("the installed time stepper advances without WebGPU and discards paused time", async (t) => {
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
   t.mock.method(globalThis, "fetch", async (url) => {

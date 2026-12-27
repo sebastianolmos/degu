@@ -1,6 +1,7 @@
 //! Presentation on a host window or WebGPU canvas.
 
 mod camera_2d;
+mod collider_overlay_2d;
 #[cfg(feature = "controls")]
 mod controls;
 mod fragment_material;
@@ -20,6 +21,7 @@ mod vertex_color;
 mod view;
 
 pub use camera_2d::{Camera2d, CameraFrame2d, PixelRect};
+pub use collider_overlay_2d::ColliderOverlay2d;
 #[cfg(feature = "controls")]
 pub use controls::{
     Control, ControlChange, ControlKind, ControlPanel, ControlValue, ControlsError,
