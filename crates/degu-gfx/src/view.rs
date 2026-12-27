@@ -13,7 +13,7 @@ use crate::{
     TextureSlot, TexturedMesh, Transform2d, Triangle, TriangleDisplay, UvDistortionParameters,
     inspection_2d::InspectionDraw,
     shared_draws::SharedDraws,
-    sprites::{Sprite2d, SpriteImageId, Sprites},
+    sprites::{Sprite2d, SpriteDraw2d, SpriteImageId, Sprites},
     vertex_color::{VertexColorDraw, VertexColorPipelines},
 };
 
@@ -91,6 +91,10 @@ pub enum ViewError {
     InvalidFragmentMaterialParameters,
     #[error("Sprite {index} requires finite linear RGB tint components in [0, 1]")]
     InvalidSprite { index: usize },
+    #[error(
+        "Sprite {index} region must be a positive rectangle with exclusive edges within the registered image"
+    )]
+    InvalidSpriteRegion { index: usize },
     #[error("This view has no registered sprite image with that identifier")]
     InvalidSpriteImageId,
     #[error("Remove all uses of this image from the sprite list before releasing it")]
@@ -393,6 +397,36 @@ impl View {
     /// ```
     pub fn set_sprites(&mut self, draws: &[Sprite2d]) -> Result<(), ViewError> {
         self.sprites.set(draws)
+    }
+
+    /// Replace the sprite list with draws that each use the full image or an optional
+    /// pixel region. `PixelRect` uses a top-left origin and exclusive right and bottom
+    /// edges. Regions must be positive and fit within the registered image. A rejected
+    /// list leaves the previous order and image uses intact. Changing only regions
+    /// updates draw parameters without recreating the texture, sampler, quad or pipelines.
+    ///
+    /// ```
+    /// use degu_gfx::{
+    ///     PixelRect, Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteImageId, TextureFilter,
+    ///     TextureImage, Transform2d, View, ViewError,
+    /// };
+    ///
+    /// fn draw_frame(view: &mut View, image: SpriteImageId, frame: u32) -> Result<(), ViewError> {
+    ///     let transform = Transform2d::IDENTITY;
+    ///     let sprite = Sprite2d {
+    ///         image, transform,
+    ///         tint: [1.0; 3], flip_x: false,
+    ///         alpha: SpriteAlpha::Blend, filter: TextureFilter::Nearest,
+    ///     };
+    ///     let region = PixelRect { origin: [frame * 32, 0], size: [32, 32] };
+    ///     view.set_sprite_draws(&[
+    ///         SpriteDraw2d { sprite, region: None },
+    ///         SpriteDraw2d { sprite, region: Some(region) },
+    ///     ])
+    /// }
+    /// ```
+    pub fn set_sprite_draws(&mut self, draws: &[SpriteDraw2d]) -> Result<(), ViewError> {
+        self.sprites.set_draws(draws)
     }
 
     /// Release a registered sprite image after removing its last use from the list.

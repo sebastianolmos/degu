@@ -58,3 +58,21 @@ external credit is required.
   sides of the midpoint; B is zero and A is 255. It is exported as data
   without gamma correction. R modulates the U displacement and G modulates V
   through the material's linear texture view.
+
+## Atlas playback assets
+
+These original DEGU pixel sprites are distributed under the
+[repository MIT license](../../../LICENSE). The PNGs use sRGB RGBA8 with
+straight alpha, a transparent background and hard pixel edges.
+
+- `atlas-playback-degu.png` is a 96 × 64 atlas of a common degu
+  (*Octodon degus*) facing right and lowering its head to sniff. The coat,
+  pale eye markings and dark tail brush were drawn using the supplied degu
+  references for anatomy. The sprite contains no pixels from those images.
+- `atlas-playback-sprout.png` is a 96 × 64 atlas of a stylized sprout swaying
+  on a fixed patch of soil. Its muted greens and warm soil share the degu's
+  earthy palette.
+- Both sheets place six 32 × 32 cells in three columns and two rows, in
+  left-to-right, top-to-bottom order. `atlas-playback-degu-01.png` through
+  `atlas-playback-degu-06.png` are exact RGBA crops from the degu sheet in
+  the same order.

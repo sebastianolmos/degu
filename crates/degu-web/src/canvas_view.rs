@@ -3,10 +3,10 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use degu_gfx::{
     FragmentMaterialParameters, FragmentMaterialPreparation as GfxFragmentMaterialPreparation,
     FragmentMaterialPrepared, FragmentMaterialResult, Grid2d, IndexedMesh, Inspection2d, MeshId,
-    PixelRect, PlacementId, QuadDiagonal, Sprite2d, SpriteAlpha, SpriteImageId, TextureAddress,
-    TextureColorSpace, TextureFilter, TextureImage, TexturePairParameters, TextureSampling,
-    TextureSlot, TexturedMesh, TexturedVertex, Transform2d, Triangle, TriangleDisplay,
-    TriangleVertex, UvDistortionParameters, View, ViewError,
+    PixelRect, PlacementId, QuadDiagonal, Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteImageId,
+    TextureAddress, TextureColorSpace, TextureFilter, TextureImage, TexturePairParameters,
+    TextureSampling, TextureSlot, TexturedMesh, TexturedVertex, Transform2d, Triangle,
+    TriangleDisplay, TriangleVertex, UvDistortionParameters, View, ViewError,
 };
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -36,6 +36,7 @@ pub(crate) fn js_error(error: ViewError) -> JsValue {
         ViewError::InvalidUvDistortionParameters => "INVALID_UV_DISTORTION_PARAMETERS",
         ViewError::InvalidFragmentMaterialParameters => "INVALID_FRAGMENT_MATERIAL_PARAMETERS",
         ViewError::InvalidSprite { .. } => "INVALID_SPRITE",
+        ViewError::InvalidSpriteRegion { .. } => "INVALID_SPRITE_REGION",
         ViewError::InvalidSpriteImageId => "INVALID_SPRITE_IMAGE_ID",
         ViewError::SpriteImageInUse => "SPRITE_IMAGE_IN_USE",
         ViewError::InvalidMeshId => "INVALID_MESH_ID",
@@ -406,8 +407,9 @@ impl CanvasView {
     }
 
     pub fn set_sprites(&mut self, options: &[u32], values: &[f32]) -> Result<(), JsValue> {
-        // One options row (image, flip, cutout, linear) and one XY/XY/XY/RGB row per draw.
-        let (options, trailing_options) = options.as_chunks::<4>();
+        // One options row (image, flip, cutout, linear, has region, x, y, width, height)
+        // and one XY/XY/XY/RGB row per draw.
+        let (options, trailing_options) = options.as_chunks::<9>();
         let (values, trailing_values) = values.as_chunks::<9>();
         if !trailing_options.is_empty()
             || !trailing_values.is_empty()
@@ -418,32 +420,45 @@ impl CanvasView {
             );
         }
         let mut draws = Vec::with_capacity(options.len());
-        for (&[key, flip, cutout, linear], row) in options.iter().zip(values) {
+        for (&[key, flip, cutout, linear, has_region, x, y, width, height], row) in
+            options.iter().zip(values)
+        {
             let image = self
                 .sprite_images
                 .get(&key)
                 .ok_or_else(|| js_error(ViewError::InvalidSpriteImageId))?;
-            if flip > 1 || cutout > 1 || linear > 1 {
+            if flip > 1 || cutout > 1 || linear > 1 || has_region > 1 {
                 return Err(JsError::new("Expected binary sprite options").into());
             }
-            draws.push(Sprite2d {
-                image: *image,
-                transform: transform_2d(&row[..6])?,
-                tint: [row[6], row[7], row[8]],
-                flip_x: flip == 1,
-                alpha: if cutout == 1 {
-                    SpriteAlpha::Cutout
-                } else {
-                    SpriteAlpha::Blend
+            let region = if has_region == 1 {
+                Some(PixelRect {
+                    origin: [x, y],
+                    size: [width, height],
+                })
+            } else {
+                None
+            };
+            draws.push(SpriteDraw2d {
+                sprite: Sprite2d {
+                    image: *image,
+                    transform: transform_2d(&row[..6])?,
+                    tint: [row[6], row[7], row[8]],
+                    flip_x: flip == 1,
+                    alpha: if cutout == 1 {
+                        SpriteAlpha::Cutout
+                    } else {
+                        SpriteAlpha::Blend
+                    },
+                    filter: if linear == 1 {
+                        TextureFilter::Linear
+                    } else {
+                        TextureFilter::Nearest
+                    },
                 },
-                filter: if linear == 1 {
-                    TextureFilter::Linear
-                } else {
-                    TextureFilter::Nearest
-                },
+                region,
             });
         }
-        self.view.set_sprites(&draws).map_err(js_error)
+        self.view.set_sprite_draws(&draws).map_err(js_error)
     }
 
     pub fn set_texture_sampling(&mut self, repeat: bool, linear: bool) {

@@ -1,6 +1,7 @@
 use degu_gfx::{
-    FragmentMaterialParameters, FragmentMaterialResult, IndexedMesh, TextureImage,
-    TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh, TriangleVertex,
+    FragmentMaterialParameters, FragmentMaterialResult, IndexedMesh, PixelRect, Sprite2d,
+    SpriteAlpha, SpriteDraw2d, SpriteImageId, TextureFilter, TextureImage, TexturePairParameters,
+    TextureSampling, TextureSlot, TexturedMesh, Transform2d, TriangleVertex,
     UvDistortionParameters, View, ViewError,
 };
 
@@ -56,6 +57,34 @@ pub async fn configure_fragment_material(
     let preparation = view.prepare_fragment_material(mesh, source)?;
     let prepared = preparation.finish().await?;
     view.accept_fragment_material(prepared)
+}
+
+pub fn configure_sprite_region(
+    view: &mut View,
+    bytes: &[u8],
+    region: PixelRect,
+) -> Result<SpriteImageId, ViewError> {
+    let image = view.register_sprite_image(TextureImage::decode(bytes)?)?;
+    let sprite = Sprite2d {
+        image,
+        transform: Transform2d::IDENTITY,
+        tint: [1.0; 3],
+        flip_x: false,
+        alpha: SpriteAlpha::Blend,
+        filter: TextureFilter::Nearest,
+    };
+    view.set_sprites(&[sprite])?;
+    view.set_sprite_draws(&[
+        SpriteDraw2d {
+            sprite,
+            region: Some(region),
+        },
+        SpriteDraw2d {
+            sprite,
+            region: None,
+        },
+    ])?;
+    Ok(image)
 }
 
 #[cfg(target_arch = "wasm32")]

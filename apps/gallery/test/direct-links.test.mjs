@@ -70,7 +70,7 @@ for (const { key, title, clients } of catalog) {
     globalThis.fetch = async (url, options) => {
       const path = new URL(url, "https://example.test/degu/gallery/").pathname;
       const name = path.split("/").at(-1);
-      if (/^(?:texture-sampling|sprites-and-alpha-(?:ground|fish)|two-samplers-(?:a|b)|water-on-a-quad-(?:color|noise))(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
+      if (/^(?:texture-sampling|sprites-and-alpha-(?:ground|fish)|two-samplers-(?:a|b)|water-on-a-quad-(?:color|noise)|atlas-playback-(?:degu|sprout))(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
         const asset = output.find(({ fileName }) => fileName.split("/").at(-1) === name);
         assert.equal(asset?.type, "asset", path);
         textureRequests.push({ name, signal: options.signal });
@@ -100,9 +100,9 @@ for (const { key, title, clients } of catalog) {
       const rect = { left: 16, top: 80, width: 160, height: 128 };
       if (key === "orthographic-view") Object.assign(rect, { width: 960, height: 600 });
       if (key === "minimal-inspector") Object.assign(rect, { width: 640, height: 480 });
-      if (["two-samplers", "water-on-a-quad", "fragment-lab"].includes(key)) Object.assign(rect, { width: 256, height: 128 });
+      if (["two-samplers", "water-on-a-quad", "fragment-lab", "atlas-playback"].includes(key)) Object.assign(rect, { width: 256, height: 128 });
       if (["input-recovery", "orthographic-view", "minimal-inspector", "independent-clocks",
-        "two-samplers", "water-on-a-quad", "fragment-lab"].includes(key)) {
+        "two-samplers", "water-on-a-quad", "fragment-lab", "atlas-playback"].includes(key)) {
         canvas.getBoundingClientRect = () => rect;
       }
       const textureCount = gpu.textureUploads.length;
@@ -115,12 +115,18 @@ for (const { key, title, clients } of catalog) {
       if (key === "water-on-a-quad") {
         for (let turn = 0; turn < 3; turn++) await new Promise(setImmediate);
       }
+      if (key === "atlas-playback") {
+        for (let turn = 0; turn < 20; turn++) {
+          await new Promise(setImmediate);
+          if (!after.querySelector("#atlas-playback-a-source").disabled) break;
+        }
+      }
       const firstPass = gpu.clearColors.length;
       const firstDraw = gpu.drawTransforms.length;
       const firstOverlay = gpu.overlays.length;
       frame(100);
       assert.equal(gpu.clearColors.length, firstPass + 1, String(search));
-      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha", "scene-tree", "moon-orbit", "water-on-a-quad"].includes(key);
+      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha", "scene-tree", "moon-orbit", "water-on-a-quad", "atlas-playback"].includes(key);
       assert.equal(frames.size, animated ? 1 : 0);
       const hasExtent = ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"].includes(key);
       const extent = before.querySelector("#extent");
@@ -316,6 +322,12 @@ for (const { key, title, clients } of catalog) {
         });
       } else if (key === "fragment-lab") {
         await verifyFragmentLab(gpu, { after, canvas, frame, frames, open, rect });
+      } else if (key === "atlas-playback") {
+        await verifyAtlasPlayback(gpu, {
+          after, canvas, status, frame, frames, open, mode, rect,
+          textureRequests, interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
+          textureCount,
+        });
       } else if (key === "scene-tree") {
         assert.equal(gpu.drawTransforms.length - firstDraw, 7);
         await verifySceneTree(gpu, { after, canvas, frame, frames, open });
@@ -976,6 +988,366 @@ async function verifyWaterOnAQuad(gpu, {
       resolve(new Response(delayedAssets[index].source));
     }
     await settle();
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, drawsBefore);
+    assert.equal(gpu.textureUploads.length, uploadsBefore);
+    interceptTexture();
+  }
+}
+
+async function verifyAtlasPlayback(gpu, {
+  after, canvas, status, frame, frames, open, mode, rect,
+  textureRequests, interceptTexture, textureCount,
+}) {
+  const control = (id) => after.querySelector(`#atlas-playback-${id}`);
+  const click = (id) => control(id).dispatchEvent(new Event("click"));
+  const change = (id, value, type = "change") => {
+    const element = control(id);
+    element.value = value;
+    element.dispatchEvent(new Event(type));
+  };
+  const settle = async (turns = 4) => {
+    for (let turn = 0; turn < turns; turn++) await new Promise(setImmediate);
+  };
+  const state = () => control("state").textContent;
+  const announcement = () => control("announcement").textContent;
+  const ids = [
+    "a-source", "a-fps", "a-mode", "a-pause", "a-restart",
+    "b-source", "b-fps", "b-mode", "b-pause", "b-restart", "reset",
+  ];
+  const initial = "A · Degu atlas region (0, 0, 32, 32) · Frame 1/6 · 4 fps · Loop · Running · Completions 0\nB · Degu atlas region (0, 0, 32, 32) · Frame 1/6 · 8 fps · Loop · Running · Completions 0";
+  const near = (actual, expected, label) => {
+    assert.ok(Math.abs(actual - expected) < 1e-6, `${label}: ${actual} != ${expected}`);
+  };
+  const sprites = () => gpu.drawBindings.slice(-2);
+  const transforms = () => gpu.drawTransforms.slice(-2);
+  const checkRegion = (entry, column, row, label) => {
+    const sprite = entry.sprite;
+    near(sprite[4], column * 32 / 96, `${label} origin x`);
+    near(sprite[5], row * 32 / 64, `${label} origin y`);
+    near(sprite[6], 32 / 96, `${label} width`);
+    near(sprite[7], 32 / 64, `${label} height`);
+    near(sprite[8], (column * 32 + 0.5) / 96, `${label} min x`);
+    near(sprite[9], (row * 32 + 0.5) / 64, `${label} min y`);
+    near(sprite[10], (column * 32 + 31.5) / 96, `${label} max x`);
+    near(sprite[11], (row * 32 + 31.5) / 64, `${label} max y`);
+  };
+  const checkFit = (expectedX, expectedY, label) => {
+    const [a, b] = transforms();
+    for (const [sprite, translation, index] of [[a, -0.2416666667, "A"], [b, 0.2416666667, "B"]]) {
+      near(sprite[0], expectedX, `${label} ${index} scale x`);
+      near(sprite[5], expectedY, `${label} ${index} scale y`);
+      near(sprite[8], translation, `${label} ${index} translation`);
+      near(sprite[9], 0, `${label} ${index} translation y`);
+    }
+  };
+
+  assert.equal(state(), initial);
+  assert.equal(announcement(), "");
+  for (const id of ids) assert.equal(control(id).disabled, false);
+  assert.equal(control("a-source").value, "degu-atlas");
+  assert.equal(control("b-source").value, "degu-atlas");
+  assert.equal(control("a-fps").value, "4");
+  assert.equal(control("b-fps").value, "8");
+  assert.equal(control("a-mode").value, "loop");
+  assert.equal(control("b-mode").value, "loop");
+  assert.equal(gpu.textureUploads.length - textureCount, 1);
+  assert.equal(gpu.textureUploads.at(-1).length, 96 * 64 * 4);
+  const initialBindings = sprites();
+  assert.equal(initialBindings[0].vertex, initialBindings[1].vertex);
+  assert.equal(initialBindings[0].material, initialBindings[1].material);
+  assert.equal(initialBindings[0].pipeline, initialBindings[1].pipeline);
+  const initialTransforms = structuredClone(transforms());
+  const initialSpriteParameters = structuredClone(initialBindings[0].sprite);
+  checkRegion(initialBindings[0], 0, 0, "initial A");
+  checkRegion(initialBindings[1], 0, 0, "initial B");
+  checkFit(0.3, 0.6, "initial");
+  const pipelineCount = gpu.pipelineFormats.length;
+  const quadCount = gpu.buffers.filter((buffer) =>
+    buffer.label === "Textured vertices" || buffer.label === "Textured triangle indices").length;
+
+  // Both sprites advance at their own rates while frame changes reuse all GPU resources.
+  frame(200);
+  frame(300);
+  assert.match(state(), /^A .* · Frame 1\/6 · 4 fps · Loop · Running/);
+  assert.match(state(), /B .* · Frame 2\/6 · 8 fps · Loop · Running/);
+  frame(400);
+  assert.match(state(), /^A .* · Frame 2\/6 · 4 fps · Loop · Running/);
+  assert.match(state(), /B .* · Frame 3\/6 · 8 fps · Loop · Running/);
+  assert.equal(gpu.textureUploads.length - textureCount, 1);
+  assert.equal(gpu.pipelineFormats.length, pipelineCount);
+  assert.equal(gpu.buffers.filter((buffer) =>
+    buffer.label === "Textured vertices" || buffer.label === "Textured triangle indices").length, quadCount);
+  assert.deepEqual(transforms(), initialTransforms);
+  assert.notDeepEqual(sprites()[0].sprite, initialSpriteParameters);
+  checkRegion(sprites()[0], 1, 0, "frame A2");
+  checkRegion(sprites()[1], 2, 0, "frame B3");
+  assert.equal(announcement(), "");
+
+  // Pause one sprite, let the other continue and resume without jump.
+  click("a-pause");
+  assert.equal(control("a-pause").textContent, "Resume");
+  assert.match(state(), /^A .* · Frame 2\/6 · 4 fps · Loop · Paused/);
+  assert.match(state(), /\nB .* · Loop · Running/);
+  frame(500);
+  assert.match(state(), /^A .* · Frame 2\/6 .* · Paused/);
+  assert.match(state(), /\nB .* · Frame 4\/6 .* · Running/);
+  frame(600);
+  assert.match(state(), /^A .* · Frame 2\/6 .* · Paused/);
+  assert.match(state(), /\nB .* · Frame 5\/6/);
+  click("a-pause");
+  assert.equal(control("a-pause").textContent, "Pause");
+  assert.match(state(), /^A .* · Loop · Running/);
+  frame(700);
+  assert.match(state(), /^A .* · Frame 2\/6 .* · Running/, "resume skips one delta");
+  assert.match(state(), /\nB .* · Frame 5\/6/);
+  frame(800);
+  assert.match(state(), /^A .* · Frame 2\/6/);
+  assert.match(state(), /\nB .* · Frame 6\/6/);
+  frame(900);
+  assert.match(state(), /^A .* · Frame 3\/6/);
+  assert.match(state(), /\nB .* · Frame 1\/6/, "Loop wraps without completion");
+  assert.equal(announcement(), "");
+
+  // A faster frame rate applies immediately while keeping the current frame progress.
+  frame(950);
+  change("a-fps", "12", "input");
+  assert.equal(control("a-fps").value, "12");
+  assert.equal(control("a-fps-value").textContent, "12 fps");
+  assert.match(state(), /^A .* · Frame 3\/6 · 12 fps/);
+  frame(1000);
+  assert.match(state(), /^A .* · Frame 3\/6 · 12 fps/);
+  assert.match(state(), /\nB .* · Frame 2\/6 · 8 fps/);
+  frame(1050);
+  assert.match(state(), /^A .* · Frame 4\/6 · 12 fps/);
+  assert.match(state(), /\nB .* · Frame 2\/6 · 8 fps/);
+
+  // Reset all returns both sprites to the initial state without new uploads.
+  click("reset");
+  assert.equal(state(), initial);
+  assert.equal(announcement(), "");
+  frame(1100);
+  const uploadsBeforeSources = gpu.textureUploads.length;
+  assert.equal(uploadsBeforeSources - textureCount, 1);
+  const deguView = gpu.textureBindings.at(-1)[0];
+
+  // Source changes upload each used sheet once and reuse handles when returning.
+  change("a-source", "sprout-atlas");
+  frame(1200);
+  assert.equal(gpu.textureUploads.length, uploadsBeforeSources + 1);
+  assert.equal(gpu.textureUploads.at(-1).length, 96 * 64 * 4);
+  assert.match(state(), /^A · Sprout atlas region \(0, 0, 32, 32\) · Frame 1\/6 · 4 fps · Loop · Running/);
+  assert.match(state(), /\nB · Degu atlas region \(0, 0, 32, 32\)/);
+  const sproutView = gpu.textureBindings.at(-2)[0];
+  assert.notEqual(sproutView, gpu.textureBindings.at(-1)[0]);
+  change("b-source", "sprout-atlas");
+  frame(1300);
+  assert.equal(gpu.textureUploads.length, uploadsBeforeSources + 1);
+  assert.equal(gpu.textureBindings.at(-2)[0], sproutView);
+  assert.equal(gpu.textureBindings.at(-1)[0], sproutView);
+  assert.match(state(), /\nB · Sprout atlas region/);
+  change("a-source", "degu-atlas");
+  frame(1400);
+  assert.equal(gpu.textureUploads.length, uploadsBeforeSources + 1);
+  assert.equal(gpu.textureBindings.at(-2)[0], deguView);
+  assert.equal(gpu.textureBindings.at(-1)[0], sproutView);
+
+  // Separate PNG frames switch images, upload each frame once and reuse on wrap.
+  change("b-source", "degu-separate");
+  frame(1500);
+  assert.equal(gpu.textureUploads.length, uploadsBeforeSources + 2);
+  assert.equal(gpu.textureUploads.at(-1).length, 32 * 32 * 4);
+  assert.match(state(), /\nB · Degu separate frames full PNG · Frame 1\/6/);
+  const beforeSeparate = gpu.textureUploads.length - 1;
+  change("b-fps", "10", "input");
+  for (const [time, frameNumber] of [
+    [1600, "2/6"], [1700, "3/6"], [1800, "4/6"], [1900, "5/6"], [2000, "6/6"],
+  ]) {
+    frame(time);
+    assert.match(state(), new RegExp(`\\nB · Degu separate frames full PNG · Frame ${frameNumber}`));
+  }
+  const uploadsAtLastFrame = gpu.textureUploads.length;
+  assert.equal(uploadsAtLastFrame, beforeSeparate + 6);
+  const separateUploads = gpu.textureUploads.slice(beforeSeparate);
+  assert.equal(new Set(separateUploads.map((bytes) => Buffer.from(bytes).toString("base64"))).size, 6);
+  assert.ok(separateUploads.every((bytes) => bytes.length === 32 * 32 * 4));
+  frame(2100);
+  assert.match(state(), /\nB · Degu separate frames full PNG · Frame 1\/6/);
+  assert.equal(gpu.textureUploads.length, uploadsAtLastFrame);
+  change("b-source", "degu-atlas");
+  frame(2200);
+  assert.equal(gpu.textureUploads.length, uploadsAtLastFrame);
+  assert.match(state(), /\nB · Degu atlas region \(0, 0, 32, 32\)/);
+
+  // Reset, reject an invalid rate and drive Once to its exact six-interval boundary.
+  click("reset");
+  frame(2300);
+  assert.equal(state(), initial);
+  change("a-fps", "13", "input");
+  assert.equal(control("a-fps").value, "4");
+  assert.equal(state(), initial);
+  click("b-pause");
+  change("a-fps", "10", "input");
+  change("a-mode", "once");
+  assert.match(state(), /^A .* · Frame 1\/6 · 10 fps · Once · Running · Completions 0/);
+  frame(2400);
+  assert.match(state(), /^A .* · Frame 1\/6 · 10 fps · Once · Running · Completions 0/);
+  for (const time of [2500, 2600, 2700, 2800, 2900]) frame(time);
+  assert.match(state(), /^A .* · Frame 6\/6 · 10 fps · Once · Running · Completions 0/);
+  assert.equal(announcement(), "");
+  frame(3000);
+  assert.match(state(), /^A .* · Frame 6\/6 · 10 fps · Once · Completed · Completions 1/);
+  assert.equal(announcement(), "A completed.");
+  frame(3100);
+  assert.match(state(), /^A .* · Frame 6\/6 .* · Once · Completed · Completions 1/);
+  assert.equal(announcement(), "A completed.");
+  assert.equal(frames.size, 0);
+  click("a-restart");
+  assert.match(state(), /^A .* · Frame 1\/6 .* · Once · Running · Completions 0/);
+  assert.equal(announcement(), "");
+  frame(3200);
+  for (const time of [3300, 3400, 3500, 3600, 3700, 3800]) frame(time);
+  assert.match(state(), /^A .* · Frame 6\/6 .* · Completions 1/);
+  assert.equal(announcement(), "A completed.");
+  frame(3900);
+  assert.equal(frames.size, 0);
+  click("reset");
+  assert.equal(state(), initial);
+  assert.equal(announcement(), "");
+
+  // Paused framing survives wide, tall, density, zero-size, visibility and remount.
+  click("a-pause");
+  click("b-pause");
+  frame(4000);
+  assert.equal(frames.size, 0);
+  assert.match(state(), /^A .* · Paused/);
+  assert.match(state(), /\nB .* · Paused/);
+  Object.assign(rect, { width: 320, height: 640 });
+  window.dispatchEvent(new Event("resize"));
+  frame(4100);
+  assert.equal(frames.size, 0);
+  const tall = transforms();
+  near(tall[0][0], 0.6, "tall scale x");
+  near(tall[0][5], 0.3, "tall scale y");
+  assert.match(state(), /^A .* · Paused/);
+  Object.assign(rect, { left: 10, top: 40, width: 256, height: 128 });
+  window.devicePixelRatio = 1.5;
+  document.dispatchEvent(new Event("scroll"));
+  window.dispatchEvent(new Event("resize"));
+  frame(4200);
+  checkFit(0.3, 0.6, "density");
+  assert.match(state(), /^A .* · Paused/);
+  Object.assign(rect, { left: 16, top: 80, width: 256, height: 128 });
+  window.devicePixelRatio = 1;
+  window.dispatchEvent(new Event("resize"));
+  frame(4300);
+  click("a-pause");
+  click("b-pause");
+  frame(4400);
+  frame(4500);
+  frame(4600);
+  assert.match(state(), /^A .* · Frame 1\/6/);
+  assert.match(state(), /\nB .* · Frame 2\/6/);
+  const drawsBeforeZero = gpu.draws.length;
+  rect.width = 0;
+  window.dispatchEvent(new Event("resize"));
+  frame(4700, "Rendering paused at zero size.");
+  assert.equal(gpu.draws.length, drawsBeforeZero);
+  assert.equal(frames.size, 0);
+  rect.width = 256;
+  window.dispatchEvent(new Event("resize"));
+  frame(4800);
+  assert.match(state(), /^A .* · Frame 1\/6/);
+  assert.match(state(), /\nB .* · Frame 2\/6/);
+  frame(4900);
+  assert.match(state(), /^A .* · Frame 2\/6/);
+  assert.match(state(), /\nB .* · Frame 3\/6/);
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(frames.size, 0);
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  frame(100000);
+  assert.match(state(), /^A .* · Frame 2\/6/);
+  assert.match(state(), /\nB .* · Frame 3\/6/);
+  frame(100100);
+  assert.match(state(), /^A .* · Frame 2\/6/);
+  assert.match(state(), /\nB .* · Frame 4\/6/);
+  assert.equal(gpu.textureUploads.length, uploadsAtLastFrame);
+
+  const uploadsBeforeRemount = gpu.textureUploads.length;
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(frames.size, 0);
+  for (const id of ids) assert.equal(control(id).disabled, true);
+  Object.assign(rect, { left: 16, top: 80, width: 256, height: 128 });
+  window.devicePixelRatio = 1;
+  await open(2);
+  for (let turn = 0; turn < 20; turn++) {
+    await new Promise(setImmediate);
+    if (!control("a-source").disabled) break;
+  }
+  frame(10_000);
+  assert.equal(gpu.textureUploads.length, uploadsBeforeRemount + 1);
+  assert.equal(state(), initial);
+  assert.equal(announcement(), "");
+  assert.equal(control("a-source").value, "degu-atlas");
+  assert.equal(control("a-fps").value, "4");
+  assert.equal(control("b-fps").value, "8");
+  assert.equal(frames.size, 1);
+
+  if (mode === "typescript") {
+    const serve = (asset) => new Response(asset.source);
+    window.dispatchEvent(new Event("pagehide"));
+    interceptTexture((asset) => asset.fileName.includes("atlas-playback-sprout")
+      ? new Response(null, { status: 404 }) : serve(asset));
+    const failedDraws = gpu.draws.length;
+    const failedUploads = gpu.textureUploads.length;
+    await open(3);
+    await settle();
+    assert.match(status.textContent, /atlas images/);
+    assert.match(state(), /reopen/i);
+    for (const id of ids) assert.equal(control(id).disabled, true);
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, failedDraws);
+    assert.equal(gpu.textureUploads.length, failedUploads);
+
+    window.dispatchEvent(new Event("pagehide"));
+    interceptTexture((asset) => asset.fileName.includes("atlas-playback-degu-02")
+      ? new Response(Uint8Array.of(0), { status: 200 }) : serve(asset));
+    await open(4);
+    await settle();
+    assert.match(status.textContent, /register the atlas images/);
+    assert.match(state(), /reopen/i);
+    for (const id of ids) assert.equal(control(id).disabled, true);
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, failedDraws);
+    assert.equal(gpu.textureUploads.length, failedUploads);
+
+    window.dispatchEvent(new Event("pagehide"));
+    const delayedResolvers = [];
+    const delayedAssets = [];
+    interceptTexture((asset) => {
+      delayedAssets.push(asset);
+      return new Promise((resolve) => delayedResolvers.push(resolve));
+    });
+    const requestsBefore = textureRequests.length;
+    const drawsBefore = gpu.draws.length;
+    const uploadsBefore = gpu.textureUploads.length;
+    await open(5);
+    for (let turn = 0; turn < 5 && textureRequests.length < requestsBefore + 8; turn++) {
+      await new Promise(setImmediate);
+    }
+    assert.equal(textureRequests.length - requestsBefore, 8);
+    const pendingRequests = textureRequests.slice(requestsBefore);
+    assert.ok(pendingRequests.every(({ name }) => name.includes("atlas-playback-")));
+    assert.ok(pendingRequests.every(({ signal }) => !signal.aborted));
+    window.dispatchEvent(new Event("pagehide"));
+    assert.ok(pendingRequests.every(({ signal }) => signal.aborted));
+    assert.equal(delayedResolvers.length, 8);
+    for (const [index, resolve] of delayedResolvers.entries()) {
+      resolve(new Response(delayedAssets[index].source));
+    }
+    await settle(6);
     assert.equal(frames.size, 0);
     assert.equal(gpu.draws.length, drawsBefore);
     assert.equal(gpu.textureUploads.length, uploadsBefore);

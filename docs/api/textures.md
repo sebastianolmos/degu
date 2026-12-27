@@ -390,13 +390,32 @@ sampler and triangle display settings unchanged.
 | `image` | `image` | A registered image. Many draws can use the same ID and share the view's one sprite quad. |
 | `transform` | `transform` | Finite `Transform2d` from the centered square [−0.5, 0.5] on both axes to clip space. |
 | `tint` | `tint` | Linear RGB multiplier in [0, 1]. White preserves the color. |
-| `flip_x` | `flipX` | Replace U by 1 − U. The center stays fixed. V grows down from the top. |
+| `flip_x` | `flipX` | Replace U by 1 − U within the sampled region. The center stays fixed. V grows down from the top. |
 | `alpha` | `alpha` | `SpriteAlpha::Blend` / `"blend"` or `SpriteAlpha::Cutout` / `"cutout"`. |
 | `filter` | `filter` | `TextureFilter::Nearest` / `"nearest"` or `TextureFilter::Linear` / `"linear"`. Both axes clamp to the image edges. |
 
 An empty list clears only sprites. Remove every use of an image before
 `release_sprite_image` / `releaseSpriteImage`. A released ID stays invalid.
 Closing the view releases its remaining images and draws.
+
+### Sprite regions · 021
+
+Full-image sprites keep their existing `Sprite2d` fields and `set_sprites` /
+`setSprites` behavior. In Rust, `SpriteDraw2d { sprite, region: Option<PixelRect> }`
+and `View::set_sprite_draws` mix full images and pixel regions in one ordered
+list. In TypeScript, add an optional `region?: PixelRect` to a `Sprite2d` entry.
+`PixelRect` reuses the drawable-pixel rectangle shape: `origin: [x, y]` measured
+from the top left and positive `size: [width, height]`, with right and bottom
+edges exclusive. The region must fit within the registered image. Its dimensions
+remain available for validation before and after upload. A region and the full
+image follow the same ID sharing, lifetime, release and replacement rules.
+
+Local UV maps to the region edges. `flip_x` / `flipX` mirrors U inside that
+region without moving the quad. Sampling clamps to the centers of the first and
+last texel on each axis, so `Linear` cannot pick color from touching cells of a
+contiguous sheet and a one-texel region samples a uniform color. Changing only
+regions rewrites per-draw parameters and reuses the uploaded texture, sampler,
+quad and pipelines. See the [paired region examples](#sprite-region-examples).
 
 ### Linear color and alpha
 
@@ -423,13 +442,15 @@ the per-draw tint in linear space.
 
 Validation runs before replacing the list. An error in any draw preserves
 the previous list and its image references. A failed release keeps the
-image registered. TypeScript throws `DeguError` synchronously. The three
+image registered. TypeScript throws `DeguError` synchronously. The four
 sprite-specific codes are exported as `SpriteErrorCode`.
 
 | Condition | Rust `ViewError` | TypeScript code |
 |---|---|---|
 | Nonfinite tint or channel outside [0, 1] | `InvalidSprite { index }` | `INVALID_SPRITE` |
 | Invalid list, tint shape, flip flag, filter or mode in JS | Excluded by the Rust types | `INVALID_SPRITE` |
+| Empty region, overflowing edges or bounds outside the registered image | `InvalidSpriteRegion { index }` | `INVALID_SPRITE_REGION` |
+| Region pixel values not representable as u32 integers in JS | Excluded by the Rust types | `INVALID_SPRITE_REGION` |
 | Missing, foreign or released image | `InvalidSpriteImageId` | `INVALID_SPRITE_IMAGE_ID` |
 | Registered image still in the list | `SpriteImageInUse` | `SPRITE_IMAGE_IN_USE` |
 | Invalid transform | `InvalidTransform2d` | `INVALID_TRANSFORM_2D` |
@@ -489,3 +510,51 @@ export function drawPair(view: SpriteCanvasView, bytes: Uint8Array): SpriteImage
 When finished, call `view.set_sprites(&[])?` then
 `view.release_sprite_image(image)?` in Rust, or `view.setSprites([])`
 then `view.releaseSpriteImage(image)` in TypeScript.
+
+### Sprite region examples
+
+The sheet is a registered 96 × 64 atlas with 32 × 32 cells. These paired
+examples draw the second cell in the top row. The Rust list also includes a
+full-image draw of the same sheet, which keeps the 015 path. To change frames,
+pass a different half-open `origin`; to animate without reallocating resources,
+replace the list with another region. Release the image after clearing its last
+use.
+
+```rust
+use degu_gfx::{
+    PixelRect, Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteImageId, TextureFilter, Transform2d,
+    View, ViewError,
+};
+
+fn draw_frame(view: &mut View, image: SpriteImageId) -> Result<(), ViewError> {
+    let sprite = Sprite2d {
+        image,
+        transform: Transform2d::IDENTITY,
+        tint: [1.0; 3],
+        flip_x: false,
+        alpha: SpriteAlpha::Blend,
+        filter: TextureFilter::Nearest,
+    };
+    let second_cell = PixelRect { origin: [32, 0], size: [32, 32] };
+    view.set_sprite_draws(&[
+        SpriteDraw2d { sprite, region: None },
+        SpriteDraw2d { sprite, region: Some(second_cell) },
+    ])?;
+    view.draw(|| {})?;
+    Ok(())
+}
+```
+
+```ts
+import type { PixelRect, Sprite2d, SpriteCanvasView, SpriteImageId } from "@degu-gfx/core";
+
+export function drawFrame(view: SpriteCanvasView, image: SpriteImageId): void {
+  const sprite: Sprite2d = {
+    image, transform: [[1, 0], [0, 1], [0, 0]],
+    tint: [1, 1, 1], flipX: false, alpha: "blend", filter: "nearest",
+  };
+  const secondCell: PixelRect = { origin: [32, 0], size: [32, 32] };
+  view.setSprites([sprite, { ...sprite, region: secondCell }]);
+  view.draw();
+}
+```

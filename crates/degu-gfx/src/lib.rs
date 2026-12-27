@@ -34,7 +34,7 @@ pub use input::{CanvasMetrics, InputEvent, InputState};
 pub use inspection_2d::{Grid2d, Inspection2d};
 pub use scene_tree_2d::{SceneNodeId, SceneTree2d};
 pub use shared_draws::{MeshId, PlacementId};
-pub use sprites::{Sprite2d, SpriteAlpha, SpriteImageId};
+pub use sprites::{Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteImageId};
 pub use texture::{
     TextureAddress, TextureColorSpace, TextureFilter, TextureImage, TextureLoad, TextureSampling,
     TexturedMesh, TexturedVertex,

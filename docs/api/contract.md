@@ -336,6 +336,26 @@ The view draws them after shared placements and before inspection axes.
 See [sprites and alpha](textures.md#sprites-and-alpha--015) for ownership,
 per-draw settings, linear blending, the cutout threshold and errors.
 
+### Sprite regions · 021
+
+Keep the 015 full-image `Sprite2d` fields and `set_sprites` / `setSprites`.
+Rust adds `SpriteDraw2d { sprite, region: Option<PixelRect> }` and
+`View::set_sprite_draws` to mix full images and pixel regions in one ordered
+list. TypeScript adds optional `region?: PixelRect` to `Sprite2d`. Regions use
+a top-left `u32` pixel origin and positive size with exclusive right and bottom
+edges. Registration retains image dimensions across upload for bounds and
+overflow validation. An invalid entry reports `InvalidSpriteRegion { index }` /
+`INVALID_SPRITE_REGION` and preserves the previous list and image uses.
+TypeScript validates region numbers as u32 integers before serialization.
+
+Local UV maps to region edges, `flip_x` / `flipX` reflects within the region and
+sampling clamps to the centers of the first and last texel on each axis. A
+one-texel region samples uniformly under both filters, and `Linear` does not
+bleed from touching cells. Changing only regions updates per-draw parameters
+without a new upload, sampler, quad or pipeline. See the
+[textures contract](textures.md#sprite-regions--021) and
+[paired examples](examples.md#sprite-regions--021).
+
 ### Planned material capabilities
 
 **Planned.** Separate per-view camera and time, shared material values and per-object tint. Add lit presets, a custom vertex/fragment pair and specialized passes. Declare required attributes, resources and parameter types. Parameter changes update data. Source changes stage a new candidate. Keep the previous working material on failure. The 020 template v1 above is the first version of the editable fragment path.

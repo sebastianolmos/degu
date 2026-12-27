@@ -33,6 +33,18 @@ nav [aria-current="page"] { font-weight: 700; }
   border: 1px solid #68707c;
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 canvas { display: block; width: 100%; height: 100%; }
 
 .surface.square-surface {
@@ -131,3 +143,19 @@ canvas { display: block; width: 100%; height: 100%; }
   empty-cells: hide;
 }
 #fragment-lab-diagnostic:empty { display: none; }
+
+#atlas-playback-controls { margin-top: 1rem; align-items: flex-start; }
+.atlas-playback-sprite {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #68707c;
+  border-radius: 0.35rem;
+}
+.atlas-playback-sprite strong { flex: 1 1 100%; }
+#atlas-playback-state {
+  margin: 0.75rem 0 0;
+  white-space: pre-line;
+}

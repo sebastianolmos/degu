@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    TextureFilter, TextureImage, Transform2d, ViewError,
+    PixelRect, TextureFilter, TextureImage, Transform2d, ViewError,
     shared_draws::next_id,
     sprite_draw::{SpriteImage, SpriteRenderer},
     vertex_color::VertexColorPipelines,
@@ -36,10 +36,18 @@ pub struct Sprite2d {
     pub filter: TextureFilter,
 }
 
+/// One sprite draw with an optional pixel region, top left origin and exclusive far edges.
+/// `None` draws the full registered image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpriteDraw2d {
+    pub sprite: Sprite2d,
+    pub region: Option<PixelRect>,
+}
+
 #[derive(Default)]
 pub(crate) struct Sprites {
     images: BTreeMap<SpriteImageId, SpriteImage>,
-    draws: Vec<Sprite2d>,
+    draws: Vec<SpriteDraw2d>,
     renderer: Option<Box<SpriteRenderer>>,
 }
 
@@ -56,7 +64,7 @@ impl Sprites {
     }
 
     pub(crate) fn release(&mut self, id: SpriteImageId) -> Result<(), ViewError> {
-        if self.draws.iter().any(|draw| draw.image == id) {
+        if self.draws.iter().any(|draw| draw.sprite.image == id) {
             return Err(ViewError::SpriteImageInUse);
         }
         self.images
@@ -66,16 +74,40 @@ impl Sprites {
     }
 
     pub(crate) fn set(&mut self, draws: &[Sprite2d]) -> Result<(), ViewError> {
+        let draws: Vec<_> = draws
+            .iter()
+            .map(|&sprite| SpriteDraw2d {
+                sprite,
+                region: None,
+            })
+            .collect();
+        self.set_draws(&draws)
+    }
+
+    pub(crate) fn set_draws(&mut self, draws: &[SpriteDraw2d]) -> Result<(), ViewError> {
         // Validate the entire replacement before changing either order or resource users.
         for (index, draw) in draws.iter().enumerate() {
-            if !self.images.contains_key(&draw.image) {
+            let sprite = &draw.sprite;
+            let Some(image) = self.images.get(&sprite.image) else {
                 return Err(ViewError::InvalidSpriteImageId);
-            }
-            if !draw.transform.is_finite() {
+            };
+            if !sprite.transform.is_finite() {
                 return Err(ViewError::InvalidTransform2d);
             }
-            if !draw.tint.iter().all(|v| (0.0..=1.0).contains(v)) {
+            if !sprite.tint.iter().all(|v| (0.0..=1.0).contains(v)) {
                 return Err(ViewError::InvalidSprite { index });
+            }
+            if let Some(region) = draw.region {
+                let size = image.size();
+                let within = region.is_valid()
+                    && (0..2).all(|axis| {
+                        region.origin[axis]
+                            .checked_add(region.size[axis])
+                            .is_some_and(|end| end <= size[axis])
+                    });
+                if !within {
+                    return Err(ViewError::InvalidSpriteRegion { index });
+                }
             }
         }
         self.draws.clear();
@@ -133,6 +165,13 @@ mod tests {
         TextureImage::decode(&bytes).unwrap()
     }
 
+    fn full(sprite: Sprite2d) -> SpriteDraw2d {
+        SpriteDraw2d {
+            sprite,
+            region: None,
+        }
+    }
+
     #[test]
     fn sprite_replacement_validates_every_draw_before_changing_order_or_image_users() {
         let mut sprites = Sprites::default();
@@ -159,7 +198,7 @@ mod tests {
         let mut input = [a, b];
         sprites.set(&input).unwrap();
         input.reverse();
-        assert_eq!(sprites.draws, [a, b]);
+        assert_eq!(sprites.draws, [full(a), full(b)]);
         sprites.set(&input).unwrap();
         let new = Sprite2d { image: next, ..a };
         for v in [-0.1, 1.1, f32::NAN, f32::INFINITY] {
@@ -190,7 +229,7 @@ mod tests {
             ]),
             Err(ViewError::InvalidSpriteImageId)
         ));
-        assert_eq!(sprites.draws, [b, a]);
+        assert_eq!(sprites.draws, [full(b), full(a)]);
         assert!(matches!(
             sprites.release(first),
             Err(ViewError::SpriteImageInUse)
@@ -204,13 +243,119 @@ mod tests {
             sprites.set(&[new]),
             Err(ViewError::InvalidSpriteImageId)
         ));
-        assert_eq!(sprites.draws, [b, a]);
+        assert_eq!(sprites.draws, [full(b), full(a)]);
         sprites.set(&[]).unwrap();
         assert!(!sprites.has_draws());
         sprites.release(first).unwrap();
         assert_ne!(sprites.register(image(), 2).unwrap(), first);
         assert!(matches!(
             sprites.release(first),
+            Err(ViewError::InvalidSpriteImageId)
+        ));
+    }
+
+    #[test]
+    fn sprite_regions_validate_bounds_overflow_and_preserve_previous_draws() {
+        let mut sprites = Sprites::default();
+        let image_id = sprites.register(image(), 2).unwrap();
+        let next = sprites.register(image(), 2).unwrap();
+        let foreign = Sprites::default().register(image(), 2).unwrap();
+        let sprite = Sprite2d {
+            image: image_id,
+            transform: Transform2d::IDENTITY,
+            tint: [1.0; 3],
+            flip_x: false,
+            alpha: SpriteAlpha::Blend,
+            filter: TextureFilter::Nearest,
+        };
+        let with_region = |sprite, origin, size| SpriteDraw2d {
+            sprite,
+            region: Some(PixelRect { origin, size }),
+        };
+        let full = full(sprite);
+        let left = with_region(sprite, [0, 0], [1, 1]);
+        let right = with_region(sprite, [1, 0], [1, 1]);
+        sprites.set_draws(&[full, left, right]).unwrap();
+        assert_eq!(sprites.draws, [full, left, right]);
+
+        for region in [
+            PixelRect {
+                origin: [0, 0],
+                size: [0, 1],
+            },
+            PixelRect {
+                origin: [0, 0],
+                size: [1, 0],
+            },
+            PixelRect {
+                origin: [0, 0],
+                size: [3, 1],
+            },
+            PixelRect {
+                origin: [1, 0],
+                size: [2, 1],
+            },
+            PixelRect {
+                origin: [2, 0],
+                size: [1, 1],
+            },
+            PixelRect {
+                origin: [0, 1],
+                size: [1, 1],
+            },
+            PixelRect {
+                origin: [u32::MAX, 0],
+                size: [1, 1],
+            },
+            PixelRect {
+                origin: [0, u32::MAX],
+                size: [1, 1],
+            },
+        ] {
+            assert!(matches!(
+                sprites.set_draws(&[
+                    full,
+                    SpriteDraw2d {
+                        sprite,
+                        region: Some(region),
+                    }
+                ]),
+                Err(ViewError::InvalidSpriteRegion { index: 1 })
+            ));
+            assert_eq!(sprites.draws, [full, left, right]);
+        }
+        assert!(matches!(
+            sprites.set_draws(&[
+                full,
+                SpriteDraw2d {
+                    sprite: Sprite2d {
+                        image: foreign,
+                        ..sprite
+                    },
+                    region: None,
+                }
+            ]),
+            Err(ViewError::InvalidSpriteImageId)
+        ));
+        assert_eq!(sprites.draws, [full, left, right]);
+
+        sprites.set_draws(&[right, full]).unwrap();
+        assert_eq!(sprites.draws, [right, full]);
+        assert!(matches!(
+            sprites.release(image_id),
+            Err(ViewError::SpriteImageInUse)
+        ));
+        sprites
+            .set(&[Sprite2d {
+                image: next,
+                ..sprite
+            }])
+            .unwrap();
+        sprites.set(&[]).unwrap();
+        sprites.release(image_id).unwrap();
+        sprites.release(next).unwrap();
+        assert!(matches!(
+            sprites.release(foreign),
             Err(ViewError::InvalidSpriteImageId)
         ));
     }

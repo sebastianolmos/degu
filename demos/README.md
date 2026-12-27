@@ -113,6 +113,7 @@ count. Existing host lifecycle and registration cover this control.
 | 018 | `two-samplers` | [Two samplers](checklists/two-samplers.md) |
 | 019 | `water-on-a-quad` | [Water on a quad](checklists/water-on-a-quad.md) |
 | 020 | `fragment-lab` | [Fragment lab](checklists/fragment-lab.md) |
+| 021 | `atlas-playback` | [Atlas playback](checklists/atlas-playback.md) |
 
 ## Browser host regression
 
@@ -454,3 +455,7 @@ serves [the same lesson](http://127.0.0.1:8000/?scene=independent-clocks).
 ## Fragment lab
 
 [Launch, controls and verification for 020](checklists/fragment-lab.md)
+
+## Atlas playback
+
+[Launch, controls and verification for 021](checklists/atlas-playback.md)

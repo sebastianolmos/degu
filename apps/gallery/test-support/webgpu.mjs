@@ -134,9 +134,9 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
         fragmentParameterWrites.push(buffer.parameters);
       }
       if (buffer.label === "Sprite parameters") {
-        assert.equal(bytes.byteLength, 16);
+        assert.equal(bytes.byteLength, 48);
         const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        buffer.parameters = Array.from({ length: 4 }, (_, i) => payload.getFloat32(i * 4, true));
+        buffer.parameters = Array.from({ length: 12 }, (_, i) => payload.getFloat32(i * 4, true));
         spriteWrites.push(buffer.parameters);
       }
     },

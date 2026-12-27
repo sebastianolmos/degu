@@ -1,3 +1,4 @@
+pub(crate) mod atlas_playback;
 pub(crate) mod four_clocks;
 pub(crate) mod fragment_lab;
 pub(crate) mod independent_clocks;

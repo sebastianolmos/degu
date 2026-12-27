@@ -1,0 +1,26 @@
+{
+  "background": [0.16, 0.18, 0.21, 1.0],
+  "board": 480.0,
+  "spriteSize": [144.0, 144.0],
+  "centers": [-116.0, 116.0],
+  "grid": {
+    "columns": 3,
+    "rows": 2,
+    "cell": [32, 32]
+  },
+  "cells": [
+    [0, 0],
+    [1, 0],
+    [2, 0],
+    [0, 1],
+    [1, 1],
+    [2, 1]
+  ],
+  "fps": { "min": 1, "max": 12, "step": 1 },
+  "initial": {
+    "sources": ["degu-atlas", "degu-atlas"],
+    "fps": [4, 8],
+    "modes": ["loop", "loop"],
+    "paused": [false, false]
+  }
+}

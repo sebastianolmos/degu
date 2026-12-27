@@ -20,4 +20,5 @@ export const typescriptScenes = {
   "two-samplers": () => import("@degu-gfx/demo-typescript/two-samplers").then((scene) => scene.mountTwoSamplers),
   "water-on-a-quad": () => import("@degu-gfx/demo-typescript/water-on-a-quad").then((scene) => scene.mountWaterOnAQuad),
   "fragment-lab": () => import("@degu-gfx/demo-typescript/fragment-lab").then((scene) => scene.mountFragmentLab),
+  "atlas-playback": () => import("@degu-gfx/demo-typescript/atlas-playback").then((scene) => scene.mountAtlasPlayback),
 };
