@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "vite";
 import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
 import fragmentLabExamples from "../../../demos/shared/fragment-lab-examples.json" with { type: "json" };
+import scrollingLayers from "../../../demos/shared/scrolling-layers.json" with { type: "json" };
 import { isolateBrowserGlobals, recordWebGpu } from "../test-support/webgpu.mjs";
 import { lessonDom } from "../test-support/lesson-dom.mjs";
 
@@ -70,7 +71,7 @@ for (const { key, title, clients } of catalog) {
     globalThis.fetch = async (url, options) => {
       const path = new URL(url, "https://example.test/degu/gallery/").pathname;
       const name = path.split("/").at(-1);
-      if (/^(?:texture-sampling|sprites-and-alpha-(?:ground|fish)|two-samplers-(?:a|b)|water-on-a-quad-(?:color|noise)|atlas-playback-(?:degu|sprout))(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
+      if (/^(?:texture-sampling|sprites-and-alpha-(?:ground|fish)|two-samplers-(?:a|b)|water-on-a-quad-(?:color|noise)|atlas-playback-(?:degu|sprout)|scrolling-layers-(?:far|middle|near|indicator))(?:-[\w-]+)?\.(png|jpg)$/.test(name)) {
         const asset = output.find(({ fileName }) => fileName.split("/").at(-1) === name);
         assert.equal(asset?.type, "asset", path);
         textureRequests.push({ name, signal: options.signal });
@@ -101,8 +102,10 @@ for (const { key, title, clients } of catalog) {
       if (key === "orthographic-view") Object.assign(rect, { width: 960, height: 600 });
       if (key === "minimal-inspector") Object.assign(rect, { width: 640, height: 480 });
       if (["two-samplers", "water-on-a-quad", "fragment-lab", "atlas-playback"].includes(key)) Object.assign(rect, { width: 256, height: 128 });
+      if (key === "scrolling-layers") Object.assign(rect, { width: 480, height: 270 });
       if (["input-recovery", "orthographic-view", "minimal-inspector", "independent-clocks",
-        "two-samplers", "water-on-a-quad", "fragment-lab", "atlas-playback"].includes(key)) {
+        "two-samplers", "water-on-a-quad", "fragment-lab", "atlas-playback",
+        "scrolling-layers"].includes(key)) {
         canvas.getBoundingClientRect = () => rect;
       }
       const textureCount = gpu.textureUploads.length;
@@ -121,12 +124,18 @@ for (const { key, title, clients } of catalog) {
           if (!after.querySelector("#atlas-playback-a-source").disabled) break;
         }
       }
+      if (key === "scrolling-layers") {
+        for (let turn = 0; turn < 20; turn++) {
+          await new Promise(setImmediate);
+          if (!after.querySelector("#scrolling-layers-speed").disabled) break;
+        }
+      }
       const firstPass = gpu.clearColors.length;
       const firstDraw = gpu.drawTransforms.length;
       const firstOverlay = gpu.overlays.length;
       frame(100);
       assert.equal(gpu.clearColors.length, firstPass + 1, String(search));
-      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha", "scene-tree", "moon-orbit", "water-on-a-quad", "atlas-playback"].includes(key);
+      const animated = ["pivot", "four-clocks", "independent-clocks", "sprites-and-alpha", "scene-tree", "moon-orbit", "water-on-a-quad", "atlas-playback", "scrolling-layers"].includes(key);
       assert.equal(frames.size, animated ? 1 : 0);
       const hasExtent = ["surface-clear", "rgb-triangle", "indexed-quad", "triangle-edges"].includes(key);
       const extent = before.querySelector("#extent");
@@ -327,6 +336,12 @@ for (const { key, title, clients } of catalog) {
           after, canvas, status, frame, frames, open, mode, rect,
           textureRequests, interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
           textureCount,
+        });
+      } else if (key === "scrolling-layers") {
+        await verifyScrollingLayers(gpu, {
+          after, canvas, status, frame, frames, open, mode, rect,
+          textureRequests, interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
+          textureCount, initialStart: firstDraw,
         });
       } else if (key === "scene-tree") {
         assert.equal(gpu.drawTransforms.length - firstDraw, 7);
@@ -988,6 +1003,573 @@ async function verifyWaterOnAQuad(gpu, {
       resolve(new Response(delayedAssets[index].source));
     }
     await settle();
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, drawsBefore);
+    assert.equal(gpu.textureUploads.length, uploadsBefore);
+    interceptTexture();
+  }
+}
+
+async function verifyScrollingLayers(gpu, {
+  after, canvas, status, frame, frames, open, mode, rect,
+  textureRequests, interceptTexture, textureCount, initialStart,
+}) {
+  const control = (id) => after.querySelector(`#scrolling-layers-${id}`);
+  const click = (id) => control(id).dispatchEvent(new Event("click"));
+  const change = (id, value, type = "change") => {
+    const element = control(id);
+    element.value = value;
+    element.dispatchEvent(new Event(type));
+  };
+  const settle = async (turns = 4) => {
+    for (let turn = 0; turn < turns; turn++) await new Promise(setImmediate);
+  };
+  const state = () => control("state").textContent;
+  const ids = ["speed", "direction", "pause", "step", "reset"];
+  const initial = "Speed 1× · Direction Left · Running · Frame 1/6\n" +
+    "Speeds 12 / 36 / 72 units/s · Phases 0.00 / 0.00 / 0.00";
+  const near = (actual, expected, label, tolerance = 1e-5) => {
+    assert.ok(Math.abs(actual - expected) <= tolerance,
+      `${label}: ${actual} != ${expected}`);
+  };
+  const wrapNear = (actual, expected, label, tolerance = 0.011) => {
+    const difference = Math.abs(actual - expected);
+    assert.ok(Math.min(difference, 240 - difference) <= tolerance,
+      `${label}: ${actual} != ${expected}`);
+  };
+  const logical = scrollingLayers.logicalSize;
+  const tile = scrollingLayers.tile;
+  const atlas = scrollingLayers.atlas;
+  const indicators = scrollingLayers.indicators;
+  const layerSpeeds = scrollingLayers.layers.map((layer) => layer.speed);
+  const drawable = () => [
+    Math.round(rect.width * window.devicePixelRatio),
+    Math.round(rect.height * window.devicePixelRatio),
+  ];
+  const expectedClip = ([width, height]) => {
+    const fit = Math.min(width / logical[0], height / logical[1]);
+    const fitted = [logical[0] * fit, logical[1] * fit];
+    const axis = (extent, span) => {
+      const start = Math.ceil((extent - span) * 0.5 - 0.5) || 0;
+      const end = Math.ceil((extent + span) * 0.5 - 0.5);
+      return [start, end - start];
+    };
+    const [originX, widthPx] = axis(width, fitted[0]);
+    const [originY, heightPx] = axis(height, fitted[1]);
+    return { origin: [originX, originY], size: [widthPx, heightPx], ppu: fit };
+  };
+  const expectedIndicatorRects = (clip, ppu) => {
+    const contentWidth = indicators.items.reduce((sum, item) => sum + item.size[0], 0) +
+      indicators.gap * (indicators.items.length - 1);
+    const contentHeight = Math.max(...indicators.items.map((item) => item.size[1]));
+    const backdropWidth = 2 * indicators.padding + contentWidth;
+    const backdropHeight = 2 * indicators.padding + contentHeight;
+    const left = clip.origin[0] + indicators.margin * ppu;
+    const top = clip.origin[1] + indicators.margin * ppu;
+    const rects = [[left, top, left + backdropWidth * ppu, top + backdropHeight * ppu]];
+    let cursor = left + indicators.padding * ppu;
+    for (const item of indicators.items) {
+      const width = item.size[0] * ppu;
+      const height = item.size[1] * ppu;
+      const itemTop = top + (indicators.padding + (contentHeight - item.size[1]) * 0.5) * ppu;
+      rects.push([cursor, itemTop, cursor + width, itemTop + height]);
+      cursor += width + indicators.gap * ppu;
+    }
+    return rects;
+  };
+  const transformParts = (transform) => ({
+    sx: transform[0], sy: transform[5], tx: transform[8], ty: transform[9],
+  });
+  const pixelRect = (transform, [width, height]) => {
+    const { sx, sy, tx, ty } = transformParts(transform);
+    return [
+      (tx - sx / 2 + 1) * width / 2,
+      (1 - ty - sy / 2) * height / 2,
+      (tx + sx / 2 + 1) * width / 2,
+      (1 - ty + sy / 2) * height / 2,
+    ];
+  };
+  const regionFor = (frameNumber) => {
+    const [column, row] = scrollingLayers.cells[frameNumber - 1];
+    return {
+      origin: [column / atlas.columns, row / atlas.rows],
+      size: [1 / atlas.columns, 1 / atlas.rows],
+    };
+  };
+  const snapshot = () => ({
+    draws: gpu.drawTransforms.length,
+    bindings: gpu.drawBindings.length,
+    scissors: gpu.scissors.length,
+  });
+  const captured = (from) => ({
+    transforms: gpu.drawTransforms.slice(from.draws),
+    bindings: gpu.drawBindings.slice(from.bindings),
+    scissors: gpu.scissors.slice(from.scissors),
+  });
+  const checkFrame = (data, size, label) => {
+    const clip = expectedClip(size);
+    const [width, height] = size;
+    const { transforms, bindings, scissors } = data;
+    assert.equal(transforms.length, bindings.length, `${label}: one binding per sprite`);
+    assert.ok(transforms.length > 0, `${label}: sprites drawn`);
+    for (const scissor of scissors) {
+      assert.deepEqual(scissor, [clip.origin[0], clip.origin[1], clip.size[0], clip.size[1]],
+        `${label}: scene clip`);
+    }
+    const viewIds = new Map();
+    const views = bindings.map((binding) => {
+      const material = binding.material;
+      assert.equal(binding.pipeline.entry, "blend", `${label}: blend pipeline`);
+      assert.equal(material.entries[1].resource.magFilter, "nearest", `${label}: nearest`);
+      assert.equal(material.entries[1].resource.addressModeU, "clamp-to-edge", `${label}: clamp`);
+      const view = material.entries[0].resource;
+      if (!viewIds.has(view)) viewIds.set(view, viewIds.size);
+      return viewIds.get(view);
+    });
+    assert.equal(viewIds.size, 5, `${label}: five images used`);
+    const layer = (start, id) => {
+      let end = start;
+      while (end < views.length && views[end] === id) end++;
+      const count = end - start;
+      assert.ok(count >= 2 && count <= 3, `${label}: two or three copies, got ${count}`);
+      const rects = transforms.slice(start, end).map((transform) => pixelRect(transform, size));
+      for (let index = 0; index < rects.length; index++) {
+        const [left, top, right, bottom] = rects[index];
+        assert.ok(right > left, `${label}: copy has width`);
+        near(top, clip.origin[1], `${label}: copy top`, 1e-2);
+        near(bottom, clip.origin[1] + clip.size[1], `${label}: copy bottom`, 1e-2);
+        if (index > 0) {
+          near(left, rects[index - 1][2], `${label}: adjacent copies share edge`, 1e-3);
+        }
+      }
+      assert.ok(rects[0][0] <= clip.origin[0] + 1e-3, `${label}: covers left edge`);
+      assert.ok(rects.at(-1)[2] >= clip.origin[0] + clip.size[0] - 1e-3,
+        `${label}: covers right edge`);
+      return { start, end, rects };
+    };
+    let cursor = 0;
+    assert.equal(views[0], 0, `${label}: sky first`);
+    const far = layer(0, 0);
+    cursor = far.end;
+    assert.equal(views[cursor], 1, `${label}: far actor before hills`);
+    const farActor = cursor++;
+    assert.equal(views[cursor], 2, `${label}: hills before near actor`);
+    const middle = layer(cursor, 2);
+    cursor = middle.end;
+    assert.equal(views[cursor], 1, `${label}: near actor shares the atlas`);
+    const nearActor = cursor++;
+    assert.equal(views[cursor], 3, `${label}: vegetation after near actor`);
+    const nearLayer = layer(cursor, 3);
+    cursor = nearLayer.end;
+    assert.deepEqual(views.slice(cursor), [4, 4, 4, 4], `${label}: indicators last`);
+    const indicatorBindings = bindings.slice(cursor);
+    const indicatorRects = transforms.slice(cursor).map((transform) => pixelRect(transform, size));
+    const expectedRects = expectedIndicatorRects(clip, clip.ppu);
+    for (let index = 0; index < 4; index++) {
+      const color = index === 0 ? indicators.backdropColor : indicators.items[index - 1].color;
+      const actual = indicatorBindings[index].sprite.slice(0, 3);
+      for (let channel = 0; channel < 3; channel++) {
+        near(actual[channel], color[channel], `${label}: indicator tint ${index}`, 1e-6);
+      }
+      for (let edge = 0; edge < 4; edge++) {
+        near(indicatorRects[index][edge], expectedRects[index][edge],
+          `${label}: indicator rect ${index}.${edge}`, 1e-2);
+      }
+    }
+    return {
+      far, middle, nearLayer, farActor, nearActor, indicatorBindings, bindings, transforms,
+      farActorTransform: transforms[farActor], nearActorTransform: transforms[nearActor],
+    };
+  };
+  const checkActorRegion = (frameData, index, frameNumber, label) => {
+    const region = frameData.bindings[index].sprite.slice(4, 8);
+    const expected = regionFor(frameNumber);
+    near(region[0], expected.origin[0], `${label}: region x`);
+    near(region[1], expected.origin[1], `${label}: region y`);
+    near(region[2], expected.size[0], `${label}: region width`);
+    near(region[3], expected.size[1], `${label}: region height`);
+  };
+  const parsedState = () => {
+    const match = state().match(
+      /^Speed ([\d.]+)× · Direction (Left|Right) · (Running|Paused) · Frame (\d)\/6\nSpeeds ([\d. /]+) units\/s · Phases ([\d.]+) \/ ([\d.]+) \/ ([\d.]+)$/,
+    );
+    assert.ok(match, `unexpected state: ${state()}`);
+    return {
+      speed: Number(match[1]),
+      direction: match[2],
+      paused: match[3] === "Paused",
+      frame: Number(match[4]),
+      speeds: match[5].split(" / ").map(Number),
+      phases: [Number(match[6]), Number(match[7]), Number(match[8])],
+    };
+  };
+  const model = {
+    speed: 1, direction: "left", paused: false, phases: [0, 0, 0],
+    pathTime: 0, framePosition: 0, discard: false,
+  };
+  const positiveMod = (value, period) => value - Math.floor(value / period) * period;
+  function simulate(delta) {
+    const sign = model.direction === "left" ? 1 : -1;
+    const scaled = delta * model.speed;
+    model.phases = model.phases.map((phase, index) =>
+      positiveMod(phase + sign * layerSpeeds[index] * scaled, tile.width));
+    model.pathTime += scaled;
+    model.framePosition = positiveMod(model.framePosition + delta * atlas.fps, 6);
+  }
+  function modelAdvance(elapsed) {
+    if (model.paused) return;
+    if (model.discard) {
+      model.discard = false;
+      return;
+    }
+    simulate(elapsed);
+  }
+  function assertStateMatches(label) {
+    const parsed = parsedState();
+    near(parsed.speed, model.speed, `${label}: speed`);
+    assert.equal(parsed.direction, model.direction === "left" ? "Left" : "Right", label);
+    assert.equal(parsed.paused, model.paused, `${label}: paused`);
+    assert.equal(parsed.frame, Math.min(Math.floor(model.framePosition), 5) + 1,
+      `${label}: frame at ${model.framePosition}`);
+    const expectedSpeeds = layerSpeeds.map((speed) => speed * model.speed);
+    assert.deepEqual(parsed.speeds, expectedSpeeds, `${label}: layer speeds`);
+    for (let index = 0; index < 3; index++) {
+      wrapNear(parsed.phases[index], model.phases[index], `${label}: phase ${index}`);
+    }
+  }
+  let time = 100;
+  let hostPrevious = 100;
+  const render = () => {
+    time += 100;
+    const animate = !model.paused;
+    const seconds = animate && hostPrevious !== null ? (time - hostPrevious) / 1000 : 0;
+    hostPrevious = animate ? time : null;
+    modelAdvance(seconds);
+    const from = snapshot();
+    frame(time);
+    return captured(from);
+  };
+
+  assert.equal(state(), initial);
+  for (const id of ["speed", "direction", "pause", "reset"]) {
+    assert.equal(control(id).disabled, false, id);
+  }
+  assert.equal(control("step").disabled, true);
+  assert.equal(control("speed").value, "1");
+  assert.equal(control("direction").textContent, "Direction: Left");
+  assert.equal(control("pause").textContent, "Pause");
+  assert.equal(gpu.textureUploads.length - textureCount, 5);
+  assert.deepEqual(
+    gpu.textureUploads.slice(-5).map((bytes) => bytes.length).sort((a, b) => a - b),
+    [4, 96 * 64 * 4, 240 * 270 * 4, 240 * 270 * 4, 240 * 270 * 4],
+  );
+  const pipelineCount = gpu.pipelineFormats.length;
+  const quadCount = gpu.buffers.filter((buffer) =>
+    buffer.label === "Textured vertices" || buffer.label === "Textured triangle indices").length;
+  const initialData = {
+    transforms: gpu.drawTransforms.slice(initialStart),
+    bindings: gpu.drawBindings.slice(initialStart),
+    scissors: [],
+  };
+  assert.deepEqual(initialData.transforms,
+    gpu.drawTransforms.slice(gpu.drawTransforms.length - initialData.transforms.length));
+  const initialFrame = checkFrame(initialData, drawable(), "initial");
+  assert.equal(initialData.transforms.length, 12);
+  assert.deepEqual(initialFrame.far.rects.map((r) => [r[0], r[2]]), [[0, 240], [240, 480]]);
+  assert.deepEqual(initialFrame.middle.rects.map((r) => [r[0], r[2]]), [[0, 240], [240, 480]]);
+  assert.deepEqual(initialFrame.nearLayer.rects.map((r) => [r[0], r[2]]), [[0, 240], [240, 480]]);
+  near(transformParts(initialFrame.farActorTransform).tx, -0.4, "far actor x");
+  near(transformParts(initialFrame.farActorTransform).ty, -7 / 135, "far actor y");
+  near(transformParts(initialFrame.farActorTransform).sx, 64 / 240, "far actor sx");
+  near(transformParts(initialFrame.farActorTransform).sy, 64 / 135, "far actor sy");
+  near(transformParts(initialFrame.nearActorTransform).tx, 0.4, "near actor x");
+  near(transformParts(initialFrame.nearActorTransform).ty, -53 / 135, "near actor y");
+  checkActorRegion(initialFrame, initialFrame.farActor, 1, "initial far");
+  checkActorRegion(initialFrame, initialFrame.nearActor, 1, "initial near");
+  assertStateMatches("initial");
+
+  const firstMotion = checkFrame(render(), drawable(), "first motion");
+  assertStateMatches("first motion");
+  assert.ok(transformParts(firstMotion.farActorTransform).tx > -0.4, "far actor advances");
+  assert.ok(transformParts(firstMotion.nearActorTransform).tx > 0.4, "near actor advances");
+
+  const secondMotion = checkFrame(render(), drawable(), "second motion");
+  assertStateMatches("second motion");
+  assert.equal(parsedState().frame, 2);
+  checkActorRegion(secondMotion, secondMotion.farActor, 2, "frame 2 far");
+  checkActorRegion(secondMotion, secondMotion.nearActor, 2, "frame 2 near");
+
+  change("speed", "2");
+  model.speed = 2;
+  assert.equal(control("speed").value, "2");
+  assertStateMatches("speed 2 before draw");
+  const faster = checkFrame(render(), drawable(), "speed 2");
+  assertStateMatches("speed 2");
+  assert.equal(parsedState().frame, 2, "speed does not double atlas cadence");
+  assert.equal(gpu.textureUploads.length - textureCount, 5);
+
+  change("speed", "3");
+  assert.equal(control("speed").value, "2");
+  assertStateMatches("invalid speed");
+  const afterInvalid = checkFrame(render(), drawable(), "after invalid speed");
+  assertStateMatches("after invalid speed");
+  assert.equal(parsedState().frame, 3);
+  checkActorRegion(afterInvalid, afterInvalid.farActor, 3, "frame 3 far");
+
+  click("pause");
+  model.paused = true;
+  assert.equal(control("pause").textContent, "Resume");
+  assert.equal(control("step").disabled, false);
+  assertStateMatches("paused");
+  checkFrame(render(), drawable(), "paused");
+  assert.equal(frames.size, 0);
+  assertStateMatches("paused draw");
+  const pausedDrawState = state();
+
+  click("step");
+  simulate(1 / 60);
+  const stepped = checkFrame(render(), drawable(), "step 1");
+  assert.equal(frames.size, 0);
+  assert.equal(control("step").disabled, false);
+  assertStateMatches("step 1");
+  assert.notEqual(state(), pausedDrawState);
+  for (let index = 0; index < 9; index++) {
+    click("step");
+    simulate(1 / 60);
+    const last = checkFrame(render(), drawable(), `step ${index + 2}`);
+    if (index === 8) {
+      checkActorRegion(last, last.farActor, 4, "frame 4 far");
+      checkActorRegion(last, last.nearActor, 4, "frame 4 near");
+    }
+  }
+  assertStateMatches("ten steps");
+  assert.equal(parsedState().frame, 4);
+  assert.ok(stepped.transforms.length > 0);
+
+  change("speed", "0.5");
+  model.speed = 0.5;
+  click("direction");
+  model.direction = "right";
+  assert.equal(control("direction").textContent, "Direction: Right");
+  assertStateMatches("paused settings");
+  click("step");
+  simulate(1 / 60);
+  checkFrame(render(), drawable(), "step right half speed");
+  assertStateMatches("step right half speed");
+
+  click("pause");
+  model.paused = false;
+  model.discard = true;
+  assert.equal(control("pause").textContent, "Pause");
+  assert.equal(control("step").disabled, true);
+  const resumed = checkFrame(render(), drawable(), "resume");
+  assertStateMatches("resume");
+  assert.equal(frames.size, 1);
+  const resumedPhase = [...model.phases];
+  const afterResume = checkFrame(render(), drawable(), "after resume");
+  assertStateMatches("after resume");
+  assert.notDeepEqual(model.phases, resumedPhase);
+  assert.ok(afterResume.transforms.length > 0);
+
+  click("reset");
+  model.speed = 1;
+  model.direction = "left";
+  model.paused = false;
+  model.phases = [0, 0, 0];
+  model.pathTime = 0;
+  model.framePosition = 0;
+  model.discard = true;
+  hostPrevious = null;
+  assert.equal(state(), initial);
+  assert.equal(control("speed").value, "1");
+  assert.equal(control("direction").textContent, "Direction: Left");
+  assert.equal(control("pause").textContent, "Pause");
+  assert.equal(control("step").disabled, true);
+  const resetFrame = checkFrame(render(), drawable(), "reset");
+  assertStateMatches("reset");
+  assert.deepEqual(resetFrame.transforms, initialData.transforms);
+  const resetMotion = checkFrame(render(), drawable(), "reset motion");
+  assertStateMatches("reset motion");
+  assert.notDeepEqual(resetMotion.transforms, initialData.transforms);
+
+  click("reset");
+  model.phases = [0, 0, 0];
+  model.pathTime = 0;
+  model.framePosition = 0;
+  model.discard = true;
+  hostPrevious = null;
+  checkFrame(render(), drawable(), "wrap reset");
+  change("speed", "2");
+  model.speed = 2;
+  for (let index = 0; index < 17; index++) {
+    const wrapped = checkFrame(render(), drawable(), `left wrap frame ${index + 1}`);
+    assertStateMatches(`left wrap frame ${index + 1}`);
+    assert.ok(wrapped.far.rects.length >= 2);
+  }
+  near(parsedState().phases[2], 4.8, "left wrap near phase", 0.011);
+  click("direction");
+  model.direction = "right";
+  for (let index = 0; index < 17; index++) {
+    const wrapped = checkFrame(render(), drawable(), `right wrap frame ${index + 1}`);
+    assertStateMatches(`right wrap frame ${index + 1}`);
+    assert.ok(wrapped.nearLayer.rects.length >= 2);
+  }
+  assert.equal(gpu.textureUploads.length - textureCount, 5);
+  assert.equal(gpu.pipelineFormats.length, pipelineCount);
+  assert.equal(gpu.buffers.filter((buffer) =>
+    buffer.label === "Textured vertices" || buffer.label === "Textured triangle indices").length,
+  quadCount);
+
+  click("pause");
+  model.paused = true;
+  hostPrevious = null;
+  checkFrame(render(), drawable(), "pause for resize");
+  assertStateMatches("pause for resize");
+  const pausedState = state();
+  const resizedFrames = [
+    [800, 300, 1], [300, 600, 1], [481, 271, 1], [300, 200, 1.5],
+  ];
+  for (const [width, height, ratio] of resizedFrames) {
+    rect.width = width;
+    rect.height = height;
+    window.devicePixelRatio = ratio;
+    window.dispatchEvent(new Event("resize"));
+    const resized = checkFrame(render(), drawable(), `resize ${width} ${height} ${ratio}`);
+    assertStateMatches(`resize ${width} ${height} ${ratio}`);
+    assert.equal(state(), pausedState);
+    assert.ok(resized.far.rects.length >= 2);
+  }
+  rect.width = 480;
+  rect.height = 270;
+  window.devicePixelRatio = 1;
+  window.dispatchEvent(new Event("resize"));
+  checkFrame(render(), drawable(), "restored size");
+  assertStateMatches("restored size");
+
+  click("pause");
+  model.paused = false;
+  model.discard = true;
+  const resumedAfterResize = checkFrame(render(), drawable(), "resume for zero size");
+  assertStateMatches("resume for zero size");
+  assert.equal(frames.size, 1);
+  assert.ok(resumedAfterResize.transforms.length > 0);
+  const beforeZeroState = state();
+  const drawsBeforeZero = gpu.draws.length;
+  rect.width = 0;
+  time += 100;
+  hostPrevious = null;
+  model.discard = true;
+  frame(time, "Rendering paused at zero size.");
+  assert.equal(gpu.draws.length, drawsBeforeZero);
+  assert.equal(frames.size, 0);
+  assert.equal(state(), beforeZeroState);
+  rect.width = 480;
+  window.dispatchEvent(new Event("resize"));
+  checkFrame(render(), drawable(), "zero size recovery first");
+  assertStateMatches("zero size recovery first");
+  assert.equal(state(), beforeZeroState);
+  checkFrame(render(), drawable(), "zero size recovery motion");
+  assertStateMatches("zero size recovery motion");
+  assert.notEqual(state(), beforeZeroState);
+
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(frames.size, 0);
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(frames.size, 1);
+  hostPrevious = null;
+  model.discard = true;
+  const visibleAgain = checkFrame(render(), drawable(), "visible again");
+  assertStateMatches("visible again");
+  assert.ok(visibleAgain.transforms.length > 0);
+  const visibleState = state();
+  checkFrame(render(), drawable(), "visible motion");
+  assertStateMatches("visible motion");
+  assert.notEqual(state(), visibleState);
+  assert.equal(gpu.textureUploads.length - textureCount, 5);
+
+  const uploadsBeforeRemount = gpu.textureUploads.length;
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal(frames.size, 0);
+  for (const id of ids) assert.equal(control(id).disabled, true);
+  rect.width = 480;
+  rect.height = 270;
+  window.devicePixelRatio = 1;
+  await open(2);
+  for (let turn = 0; turn < 20; turn++) {
+    await new Promise(setImmediate);
+    if (!control("speed").disabled) break;
+  }
+  time += 100;
+  frame(time);
+  assert.equal(gpu.textureUploads.length, uploadsBeforeRemount + 5);
+  assert.equal(state(), initial);
+  assert.equal(control("speed").value, "1");
+  assert.equal(control("pause").textContent, "Pause");
+  assert.equal(control("step").disabled, true);
+  assert.equal(frames.size, 1);
+  const remountDraws = gpu.drawTransforms.slice(-12);
+  checkFrame({
+    transforms: remountDraws,
+    bindings: gpu.drawBindings.slice(-12),
+    scissors: gpu.scissors.slice(-1),
+  }, drawable(), "remount");
+
+  if (mode === "typescript") {
+    const serve = (asset) => new Response(asset.source);
+    window.dispatchEvent(new Event("pagehide"));
+    interceptTexture((asset) => asset.fileName.includes("scrolling-layers-middle")
+      ? new Response(null, { status: 404 }) : serve(asset));
+    const failedDraws = gpu.draws.length;
+    const failedUploads = gpu.textureUploads.length;
+    await open(3);
+    await settle();
+    assert.match(status.textContent, /scrolling-layer images/);
+    assert.match(state(), /reopen/i);
+    for (const id of ids) assert.equal(control(id).disabled, true);
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, failedDraws);
+    assert.equal(gpu.textureUploads.length, failedUploads);
+
+    window.dispatchEvent(new Event("pagehide"));
+    interceptTexture((asset) => asset.fileName.includes("scrolling-layers-far")
+      ? new Response(Uint8Array.of(0), { status: 200 }) : serve(asset));
+    await open(4);
+    await settle();
+    assert.match(status.textContent, /register the scrolling-layer images/);
+    assert.match(state(), /reopen/i);
+    for (const id of ids) assert.equal(control(id).disabled, true);
+    assert.equal(frames.size, 0);
+    assert.equal(gpu.draws.length, failedDraws);
+    assert.equal(gpu.textureUploads.length, failedUploads);
+
+    window.dispatchEvent(new Event("pagehide"));
+    const delayedResolvers = [];
+    const delayedAssets = [];
+    interceptTexture((asset) => {
+      delayedAssets.push(asset);
+      return new Promise((resolve) => delayedResolvers.push(resolve));
+    });
+    const requestsBefore = textureRequests.length;
+    const drawsBefore = gpu.draws.length;
+    const uploadsBefore = gpu.textureUploads.length;
+    await open(5);
+    for (let turn = 0; turn < 5 && textureRequests.length < requestsBefore + 5; turn++) {
+      await new Promise(setImmediate);
+    }
+    assert.equal(textureRequests.length - requestsBefore, 5);
+    const pendingRequests = textureRequests.slice(requestsBefore);
+    assert.ok(pendingRequests.every(({ name }) =>
+      name.startsWith("scrolling-layers-") || name === "atlas-playback-degu.png"));
+    assert.ok(pendingRequests.every(({ signal }) => !signal.aborted));
+    window.dispatchEvent(new Event("pagehide"));
+    assert.ok(pendingRequests.every(({ signal }) => signal.aborted));
+    assert.equal(delayedResolvers.length, 5);
+    for (const [index, resolve] of delayedResolvers.entries()) {
+      resolve(new Response(delayedAssets[index].source));
+    }
+    await settle(6);
     assert.equal(frames.size, 0);
     assert.equal(gpu.draws.length, drawsBefore);
     assert.equal(gpu.textureUploads.length, uploadsBefore);

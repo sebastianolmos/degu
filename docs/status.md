@@ -6,15 +6,16 @@ gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
 
 **Previous acceptance** · On 2026-12-27, the developer confirmed 020 [Fragment lab](../demos/checklists/fragment-lab.md); on 2026-12-26, 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 
-**Latest implementation** · 021 [Atlas playback](../demos/checklists/atlas-playback.md)
+**Latest implementation** · 022 [Scrolling layers](../demos/checklists/scrolling-layers.md)
 is integrated in native Rust, gallery Rust/Wasm and TypeScript, and standalone
-Rust/Wasm. Two pixel-art degus play six-frame clips from atlas regions or
-separate PNGs with independent frame rates, pause, Loop and Once modes and a
-single completion event. The common browser panel exposes per-sprite Source,
-Frames per second, Mode, Pause/Resume and Restart plus Reset all, a region-versus-
-PNG readout and completion-only status announcements; native Rust adds keyboard
-controls, a title summary and terminal completion lines. The developer confirmed
-the manual checks for all four clients.
+Rust/Wasm. Three 240 × 270 landscape layers recycle horizontally at 12, 36 and
+72 units/s (0.5×, 1× and 2×; 1:3:6), two six-frame degus patrol smooth paths
+between layers through a shared scene-tree branch and the reused 021 atlas, and
+three tinted indicators stay anchored to the visible frame. The common browser
+panel exposes Speed, Direction, Pause/Resume, Step frame and Reset plus a
+readout of the effective layer speeds and phases; native Rust adds keyboard
+controls and a title summary. The manual acceptance remains pending in
+[pending checks](verification/pending.md).
 
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend
@@ -224,6 +225,51 @@ nine-test isolated package rehearsal (63.2 s) remain applicable. The developer
 confirmed all manual checks in the
 [Fragment lab checklist](../demos/checklists/fragment-lab.md) for native Rust,
 gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
+
+**022 Scrolling layers · Block 1** · The shared
+[`scrolling-layers.json`](../demos/shared/scrolling-layers.json) defines the
+480 × 270 logical frame, 240 × 270 tiles, 12/36/72 unit/s layers, actor starts,
+64-unit atlas squares with soles at y = 166 and 212 from the top, indicator
+layout and control choices. Four original MIT-licensed PNGs cover the sky,
+hills, vegetation and neutral white indicator texel; provenance is recorded in
+the [texture README](../demos/shared/textures/README.md#scrolling-layers-assets).
+The Rust scene in
+[`scrolling_layers`](../demos/rust/src/scenes/scrolling_layers/mod.rs) and the
+independent [TypeScript scene](../demos/typescript/src/scenes/scrolling-layers.ts)
+keep bounded Euclidean phases, advance layers and paths from one shared delta
+scaled by Speed while atlas frames stay at 6 fps, recycle up to three tiles
+with drawable-pixel boundaries computed once per boundary, and resolve actor
+poses through a shared scene-tree branch. Sprites are submitted in sky → far
+degu → hills → near degu → vegetation → indicators order inside the camera
+scene clip; indicators use clip-relative positions with the scaled 12-unit
+margin. Pause freezes all state, Step frame advances exactly 1/60 s only while
+paused, and Reset restores speed, direction, phases, paths, frame and running
+state. Native and browser adapters, the common
+[panel](../demos/rust/web/lessons/scrolling-layers.mjs), catalog, registry,
+gallery loader, TypeScript export and direct links include `scrolling-layers`.
+The [checklist](../demos/checklists/scrolling-layers.md) records launch,
+controls, expected results and pending per-client manual confirmation.
+
+**022 block 1 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `8559901` with the four supplied PNGs included.
+Formatting, 74 `degu-demos` tests including eleven scrolling-layer scene,
+tile-copy, indicator, cadence, validation and native title tests, the native
+build and both native and Wasm demo Clippy passed. The rebuilt demo Wasm has
+SHA-256 prefix `AD8C19FC9796DD41`. `npm run verify:web` passed type checking,
+the production gallery build and all 100 gallery tests, including three new
+[panel tests](../apps/gallery/test/scrolling-layers-controls.test.mjs), catalog
+and production-asset checks, and the expanded
+[direct-link regression](../apps/gallery/test/direct-links.test.mjs) on gallery
+Rust/Wasm, gallery TypeScript and standalone Rust/Wasm with real Wasm and
+simulated WebGPU. The regression covers initial draw order and atlas regions,
+shared tile edges and full coverage at wrap, speeds and cadence, direction
+reversal, pause and exact steps, Reset, wide/tall/odd/density framing with fixed
+indicators and scene clip, zero-size, visibility, remount, and TypeScript 404,
+invalid-PNG and delayed-teardown paths. Core, bridge, facade and distribution
+inputs were unchanged from 021, so its 17 native GPU readbacks, bridge Wasm
+artifact and ten-test isolated package rehearsal remain applicable. Manual
+acceptance for the four clients is pending in
+[pending checks](verification/pending.md).
 
 **021 Atlas playback · Block 1** · Rust and TypeScript expose reusable pixel
 regions on sprites. Rust adds `SpriteDraw2d { sprite, region: Option<PixelRect> }`

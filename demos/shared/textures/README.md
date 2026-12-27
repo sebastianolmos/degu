@@ -76,3 +76,25 @@ straight alpha, a transparent background and hard pixel edges.
   left-to-right, top-to-bottom order. `atlas-playback-degu-01.png` through
   `atlas-playback-degu-06.png` are exact RGBA crops from the degu sheet in
   the same order.
+
+## Scrolling layers assets
+
+These four PNGs are original DEGU pixel art for lesson 022, distributed under
+the [repository MIT license](../../../LICENSE). No third-party artwork was used.
+They use sRGB RGBA8 with straight alpha and hard pixel edges, and repeat
+horizontally with matching left and right edge columns and silhouette alpha.
+
+- `scrolling-layers-far.png` is a 240 × 270 opaque sky with clouds and warm
+  ground. Its alpha is 255 everywhere and it covers the full logical frame.
+- `scrolling-layers-middle.png` is a 240 × 270 layer with transparent sky
+  above the hills. The ridges alternate between rows 120 and 190 from the top
+  and remain opaque down to the bottom edge.
+- `scrolling-layers-near.png` is a 240 × 270 foreground with transparent space
+  above and between the vegetation clumps. The canopies span rows 180 to 236
+  from the top and leave clearings at the bottom edge.
+- `scrolling-layers-indicator.png` is a 1 × 1 opaque white texel. The scene
+  reuses it with different tints and sizes for the fixed backdrop and the three
+  layer indicators.
+
+The two animated degus reuse the [Atlas playback assets](#atlas-playback-assets)
+`atlas-playback-degu.png` sheet and its six cells.

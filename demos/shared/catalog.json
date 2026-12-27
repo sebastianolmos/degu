@@ -158,5 +158,13 @@
     "tags": ["2D", "animation"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Play six-frame sprites from atlas regions or separate images with independent rates, pause, loop and one-shot completion."
+  },
+  {
+    "key": "scrolling-layers",
+    "step": "022",
+    "title": "Scrolling layers",
+    "tags": ["2D", "scene"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Recycle three landscape layers at different speeds, interleave two actors and keep indicators fixed to the frame."
   }
 ]
