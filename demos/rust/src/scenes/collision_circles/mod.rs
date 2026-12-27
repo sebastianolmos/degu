@@ -196,13 +196,17 @@ impl Scene {
     }
 
     #[cfg(any(not(target_arch = "wasm32"), test))]
-    fn nudge_distance(&mut self, direction: i64) -> bool {
+    fn move_distance(&mut self, delta: i64) -> bool {
         let range = self.data.distance_range;
-        let step = i64::from(range.step);
-        let next = (i64::from(self.distance) + direction.signum() * step)
-            .clamp(i64::from(range.min), i64::from(range.max));
-        let next = next as u32;
-        self.set_distance(next)
+        let next =
+            (i64::from(self.distance) + delta).clamp(i64::from(range.min), i64::from(range.max));
+        self.set_distance(next as u32)
+    }
+
+    #[cfg(any(not(target_arch = "wasm32"), test))]
+    fn nudge_distance(&mut self, direction: i64) -> bool {
+        let step = i64::from(self.data.distance_range.step);
+        self.move_distance(direction.signum() * step)
     }
 
     fn set_sprite_bounds(&mut self, visible: bool) -> bool {

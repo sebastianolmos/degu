@@ -1,9 +1,12 @@
-use degu_gfx::{View, ViewError};
+use degu_gfx::{InputState, View, ViewError};
 use winit::keyboard::{Key, NamedKey};
 
-use crate::native::{NativeEntry, NativeLesson, Redraw};
+use crate::native::{FrameMode, NativeEntry, NativeLesson, Redraw};
 
 use super::{Lesson, Readout};
+
+/// Distance units traversed per second while an arrow key is held.
+const HOLD_UNITS_PER_SECOND: f64 = 60.0;
 
 pub(crate) const NATIVE: NativeEntry = NativeEntry {
     key: "collision-circles",
@@ -11,17 +14,59 @@ pub(crate) const NATIVE: NativeEntry = NativeEntry {
     size: [960, 540],
     mount: |view| {
         println!(
-            "Collision circles: Left/Right changes distance by one unit. B toggles sprite bounds. C toggles collision circles. 1, 2 and 3 set 70, 44 and 32 units. R resets to 112 with both aids visible."
+            "Collision circles: Left/Right changes distance by one unit, or hold to move continuously. B toggles sprite bounds. C toggles collision circles. 1, 2 and 3 set 70, 44 and 32 units. R resets to 112 with both aids visible."
         );
         let lesson = Lesson::new(view)?;
         let title = title(&lesson.scene.readout());
-        Ok(Box::new(NativeCollision { lesson, title }))
+        Ok(Box::new(NativeCollision {
+            lesson,
+            title,
+            input: InputState::default(),
+            hold: HoldMotion::default(),
+            hold_direction: 0,
+        }))
     },
 };
 
 struct NativeCollision {
     lesson: Lesson,
     title: String,
+    input: InputState,
+    hold: HoldMotion,
+    hold_direction: i64,
+}
+
+#[derive(Default)]
+struct HoldMotion {
+    accumulator: f64,
+}
+
+impl HoldMotion {
+    fn advance(&mut self, seconds: f64, step: u32) -> i64 {
+        if !seconds.is_finite() || seconds <= 0.0 {
+            return 0;
+        }
+        let step = f64::from(step.max(1));
+        self.accumulator += seconds * HOLD_UNITS_PER_SECOND;
+        let steps = (self.accumulator / step).floor();
+        if steps < 1.0 {
+            return 0;
+        }
+        self.accumulator -= steps * step;
+        steps as i64
+    }
+
+    fn reset(&mut self) {
+        self.accumulator = 0.0;
+    }
+}
+
+fn held_direction(input: &InputState) -> i64 {
+    match (input.key_down("ArrowLeft"), input.key_down("ArrowRight")) {
+        (true, false) => -1,
+        (false, true) => 1,
+        _ => 0,
+    }
 }
 
 fn on_off(value: bool) -> &'static str {
@@ -37,6 +82,38 @@ fn title(readout: &Readout) -> String {
         on_off(readout.sprite_bounds),
         on_off(readout.collision_circles),
     )
+}
+
+impl NativeCollision {
+    fn refresh_title(&mut self) -> Option<String> {
+        let next = title(&self.lesson.scene.readout());
+        if next == self.title {
+            return None;
+        }
+        self.title.clone_from(&next);
+        Some(next)
+    }
+
+    fn advance_held(&mut self, seconds: f64) -> bool {
+        let direction = held_direction(&self.input);
+        if direction == 0 {
+            self.hold_direction = 0;
+            self.hold.reset();
+            return false;
+        }
+        if direction != self.hold_direction {
+            self.hold_direction = direction;
+            self.hold.reset();
+        }
+        let step = self.lesson.scene.data.distance_range.step;
+        let steps = self.hold.advance(seconds, step);
+        if steps == 0 {
+            return false;
+        }
+        self.lesson
+            .scene
+            .move_distance(direction * steps * i64::from(step))
+    }
 }
 
 impl NativeLesson for NativeCollision {
@@ -76,13 +153,42 @@ impl NativeLesson for NativeCollision {
         Ok(Some(Redraw::Title(self.title.clone())))
     }
 
+    fn input_state(&mut self) -> Option<&mut InputState> {
+        Some(&mut self.input)
+    }
+
+    fn frame_mode(&self) -> FrameMode {
+        let range = self.lesson.scene.data.distance_range;
+        let active = match held_direction(&self.input) {
+            -1 => self.lesson.scene.distance > range.min,
+            1 => self.lesson.scene.distance < range.max,
+            _ => false,
+        };
+        if active {
+            FrameMode::Running
+        } else {
+            FrameMode::OnDemand
+        }
+    }
+
     fn prepare_frame(
         &mut self,
         view: &mut View,
         _size: [u32; 2],
-        _seconds: f32,
+        seconds: f32,
     ) -> Result<(), ViewError> {
+        self.input.take_changes();
+        self.advance_held(f64::from(seconds));
         self.lesson.prepare(view, view.drawable_size())
+    }
+
+    fn frame_title(&mut self) -> Option<String> {
+        self.refresh_title()
+    }
+
+    fn reset_timing(&mut self) {
+        self.hold.reset();
+        self.hold_direction = 0;
     }
 }
 
@@ -90,6 +196,62 @@ impl NativeLesson for NativeCollision {
 mod tests {
     use super::*;
     use crate::scenes::collision_circles::{Contact, Data, Scene};
+    use degu_gfx::InputEvent;
+
+    fn input_with_key(code: &str) -> InputState {
+        let mut input = InputState::default();
+        input.push(InputEvent::Focus(true));
+        input.push(InputEvent::Key {
+            code: code.into(),
+            down: true,
+            repeat: false,
+        });
+        input
+    }
+
+    #[test]
+    fn held_arrows_report_direction_and_accumulate_continuous_steps() {
+        assert_eq!(held_direction(&InputState::default()), 0);
+        assert_eq!(held_direction(&input_with_key("ArrowLeft")), -1);
+        assert_eq!(held_direction(&input_with_key("ArrowRight")), 1);
+        let mut both = input_with_key("ArrowLeft");
+        both.push(InputEvent::Key {
+            code: "ArrowRight".into(),
+            down: true,
+            repeat: false,
+        });
+        assert_eq!(held_direction(&both), 0);
+        both.push(InputEvent::Key {
+            code: "ArrowLeft".into(),
+            down: false,
+            repeat: false,
+        });
+        assert_eq!(held_direction(&both), 1);
+
+        let mut hold = HoldMotion::default();
+        assert_eq!(hold.advance(f64::NAN, 1), 0);
+        assert_eq!(hold.advance(-1.0, 1), 0);
+        assert_eq!(hold.advance(0.0, 1), 0);
+        assert_eq!(hold.advance(1.0 / 120.0, 1), 0);
+        assert_eq!(hold.advance(1.0 / 120.0, 1), 1);
+        assert_eq!(hold.advance(0.25, 1), 15);
+        hold.reset();
+        assert_eq!(hold.advance(0.25, 1), 15);
+    }
+
+    #[test]
+    fn hold_movement_clamps_at_distance_bounds() {
+        let mut scene = Scene::new(Data::load());
+        assert!(scene.move_distance(10));
+        assert_eq!(scene.distance, 122);
+        assert!(scene.move_distance(-200));
+        assert_eq!(scene.distance, 0);
+        assert!(!scene.move_distance(-1));
+        assert_eq!(scene.distance, 0);
+        assert!(scene.move_distance(1000));
+        assert_eq!(scene.distance, 160);
+        assert!(!scene.move_distance(1));
+    }
 
     #[test]
     fn title_reports_distance_radii_contact_and_aids() {

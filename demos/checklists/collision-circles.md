@@ -16,7 +16,7 @@ the canvas focused.
 
 | Control | Browsers | Native Rust |
 |---|---|---|
-| Distance | Slider from 0 to 160 in steps of 1 | **←** / **→** change the distance by 1 |
+| Distance | Slider from 0 to 160 in steps of 1 | **←** / **→** change the distance by 1; hold to move continuously |
 | Sprite bounds | Checkbox, on initially | **B** toggles the outlines |
 | Collision circles | Checkbox, on initially | **C** toggles the disks |
 | Bounds overlap / Tangent / Circle overlap | Buttons set 70, 44 and 32 | **1**, **2**, **3** set the same distances |
