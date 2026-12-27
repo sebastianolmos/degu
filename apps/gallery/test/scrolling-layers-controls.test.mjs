@@ -6,7 +6,8 @@ import { isolateBrowserGlobals } from "../test-support/webgpu.mjs";
 
 beforeEach(isolateBrowserGlobals);
 
-const ids = ["speed", "direction", "pause", "step", "reset"];
+const ids = ["speed", "direction", "camera", "pause", "step", "reset"];
+const debug = { initialZoom: 0.5, minZoom: 0.25, maxZoom: 1, zoomPerStep: 1.1 };
 
 function createDemo() {
   const calls = [];
@@ -18,6 +19,8 @@ function createDemo() {
     phases: [0, 0, 0],
     pathTime: 0,
     framePosition: 0,
+    camera: "scene",
+    debugZoom: debug.initialZoom,
   };
   const speeds = [0.5, 1, 2];
   const layerSpeeds = [12, 36, 72];
@@ -26,6 +29,9 @@ function createDemo() {
   }
   function frameIndex() {
     return Math.min(Math.floor(state.framePosition), 5);
+  }
+  function activeZoom() {
+    return state.camera === "debug" ? state.debugZoom : 1;
   }
   function simulate(delta) {
     const sign = state.direction === "left" ? 1 : -1;
@@ -62,10 +68,27 @@ function createDemo() {
       calls.push("step");
       return true;
     },
+    setCamera(value) {
+      if ((value !== "scene" && value !== "debug") || value === state.camera) return false;
+      state.camera = value;
+      calls.push(["camera", value]);
+      return true;
+    },
+    zoomBy(steps) {
+      if (state.camera !== "debug" || !Number.isFinite(steps) || steps === 0) return false;
+      const zoom = Math.min(debug.maxZoom, Math.max(
+        debug.minZoom, state.debugZoom * debug.zoomPerStep ** steps,
+      ));
+      if (zoom === state.debugZoom) return false;
+      state.debugZoom = zoom;
+      calls.push(["zoom", zoom]);
+      return true;
+    },
     reset() {
       state = {
         speed: 1, direction: "left", paused: false,
         phases: [0, 0, 0], pathTime: 0, framePosition: 0,
+        camera: "scene", debugZoom: debug.initialZoom,
       };
       calls.push("reset");
     },
@@ -84,6 +107,9 @@ function createDemo() {
         frame: frameIndex() + 1,
         frameCount: 6,
         stepSeconds: 1 / 60,
+        camera: state.camera,
+        zoom: activeZoom(),
+        copies: [3, 3, 3],
       };
     },
     draw(width, height, elapsed) {
@@ -130,16 +156,17 @@ test("the scrolling panel mirrors controls and keeps readouts in sync", async ()
     control(id).value = value;
     control(id).dispatchEvent(new Event(type));
   };
-  const initial = "Speed 1× · Direction Left · Running · Frame 1/6\n" +
+  const initial = "Speed 1× · Direction Left · Running · Camera Scene · Frame 1/6\n" +
     "Speeds 12 / 36 / 72 units/s · Phases 0.00 / 0.00 / 0.00";
 
   assert.match(lesson.canvas.attributes.get("aria-label"), /layers.*degus/i);
   assert.equal(state(), initial);
   assert.equal(control("speed").value, "1");
   assert.equal(control("direction").textContent, "Direction: Left");
+  assert.equal(control("camera").textContent, "Camera: Scene");
   assert.equal(control("pause").textContent, "Pause");
   assert.equal(control("step").disabled, true);
-  for (const id of ["speed", "direction", "pause", "reset"]) {
+  for (const id of ["speed", "direction", "camera", "pause", "reset"]) {
     assert.equal(control(id).disabled, false);
   }
 
@@ -147,7 +174,7 @@ test("the scrolling panel mirrors controls and keeps readouts in sync", async ()
   assert.deepEqual(lesson.calls.at(-1), ["draw", 128, 128, 0]);
   lesson.frame(150);
   assert.deepEqual(lesson.calls.at(-1), ["draw", 128, 128, 0.05]);
-  assert.equal(state(), "Speed 1× · Direction Left · Running · Frame 1/6\n" +
+  assert.equal(state(), "Speed 1× · Direction Left · Running · Camera Scene · Frame 1/6\n" +
     "Speeds 12 / 36 / 72 units/s · Phases 0.60 / 1.80 / 3.60");
 
   change("speed", "2");
@@ -177,7 +204,7 @@ test("the scrolling panel mirrors controls and keeps readouts in sync", async ()
     lesson.frame(300 + index);
   }
   assert.equal(control("step").disabled, false);
-  assert.equal(state(), "Speed 2× · Direction Left · Paused · Frame 1/6\n" +
+  assert.equal(state(), "Speed 2× · Direction Left · Paused · Camera Scene · Frame 1/6\n" +
     "Speeds 24 / 72 / 144 units/s · Phases 1.80 / 5.40 / 10.80");
   assert.notEqual(state(), pausedState);
 
@@ -187,9 +214,21 @@ test("the scrolling panel mirrors controls and keeps readouts in sync", async ()
   click("step");
   lesson.frame(400);
   assert.equal(control("step").disabled, false);
-  assert.equal(state(), "Speed 0.5× · Direction Right · Paused · Frame 1/6\n" +
+  assert.equal(state(), "Speed 0.5× · Direction Right · Paused · Camera Scene · Frame 1/6\n" +
     "Speeds 6 / 18 / 36 units/s · Phases 1.70 / 5.10 / 10.20");
   assert.notEqual(state(), beforeStep);
+
+  click("camera");
+  assert.equal(control("camera").textContent, "Camera: Debug");
+  assert.match(state(), /Camera Debug/);
+  assert.match(state(), /\nZoom 0\.50× · Copies 3 \/ 3 \/ 3$/);
+  lesson.frame(450);
+  assert.deepEqual(lesson.calls.filter((call) => Array.isArray(call) && call[0] === "camera").at(-1),
+    ["camera", "debug"]);
+  click("camera");
+  assert.equal(control("camera").textContent, "Camera: Scene");
+  assert.doesNotMatch(state(), /Zoom/);
+  lesson.frame(460);
 
   click("pause");
   assert.equal(control("pause").textContent, "Pause");
@@ -205,6 +244,7 @@ test("the scrolling panel mirrors controls and keeps readouts in sync", async ()
   assert.equal(state(), initial);
   assert.equal(control("speed").value, "1");
   assert.equal(control("direction").textContent, "Direction: Left");
+  assert.equal(control("camera").textContent, "Camera: Scene");
   assert.equal(control("pause").textContent, "Pause");
   assert.equal(control("step").disabled, true);
   assert.ok(lesson.calls.includes("reset"));
@@ -243,8 +283,8 @@ test("the scrolling panel keeps controls disabled while loading and ignores late
   load.resolve();
   await load.promise;
   await new Promise(setImmediate);
-  assert.match(control("state").textContent, /^Speed 1× · Direction Left · Running/);
-  for (const id of ["speed", "direction", "pause", "reset"]) {
+  assert.match(control("state").textContent, /^Speed 1× · Direction Left · Running · Camera Scene/);
+  for (const id of ["speed", "direction", "camera", "pause", "reset"]) {
     assert.equal(control(id).disabled, false);
   }
   assert.equal(control("step").disabled, true);

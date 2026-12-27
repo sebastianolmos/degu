@@ -1,10 +1,12 @@
 # Current state
 
-**Last verified** · 021 [Atlas playback](../demos/checklists/atlas-playback.md).
-On 2026-12-27, the developer confirmed all manual checks for native Rust,
-gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm.
+**Last verified** · 022 [Scrolling layers](../demos/checklists/scrolling-layers.md).
+On 2026-12-27, the developer confirmed the original lesson checklist for native
+Rust, gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm. The later
+debug-camera extension awaits manual confirmation in
+[pending checks](verification/pending.md).
 
-**Previous acceptance** · On 2026-12-27, the developer confirmed 020 [Fragment lab](../demos/checklists/fragment-lab.md); on 2026-12-26, 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
+**Previous acceptance** · On 2026-12-27, the developer confirmed 021 [Atlas playback](../demos/checklists/atlas-playback.md) and 020 [Fragment lab](../demos/checklists/fragment-lab.md); on 2026-12-26, 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 
 **Latest implementation** · 022 [Scrolling layers](../demos/checklists/scrolling-layers.md)
 is integrated in native Rust, gallery Rust/Wasm and TypeScript, and standalone
@@ -12,10 +14,14 @@ Rust/Wasm. Three 240 × 270 landscape layers recycle horizontally at 12, 36 and
 72 units/s (0.5×, 1× and 2×; 1:3:6), two six-frame degus patrol smooth paths
 between layers through a shared scene-tree branch and the reused 021 atlas, and
 three tinted indicators stay anchored to the visible frame. The common browser
-panel exposes Speed, Direction, Pause/Resume, Step frame and Reset plus a
+panel exposes Speed, Direction, Pause/Resume, Step frame, Camera and Reset plus a
 readout of the effective layer speeds and phases; native Rust adds keyboard
-controls and a title summary. The manual acceptance remains pending in
-[pending checks](verification/pending.md).
+controls and a title summary. Each layer draws a fixed pool of three projected
+tiles that wrap like a treadmill; a debug camera toggled by Camera / F1 zooms
+out over those same tiles, shows the 480 × 270 reference frame border and keeps
+indicators anchored to it, with wheel zoom on the focused canvas and fixed
+3 / 3 / 3 copy readout. The original manual checks are confirmed; debug-camera
+manual checks remain pending in [pending checks](verification/pending.md).
 
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend
@@ -248,7 +254,8 @@ state. Native and browser adapters, the common
 [panel](../demos/rust/web/lessons/scrolling-layers.mjs), catalog, registry,
 gallery loader, TypeScript export and direct links include `scrolling-layers`.
 The [checklist](../demos/checklists/scrolling-layers.md) records launch,
-controls, expected results and pending per-client manual confirmation.
+controls and expected results. The developer confirmed the original checklist
+for all four clients on 2026-12-27.
 
 **022 block 1 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
 3.13.5, working tree based on `8559901` with the four supplied PNGs included.
@@ -267,9 +274,45 @@ reversal, pause and exact steps, Reset, wide/tall/odd/density framing with fixed
 indicators and scene clip, zero-size, visibility, remount, and TypeScript 404,
 invalid-PNG and delayed-teardown paths. Core, bridge, facade and distribution
 inputs were unchanged from 021, so its 17 native GPU readbacks, bridge Wasm
-artifact and ten-test isolated package rehearsal remain applicable. Manual
-acceptance for the four clients is pending in
-[pending checks](verification/pending.md).
+artifact and ten-test isolated package rehearsal remain applicable. The
+developer confirmed the original lesson checklist for all four clients on
+2026-12-27.
+
+**022 Scrolling layers · Block 2 · Debug camera** · The shared JSON adds
+`debugCamera` settings (initial 0.5× zoom, 0.25×–1× range, 1.1 wheel factor and
+the yellow border style). Both scenes keep an independent Scene/Debug camera
+state and zoom without disturbing playback. Each layer now draws a fixed pool of
+three world-space tiles, projected through the active camera on both axes so a
+debug zoom only scales the same pool: two tiles cover the 480 × 270 reference
+frame and a third waits ahead; when a tile leaves the frame left it wraps to the
+front on the right. In Debug indicators anchor to the projected 480 × 270
+reference frame and a clip-space guide-mesh border uses the existing 011 guide
+path; area outside the pool remains clear. The panel adds a Camera button,
+mouse-wheel input on the focused canvas via `InputState` / `createInput`, a third
+readout line for zoom and the fixed 3 / 3 / 3 copy pool, and native Rust adds F1,
+wheel handling and camera/zoom summary text in the title. Reset returns to Scene
+at 0.5×. No library contract changed; the promotion of a generic inspection
+camera remains a later, separate decision.
+
+**022 block 2 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `96abbcb`. Formatting, 75 `degu-demos` tests
+including the debug-camera toggle/zoom/clamp/reset test and fixed-pool coverage
+across wide/tall/odd/zoomed frames without vertical stretch, the native build and
+both native and Wasm demo Clippy passed. The rebuilt demo Wasm has SHA-256 prefix
+`302760CC4F11C5F8`. `npm run verify:web` passed type checking, the production
+gallery build and all 100 gallery tests, including the updated
+[panel tests](../apps/gallery/test/scrolling-layers-controls.test.mjs) and the
+[direct-link regression](../apps/gallery/test/direct-links.test.mjs) on all three
+web routes with real Wasm and simulated WebGPU: scene/debug toggle, 0.5×/0.25×/1×
+zoom and wheel consumption only when focused in Debug, border guide mesh bounds
+and color, scene clip plus full-drawable guide scissor, exactly three projected
+tiles per layer matching the Scene view scaled around the center on both axes,
+pool wrapping outside the reference frame, scaled actor transforms, indicators
+anchored to the reference frame, unchanged upload/pipeline/quad counts, and
+preserved pause, resize, zero-size, visibility and remount behavior. Core,
+bridge, facade and distribution inputs remain unchanged, so 021's GPU readbacks,
+bridge artifact and isolated package rehearsal remain applicable. Debug-camera
+manual checks are pending in [pending checks](verification/pending.md).
 
 **021 Atlas playback · Block 1** · Rust and TypeScript expose reusable pixel
 regions on sprites. Rust adds `SpriteDraw2d { sprite, region: Option<PixelRect> }`

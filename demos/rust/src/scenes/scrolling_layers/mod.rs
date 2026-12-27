@@ -10,13 +10,14 @@ pub(crate) use native::NATIVE;
 use std::f64::consts::TAU;
 
 use degu_gfx::{
-    Camera2d, CameraFrame2d, PixelRect, SceneNodeId, SceneTree2d, Sprite2d, SpriteAlpha,
-    SpriteDraw2d, SpriteImageId, StepMode, TextureFilter, TextureImage, TimeStepper, Transform2d,
-    View, ViewError,
+    Camera2d, CameraFrame2d, IndexedMesh, InputState, PixelRect, SceneNodeId, SceneTree2d,
+    Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteImageId, StepMode, TextureFilter, TextureImage,
+    TimeStepper, Transform2d, TriangleVertex, View, ViewError,
 };
 use serde::{Deserialize, Serialize};
 
 const LAYER_COUNT: usize = 3;
+const LAYER_COPIES: usize = 3;
 const ACTOR_COUNT: usize = 2;
 const FRAME_COUNT: usize = 6;
 
@@ -49,6 +50,39 @@ impl Direction {
         match self {
             Self::Left => Self::Right,
             Self::Right => Self::Left,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum CameraMode {
+    Scene,
+    Debug,
+}
+
+impl CameraMode {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Scene => "scene",
+            Self::Debug => "debug",
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "scene" => Some(Self::Scene),
+            "debug" => Some(Self::Debug),
+            _ => None,
+        }
+    }
+
+    #[cfg(any(not(target_arch = "wasm32"), test))]
+    fn toggle(self) -> Self {
+        match self {
+            Self::Scene => Self::Debug,
+            Self::Debug => Self::Scene,
         }
     }
 }
@@ -110,6 +144,17 @@ struct Tile {
     height: f64,
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DebugCamera {
+    initial_zoom: f64,
+    min_zoom: f64,
+    max_zoom: f64,
+    zoom_per_step: f64,
+    border_color: [f32; 3],
+    border_width: f64,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Data {
@@ -122,6 +167,7 @@ struct Data {
     cells: [[u32; 2]; FRAME_COUNT],
     indicators: Indicators,
     controls: Controls,
+    debug_camera: DebugCamera,
 }
 
 impl Data {
@@ -201,6 +247,20 @@ impl Data {
                 && data.controls.step_seconds > 0.0,
             "control speeds and step must be valid"
         );
+        let debug = data.debug_camera;
+        assert!(
+            debug.min_zoom.is_finite()
+                && debug.min_zoom > 0.0
+                && debug.max_zoom.is_finite()
+                && debug.max_zoom >= debug.min_zoom
+                && debug.initial_zoom.is_finite()
+                && (debug.min_zoom..=debug.max_zoom).contains(&debug.initial_zoom)
+                && debug.zoom_per_step.is_finite()
+                && debug.zoom_per_step > 1.0
+                && debug.border_width.is_finite()
+                && debug.border_width > 0.0,
+            "debug camera zoom and border must be valid"
+        );
         data
     }
 
@@ -224,6 +284,8 @@ struct Scene {
     path_time: f64,
     frame_position: f64,
     discard_next: bool,
+    camera: CameraMode,
+    debug_zoom: f64,
 }
 
 impl Scene {
@@ -232,6 +294,7 @@ impl Scene {
         clock.set_mode(StepMode::Delta);
         let controls = data.controls;
         clock.set_paused(controls.initial_paused);
+        let debug_zoom = data.debug_camera.initial_zoom;
         Self {
             data,
             clock,
@@ -242,6 +305,8 @@ impl Scene {
             path_time: 0.0,
             frame_position: 0.0,
             discard_next: false,
+            camera: CameraMode::Scene,
+            debug_zoom,
         }
     }
 
@@ -298,6 +363,42 @@ impl Scene {
         true
     }
 
+    fn set_camera(&mut self, camera: CameraMode) -> bool {
+        if camera == self.camera {
+            return false;
+        }
+        self.camera = camera;
+        true
+    }
+
+    #[cfg(any(not(target_arch = "wasm32"), test))]
+    fn toggle_camera(&mut self) -> bool {
+        self.set_camera(self.camera.toggle())
+    }
+
+    /// Steps zoom in the debug camera only. Positive wheel steps zoom in
+    /// toward 1x and negative steps zoom out toward the declared minimum.
+    fn zoom_by(&mut self, steps: f64) -> bool {
+        if self.camera != CameraMode::Debug || !steps.is_finite() || steps == 0.0 {
+            return false;
+        }
+        let debug = self.data.debug_camera;
+        let zoom = (self.debug_zoom * debug.zoom_per_step.powf(steps))
+            .clamp(debug.min_zoom, debug.max_zoom);
+        if zoom == self.debug_zoom {
+            return false;
+        }
+        self.debug_zoom = zoom;
+        true
+    }
+
+    fn active_zoom(&self) -> f64 {
+        match self.camera {
+            CameraMode::Scene => 1.0,
+            CameraMode::Debug => self.debug_zoom,
+        }
+    }
+
     fn reset(&mut self) {
         let controls = self.data.controls;
         self.clock.reset();
@@ -309,6 +410,8 @@ impl Scene {
         self.path_time = 0.0;
         self.frame_position = 0.0;
         self.discard_next = false;
+        self.camera = CameraMode::Scene;
+        self.debug_zoom = self.data.debug_camera.initial_zoom;
     }
 
     fn reset_timing(&mut self) {
@@ -389,6 +492,9 @@ impl Scene {
             frame: self.frame_index() as u32 + 1,
             frame_count: FRAME_COUNT as u32,
             step_seconds: self.data.controls.step_seconds,
+            camera: self.camera.id(),
+            zoom: self.active_zoom(),
+            copies: [LAYER_COPIES as u32; LAYER_COUNT],
         }
     }
 }
@@ -405,6 +511,9 @@ struct Readout {
     frame: u32,
     frame_count: u32,
     step_seconds: f64,
+    camera: &'static str,
+    zoom: f64,
+    copies: [u32; 3],
 }
 
 #[cfg(any(not(target_arch = "wasm32"), test))]
@@ -424,37 +533,27 @@ fn register_image(view: &mut View, bytes: &[u8]) -> Result<SpriteImageId, ViewEr
     view.register_sprite_image(TextureImage::decode(bytes)?)
 }
 
-fn pixel_edge(value: f64) -> i64 {
-    (value + 0.5).floor() as i64
-}
-
-/// Compute each tile boundary once in drawable pixels. Adjacent copies share the
-/// same boundary and copies with no visible overlap are omitted.
+/// Return the three fixed pool tiles for one layer in drawable pixels. The
+/// tiles cover the normal 480 x 270 camera and one extra tile ahead. Boundaries
+/// are computed once and shared by adjacent copies, and both axes follow the
+/// active camera projection so debug zoom never stretches the layer. The pool
+/// wraps by phase instead of growing with the debug viewport.
 fn layer_copies(
     phase: f64,
     tile_width: f64,
-    logical_width: f64,
+    tile_height: f64,
     frame: CameraFrame2d,
-) -> Result<Vec<[i32; 2]>, ViewError> {
-    let clip = frame.clip_rect();
-    let clip_left = i64::from(clip.origin[0]);
-    let clip_right = clip_left + i64::from(clip.size[0]);
-    let left_world = -logical_width * 0.5;
-    let base = ((left_world + phase) / tile_width).floor() as i64;
-    let mut copies = Vec::new();
-    let mut previous: Option<i64> = None;
-    for k in (base - 1)..=(base + 3) {
-        let world_x = k as f64 * tile_width - phase;
-        let edge = pixel_edge(frame.world_to_pixel([world_x, 0.0])?[0]);
-        if let Some(start) = previous {
-            let visible = edge.min(clip_right) - start.max(clip_left);
-            if visible > 0 {
-                copies.push([start as i32, edge as i32]);
-            }
-        }
-        previous = Some(edge);
+) -> Result<[[f64; 4]; LAYER_COPIES], ViewError> {
+    let mut boundaries = [0.0; LAYER_COPIES + 1];
+    for (slot, boundary) in boundaries.iter_mut().enumerate() {
+        let k = slot as i64 - 1;
+        *boundary = frame.world_to_pixel([k as f64 * tile_width - phase, 0.0])?[0];
     }
-    Ok(copies)
+    let top = frame.world_to_pixel([0.0, tile_height * 0.5])?[1];
+    let bottom = frame.world_to_pixel([0.0, -tile_height * 0.5])?[1];
+    Ok(std::array::from_fn(|slot| {
+        [boundaries[slot], top, boundaries[slot + 1], bottom]
+    }))
 }
 
 fn pixel_rect_transform(
@@ -474,8 +573,13 @@ fn pixel_rect_transform(
     ])
 }
 
-/// Return the fixed backdrop and indicator rectangles in drawable pixels.
-fn indicator_pixel_rects(data: &Data, clip: PixelRect, pixels_per_unit: f64) -> Vec<[f64; 4]> {
+/// Return the fixed backdrop and indicator rectangles in drawable pixels,
+/// anchored to the reference camera's top-left corner.
+fn indicator_pixel_rects(
+    data: &Data,
+    reference_origin: [f64; 2],
+    pixels_per_unit: f64,
+) -> Vec<[f64; 4]> {
     let indicators = &data.indicators;
     let content_width: f64 = indicators
         .items
@@ -490,8 +594,8 @@ fn indicator_pixel_rects(data: &Data, clip: PixelRect, pixels_per_unit: f64) -> 
         .fold(0.0_f64, f64::max);
     let backdrop_width = 2.0 * indicators.padding + content_width;
     let backdrop_height = 2.0 * indicators.padding + content_height;
-    let left = f64::from(clip.origin[0]) + indicators.margin * pixels_per_unit;
-    let top = f64::from(clip.origin[1]) + indicators.margin * pixels_per_unit;
+    let left = reference_origin[0] + indicators.margin * pixels_per_unit;
+    let top = reference_origin[1] + indicators.margin * pixels_per_unit;
     let mut rects = vec![[
         left,
         top,
@@ -518,12 +622,8 @@ fn push_layer_sprites(
     frame: CameraFrame2d,
     drawable: [u32; 2],
 ) -> Result<(), ViewError> {
-    let clip = frame.clip_rect();
-    let top = f64::from(clip.origin[1]);
-    let bottom = top + f64::from(clip.size[1]);
-    for [left, right] in layer_copies(phase, data.tile.width, data.logical_size[0], frame)? {
-        let transform =
-            pixel_rect_transform([f64::from(left), top, f64::from(right), bottom], drawable);
+    for rect in layer_copies(phase, data.tile.width, data.tile.height, frame)? {
+        let transform = pixel_rect_transform(rect, drawable);
         draws.push(SpriteDraw2d {
             sprite: Sprite2d {
                 image,
@@ -539,12 +639,45 @@ fn push_layer_sprites(
     Ok(())
 }
 
+fn border_mesh(
+    [left, top, right, bottom]: [f64; 4],
+    [width, height]: [u32; 2],
+    line_width: f64,
+    color: [f32; 3],
+) -> Result<IndexedMesh, ViewError> {
+    let width = f64::from(width);
+    let height = f64::from(height);
+    let x0 = (2.0 * left / width - 1.0) as f32;
+    let x1 = (2.0 * right / width - 1.0) as f32;
+    let y_top = (1.0 - 2.0 * top / height) as f32;
+    let y_bottom = (1.0 - 2.0 * bottom / height) as f32;
+    let dx = (2.0 * line_width / width) as f32;
+    let dy = (2.0 * line_width / height) as f32;
+    let strips = [
+        [x0, y_bottom, x0 + dx, y_top],
+        [x1 - dx, y_bottom, x1, y_top],
+        [x0, y_bottom, x1, y_bottom + dy],
+        [x0, y_top - dy, x1, y_top],
+    ];
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    for [left, bottom, right, top] in strips {
+        let base = vertices.len() as u32;
+        vertices.extend(
+            [[left, top], [left, bottom], [right, bottom], [right, top]]
+                .map(|position| TriangleVertex { position, color }),
+        );
+        indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    IndexedMesh::from_parts(vertices, indices)
+}
+
 struct Lesson {
     scene: Scene,
     images: Images,
-    camera: Camera2d,
     tree: SceneTree2d,
     actors: [SceneNodeId; ACTOR_COUNT],
+    input: InputState,
 }
 
 impl Lesson {
@@ -571,7 +704,6 @@ impl Lesson {
             view,
             include_bytes!("../../../../shared/textures/atlas-playback-degu.png"),
         )?;
-        let camera = Camera2d::new(data.logical_size, [0.0; 2], 1.0)?;
         let mut tree = SceneTree2d::new();
         let group = tree.add_node(Transform2d::IDENTITY, None)?;
         let actors = [
@@ -587,10 +719,26 @@ impl Lesson {
                 indicator,
                 atlas,
             },
-            camera,
             tree,
             actors,
+            input: InputState::default(),
         })
+    }
+
+    /// Consume wheel steps over the focused canvas while the debug camera is
+    /// active. Returns false in the scene camera or when unfocused so the page
+    /// keeps its normal scroll.
+    fn wheel(&mut self, steps: f64) -> bool {
+        self.input.take_changes();
+        if !self.input.focused()
+            || self.scene.camera != CameraMode::Debug
+            || !steps.is_finite()
+            || steps == 0.0
+        {
+            return false;
+        }
+        self.scene.zoom_by(steps);
+        true
     }
 
     fn prepare(
@@ -599,12 +747,18 @@ impl Lesson {
         [width, height]: [u32; 2],
         elapsed: f64,
     ) -> Result<(), ViewError> {
+        self.input.take_changes();
         if width == 0 || height == 0 {
             self.scene.suspend();
             return Ok(());
         }
         self.scene.advance(elapsed);
-        let Some(frame) = self.camera.frame([width, height])? else {
+        let camera = Camera2d::new(
+            self.scene.data.logical_size,
+            [0.0; 2],
+            self.scene.active_zoom(),
+        )?;
+        let Some(frame) = camera.frame([width, height])? else {
             self.scene.suspend();
             return Ok(());
         };
@@ -673,7 +827,24 @@ impl Lesson {
         )?;
         let pixels_per_unit =
             frame.world_to_pixel([1.0, 0.0])?[0] - frame.world_to_pixel([0.0, 0.0])?[0];
-        let rects = indicator_pixel_rects(data, clip, pixels_per_unit);
+        let debug = self.scene.camera == CameraMode::Debug;
+        let reference_origin = if debug {
+            let [logical_width, logical_height] = data.logical_size;
+            let top_left = frame.world_to_pixel([-logical_width * 0.5, logical_height * 0.5])?;
+            let bottom_right =
+                frame.world_to_pixel([logical_width * 0.5, -logical_height * 0.5])?;
+            view.set_guide_mesh(Some(border_mesh(
+                [top_left[0], top_left[1], bottom_right[0], bottom_right[1]],
+                drawable,
+                data.debug_camera.border_width,
+                data.debug_camera.border_color,
+            )?));
+            top_left
+        } else {
+            view.set_guide_mesh(None);
+            [f64::from(clip.origin[0]), f64::from(clip.origin[1])]
+        };
+        let rects = indicator_pixel_rects(data, reference_origin, pixels_per_unit);
         for (index, rect) in rects.into_iter().enumerate() {
             let tint = if index == 0 {
                 data.indicators.backdrop_color
@@ -710,7 +881,11 @@ mod tests {
     }
 
     fn camera_frame(size: [u32; 2]) -> CameraFrame2d {
-        Camera2d::new(Data::load().logical_size, [0.0; 2], 1.0)
+        camera_frame_zoom(size, 1.0)
+    }
+
+    fn camera_frame_zoom(size: [u32; 2], zoom: f64) -> CameraFrame2d {
+        Camera2d::new(Data::load().logical_size, [0.0; 2], zoom)
             .unwrap()
             .frame(size)
             .unwrap()
@@ -730,6 +905,9 @@ mod tests {
         assert_eq!(data.atlas.fps, 6.0);
         assert_eq!(data.atlas.draw_size, 64.0);
         assert_eq!(data.atlas.sole_row, 28);
+        assert_eq!(data.debug_camera.initial_zoom, 0.5);
+        assert_eq!(data.debug_camera.min_zoom, 0.25);
+        assert_eq!(data.debug_camera.max_zoom, 1.0);
         assert_eq!(data.cells, [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]);
         for name in ["far", "middle", "near"] {
             let image = match name {
@@ -817,6 +995,9 @@ mod tests {
         assert_eq!(initial.frame, 1);
         assert_eq!(initial.frame_count, 6);
         near(initial.step_seconds, 1.0 / 60.0);
+        assert_eq!(initial.camera, "scene");
+        assert_eq!(initial.zoom, 1.0);
+        assert_eq!(initial.copies, [3, 3, 3]);
 
         for invalid in [0.0, 0.25, 3.0, -1.0, f64::NAN, f64::INFINITY] {
             assert!(!scene.set_speed(invalid));
@@ -974,46 +1155,62 @@ mod tests {
     }
 
     #[test]
-    fn layer_copies_share_boundaries_and_cover_wide_tall_odd_and_scaled_frames() {
+    fn layer_pool_keeps_three_tiles_covering_the_normal_frame_without_stretch() {
         let data = Data::load();
-        let tile = data.tile.width;
-        let logical_width = data.logical_size[0];
+        let tile_width = data.tile.width;
+        let tile_height = data.tile.height;
+        let logical = data.logical_size;
         for size in [[480, 270], [800, 300], [300, 600], [481, 271], [960, 540]] {
-            let frame = camera_frame(size);
-            let clip = frame.clip_rect();
-            let clip_left = i64::from(clip.origin[0]);
-            let clip_right = clip_left + i64::from(clip.size[0]);
-            for phase in [0.0, 0.25, 60.0, 120.0, 180.0, 239.5, 239.999] {
-                let copies = layer_copies(phase, tile, logical_width, frame).unwrap();
-                assert!(!copies.is_empty() && copies.len() <= 3, "{size:?} {phase}");
-                let mut cursor = clip_left;
-                for window in copies.windows(2) {
-                    assert_eq!(
-                        window[0][1], window[1][0],
-                        "shared boundary {size:?} {phase}"
-                    );
-                }
-                for [left, right] in copies {
-                    let left = i64::from(left);
-                    let right = i64::from(right);
-                    assert!(right > left, "positive width");
-                    assert!(right > clip_left && left < clip_right, "visible copy");
-                    assert!(left <= cursor, "covered without gap");
-                    if left <= cursor && right > cursor {
-                        cursor = right.min(clip_right);
+            for zoom in [1.0, 0.5, 0.25] {
+                let frame = camera_frame_zoom(size, zoom);
+                let ppu = frame.world_to_pixel([1.0, 0.0]).unwrap()[0]
+                    - frame.world_to_pixel([0.0, 0.0]).unwrap()[0];
+                let center = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
+                let normal_left = center[0] - logical[0] * 0.5 * ppu;
+                let normal_right = center[0] + logical[0] * 0.5 * ppu;
+                let tile_top = center[1] - tile_height * 0.5 * ppu;
+                let tile_bottom = center[1] + tile_height * 0.5 * ppu;
+                for phase in [0.0, 0.25, 60.0, 120.0, 180.0, 239.5, 239.999] {
+                    let copies = layer_copies(phase, tile_width, tile_height, frame).unwrap();
+                    assert_eq!(copies.len(), LAYER_COPIES, "{size:?} {zoom} {phase}");
+                    for (slot, rect) in copies.iter().enumerate() {
+                        assert!(rect[2] > rect[0], "positive tile width");
+                        near(rect[1], tile_top);
+                        near(rect[3], tile_bottom);
+                        if slot > 0 {
+                            near(rect[0], copies[slot - 1][2]);
+                        }
                     }
+                    assert!(copies[0][0] <= normal_left + 1e-9);
+                    assert!(copies[2][2] >= normal_right - 1e-9);
                 }
-                assert_eq!(cursor, clip_right, "full coverage {size:?} {phase}");
             }
         }
-        // Known pixel edges for a 480 x 270 frame at one pixel per logical unit.
-        let frame = camera_frame([480, 270]);
-        let zero = layer_copies(0.0, tile, logical_width, frame).unwrap();
-        assert_eq!(zero, vec![[0, 240], [240, 480]]);
-        let half = layer_copies(120.0, tile, logical_width, frame).unwrap();
-        assert_eq!(half, vec![[-120, 120], [120, 360], [360, 600]]);
-        let almost = layer_copies(239.5, tile, logical_width, frame).unwrap();
-        assert_eq!(almost, vec![[-239, 1], [1, 241], [241, 481]]);
+        // Known pool at 480 x 270: at 0.5x the normal frame is [120, 67.5] to
+        // [360, 202.5], with two covering tiles and one ahead.
+        let frame = camera_frame_zoom([480, 270], 0.5);
+        assert_eq!(
+            layer_copies(0.0, tile_width, tile_height, frame).unwrap(),
+            [
+                [120.0, 67.5, 240.0, 202.5],
+                [240.0, 67.5, 360.0, 202.5],
+                [360.0, 67.5, 480.0, 202.5],
+            ]
+        );
+        assert_eq!(
+            layer_copies(120.0, tile_width, tile_height, frame).unwrap(),
+            [
+                [60.0, 67.5, 180.0, 202.5],
+                [180.0, 67.5, 300.0, 202.5],
+                [300.0, 67.5, 420.0, 202.5],
+            ]
+        );
+        let almost = layer_copies(239.5, tile_width, tile_height, frame).unwrap();
+        assert!(almost[0][0] < 1.0);
+        assert!(almost[2][2] > 360.0);
+        let wrapped = layer_copies(0.0, tile_width, tile_height, frame).unwrap();
+        assert!(wrapped[0][0] > almost[0][0] + 100.0);
+        assert!(wrapped[2][2] > almost[2][2] + 100.0);
     }
 
     #[test]
@@ -1024,7 +1221,11 @@ mod tests {
             let clip = frame.clip_rect();
             let ppu = frame.world_to_pixel([1.0, 0.0]).unwrap()[0]
                 - frame.world_to_pixel([0.0, 0.0]).unwrap()[0];
-            let rects = indicator_pixel_rects(&data, clip, ppu);
+            let rects = indicator_pixel_rects(
+                &data,
+                [f64::from(clip.origin[0]), f64::from(clip.origin[1])],
+                ppu,
+            );
             assert_eq!(rects.len(), 4);
             let margin = data.indicators.margin * ppu;
             near(rects[0][0], f64::from(clip.origin[0]) + margin);
@@ -1067,6 +1268,55 @@ mod tests {
         }
         near(scene.frame_position, 2.2);
         assert_eq!(scene.frame_index(), 2);
+    }
+
+    #[test]
+    fn debug_camera_toggles_zooms_clamps_and_resets_without_touching_playback() {
+        let mut scene = scene();
+        let initial = scene.readout();
+        assert!(!scene.zoom_by(-1.0), "scene camera ignores wheel zoom");
+        assert!(scene.toggle_camera());
+        let debug = scene.readout();
+        assert_eq!(debug.camera, "debug");
+        assert_eq!(debug.zoom, 0.5);
+        assert_eq!(debug.copies, [3, 3, 3]);
+        assert_eq!(debug.phases, initial.phases);
+        assert_eq!(debug.paused, initial.paused);
+        assert!(!scene.set_camera(CameraMode::Debug));
+
+        scene.advance(0.1);
+        let moved = scene.readout();
+        assert!(scene.zoom_by(-1.0));
+        let zoomed = scene.readout();
+        assert!(zoomed.zoom < 0.5 && zoomed.zoom >= 0.25);
+        assert_eq!(zoomed.copies, [3, 3, 3]);
+        assert_eq!(zoomed.phases, moved.phases);
+        for _ in 0..40 {
+            scene.zoom_by(-10.0);
+        }
+        near(scene.readout().zoom, 0.25);
+        assert!(!scene.zoom_by(-1.0));
+        for _ in 0..40 {
+            scene.zoom_by(10.0);
+        }
+        near(scene.readout().zoom, 1.0);
+        assert!(!scene.zoom_by(1.0));
+        assert!(!scene.zoom_by(f64::NAN));
+        assert!(!scene.zoom_by(0.0));
+        assert_eq!(scene.readout().copies, [3, 3, 3]);
+
+        scene.set_paused(true);
+        assert!(scene.toggle_camera());
+        assert_eq!(scene.readout().camera, "scene");
+        assert_eq!(scene.readout().zoom, 1.0);
+        assert!(!scene.zoom_by(-1.0));
+        assert!(scene.toggle_camera());
+        near(scene.readout().zoom, 1.0);
+        scene.reset();
+        let reset = scene.readout();
+        assert_eq!(reset, initial);
+        assert!(scene.toggle_camera());
+        assert_eq!(scene.readout().zoom, 0.5);
     }
 
     #[test]

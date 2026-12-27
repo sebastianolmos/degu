@@ -1,4 +1,4 @@
-use degu_gfx::{View, ViewError};
+use degu_gfx::{InputState, View, ViewError};
 use winit::keyboard::{Key, NamedKey};
 
 use crate::native::{FrameMode, NativeEntry, NativeLesson, Redraw};
@@ -11,7 +11,7 @@ pub(crate) const NATIVE: NativeEntry = NativeEntry {
     size: [960, 540],
     mount: |view| {
         println!(
-            "Scrolling layers: Down/Up changes speed (0.5x, 1x, 2x). D reverses direction. Space pauses or resumes. Enter advances one 1/60 s frame while paused. R resets."
+            "Scrolling layers: Down/Up changes speed (0.5x, 1x, 2x). D reverses direction. Space pauses or resumes. Enter advances one 1/60 s frame while paused. F1 toggles the debug camera; the mouse wheel zooms it out while active. R resets both cameras."
         );
         let lesson = Lesson::new(view)?;
         let title = title(&lesson.scene.readout());
@@ -31,8 +31,13 @@ fn title(readout: &Readout) -> String {
     } else {
         "Left"
     };
+    let camera = if readout.camera == "debug" {
+        format!("Camera Debug {:.2}×", readout.zoom)
+    } else {
+        "Camera Scene".to_owned()
+    };
     format!(
-        "DEGU 022 | Scrolling layers | Speed {} · {direction} · {status}",
+        "DEGU 022 | Scrolling layers | Speed {} · {direction} · {status} · {camera}",
         super::format_speed(readout.speed)
     )
 }
@@ -53,6 +58,7 @@ impl NativeLesson for NativeScrolling {
                 scene.set_paused(!paused)
             }
             Key::Named(NamedKey::Enter) => scene.step_frame(),
+            Key::Named(NamedKey::F1) => scene.toggle_camera(),
             Key::Character("r" | "R") => {
                 scene.reset();
                 true
@@ -64,6 +70,19 @@ impl NativeLesson for NativeScrolling {
         }
         self.title = title(&scene.readout());
         Ok(Some(Redraw::Title(self.title.clone())))
+    }
+
+    fn input_state(&mut self) -> Option<&mut InputState> {
+        Some(&mut self.lesson.input)
+    }
+
+    fn wheel(
+        &mut self,
+        _position: [f64; 2],
+        steps: f64,
+        _size: [u32; 2],
+    ) -> Result<bool, ViewError> {
+        Ok(self.lesson.wheel(steps))
     }
 
     fn frame_mode(&self) -> FrameMode {
@@ -108,24 +127,29 @@ mod tests {
         let mut scene = Scene::new(Data::load());
         assert_eq!(
             title(&scene.readout()),
-            "DEGU 022 | Scrolling layers | Speed 1× · Left · Running"
+            "DEGU 022 | Scrolling layers | Speed 1× · Left · Running · Camera Scene"
         );
         scene.set_speed(2.0);
         scene.toggle_direction();
         assert_eq!(
             title(&scene.readout()),
-            "DEGU 022 | Scrolling layers | Speed 2× · Right · Running"
+            "DEGU 022 | Scrolling layers | Speed 2× · Right · Running · Camera Scene"
         );
         scene.set_speed(0.5);
         scene.set_paused(true);
         assert_eq!(
             title(&scene.readout()),
-            "DEGU 022 | Scrolling layers | Speed 0.5× · Right · Paused"
+            "DEGU 022 | Scrolling layers | Speed 0.5× · Right · Paused · Camera Scene"
+        );
+        scene.toggle_camera();
+        assert_eq!(
+            title(&scene.readout()),
+            "DEGU 022 | Scrolling layers | Speed 0.5× · Right · Paused · Camera Debug 0.50×"
         );
         scene.reset();
         assert_eq!(
             title(&scene.readout()),
-            "DEGU 022 | Scrolling layers | Speed 1× · Left · Running"
+            "DEGU 022 | Scrolling layers | Speed 1× · Left · Running · Camera Scene"
         );
     }
 }

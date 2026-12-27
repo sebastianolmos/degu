@@ -1,8 +1,9 @@
 // Recycle three horizontal layers, interleave two actors and anchor indicators.
 import {
-  createCamera2d, createSceneTree2d, createTimeStepper, createView,
-  type CameraFrame2d, type PixelRect, type SceneTree2d, type Sprite2d, type SpriteImageId,
-  type TimeStepper as SimulationClock, type Transform2d,
+  createCamera2d, createInput, createSceneTree2d, createTimeStepper, createView,
+  type CameraFrame2d, type CanvasMetrics, type IndexedMeshData, type Input, type InputEvent,
+  type InputPoint, type PixelRect, type SceneTree2d, type Sprite2d, type SpriteImageId,
+  type TimeStepper as SimulationClock, type Transform2d, type TriangleVertex, type VertexColor,
 } from "@degu-gfx/core";
 import data from "../../../shared/scrolling-layers.json";
 import farUrl from "../../../shared/textures/scrolling-layers-far.png?url&no-inline";
@@ -12,11 +13,11 @@ import indicatorUrl from "../../../shared/textures/scrolling-layers-indicator.pn
 import atlasUrl from "../../../shared/textures/atlas-playback-degu.png?url&no-inline";
 
 type DirectionId = "left" | "right";
+type CameraId = "scene" | "debug";
 type Rect = [number, number, number, number];
 
 const FRAME_COUNT = 6;
 const LAYER_COUNT = 3;
-const ACTOR_COUNT = 2;
 const identity: Transform2d = [[1, 0], [0, 1], [0, 0]];
 
 interface FetchedImages {
@@ -60,42 +61,62 @@ function pixelRectTransform(
   ];
 }
 
-function pixelEdge(value: number): number {
-  return Math.floor(value + 0.5);
-}
-
 function layerCopies(phase: number, frame: CameraFrame2d): Rect[] {
-  const clip = frame.clipRect;
-  const clipLeft = clip.origin[0];
-  const clipRight = clipLeft + clip.size[0];
-  const logicalWidth = data.logicalSize[0];
   const tileWidth = data.tile.width;
-  const base = Math.floor((-logicalWidth * 0.5 + phase) / tileWidth);
-  const copies: Rect[] = [];
-  let previous: number | undefined;
-  for (let k = base - 1; k <= base + 3; k++) {
-    const worldX = k * tileWidth - phase;
-    const edge = pixelEdge(frame.worldToPixel([worldX, 0])[0]);
-    if (previous !== undefined) {
-      const visible = Math.min(edge, clipRight) - Math.max(previous, clipLeft);
-      if (visible > 0) {
-        copies.push([previous, clip.origin[1], edge, clip.origin[1] + clip.size[1]]);
-      }
-    }
-    previous = edge;
-  }
-  return copies;
+  const tileHeight = data.tile.height;
+  const boundaries = [-1, 0, 1, 2].map((k) =>
+    frame.worldToPixel([k * tileWidth - phase, 0])[0]);
+  const top = frame.worldToPixel([0, tileHeight * 0.5])[1];
+  const bottom = frame.worldToPixel([0, -tileHeight * 0.5])[1];
+  return [0, 1, 2].map((slot): Rect => [
+    boundaries[slot], top, boundaries[slot + 1], bottom,
+  ]);
 }
 
-function indicatorPixelRects(clip: PixelRect, pixelsPerUnit: number): Rect[] {
+function borderMesh(
+  [left, top, right, bottom]: Rect,
+  [width, height]: readonly [number, number],
+  lineWidth: number,
+  color: VertexColor,
+): IndexedMeshData {
+  const x0 = 2 * left / width - 1;
+  const x1 = 2 * right / width - 1;
+  const yTop = 1 - 2 * top / height;
+  const yBottom = 1 - 2 * bottom / height;
+  const dx = 2 * lineWidth / width;
+  const dy = 2 * lineWidth / height;
+  const strips: Rect[] = [
+    [x0, yBottom, x0 + dx, yTop],
+    [x1 - dx, yBottom, x1, yTop],
+    [x0, yBottom, x1, yBottom + dy],
+    [x0, yTop - dy, x1, yTop],
+  ];
+  const vertices: TriangleVertex[] = [];
+  const indices: number[] = [];
+  for (const [stripLeft, stripBottom, stripRight, stripTop] of strips) {
+    const base = vertices.length;
+    for (const position of [
+      [stripLeft, stripTop],
+      [stripLeft, stripBottom],
+      [stripRight, stripBottom],
+      [stripRight, stripTop],
+    ] as const) {
+      vertices.push({ position, color });
+    }
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  return { vertices, indices };
+}
+
+function indicatorPixelRects(referenceOrigin: InputPoint, pixelsPerUnit: number): Rect[] {
   const indicators = data.indicators;
   const contentWidth = indicators.items.reduce((sum, item) => sum + item.size[0], 0) +
     indicators.gap * (indicators.items.length - 1);
   const contentHeight = Math.max(...indicators.items.map((item) => item.size[1]));
   const backdropWidth = 2 * indicators.padding + contentWidth;
   const backdropHeight = 2 * indicators.padding + contentHeight;
-  const left = clip.origin[0] + indicators.margin * pixelsPerUnit;
-  const top = clip.origin[1] + indicators.margin * pixelsPerUnit;
+  const left = referenceOrigin[0] + indicators.margin * pixelsPerUnit;
+  const top = referenceOrigin[1] + indicators.margin * pixelsPerUnit;
   const rects: Rect[] = [[
     left, top, left + backdropWidth * pixelsPerUnit, top + backdropHeight * pixelsPerUnit,
   ]];
@@ -147,12 +168,13 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
   const view = await createView(canvas, [r, g, b, a]);
   let clock: SimulationClock | undefined;
   let tree: SceneTree2d | undefined;
+  let input: Input | undefined;
   let disposed = false;
   try {
     const time = clock = await createTimeStepper();
     time.setMode("delta");
-    tree = await createSceneTree2d();
-    const sceneTree = tree;
+    const sceneTree = tree = await createSceneTree2d();
+    const inputState = input = await createInput();
     const camera = await createCamera2d(data.logicalSize as [number, number]);
     const group = sceneTree.addNode(identity);
     const actors = [
@@ -161,6 +183,7 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
     ];
     const controls = data.controls;
     const atlas = data.atlas;
+    const debugCamera = data.debugCamera;
     const cellWidth = atlas.cell[0];
     const cellHeight = atlas.cell[1];
     const soleUnits = atlas.drawSize * atlas.soleRow / cellHeight;
@@ -171,6 +194,8 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
     let pathTime = 0;
     let framePosition = 0;
     let discardNext = false;
+    let cameraMode: CameraId = "scene";
+    let debugZoom = debugCamera.initialZoom;
     let images: {
       far: SpriteImageId;
       middle: SpriteImageId;
@@ -183,6 +208,7 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
     function disposeScene() {
       if (disposed) return;
       disposed = true;
+      inputState.dispose();
       sceneTree.dispose();
       time.dispose();
       view.dispose();
@@ -190,6 +216,20 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
 
     function frameIndex() {
       return Math.min(Math.floor(framePosition), FRAME_COUNT - 1);
+    }
+
+    function activeZoom() {
+      return cameraMode === "debug" ? debugZoom : 1;
+    }
+
+    function zoomBy(steps: number): boolean {
+      if (cameraMode !== "debug" || !Number.isFinite(steps) || steps === 0) return false;
+      const zoom = Math.min(debugCamera.maxZoom, Math.max(
+        debugCamera.minZoom, debugZoom * debugCamera.zoomPerStep ** steps,
+      ));
+      if (zoom === debugZoom) return false;
+      debugZoom = zoom;
+      return true;
     }
 
     function simulate(delta: number) {
@@ -228,6 +268,22 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
     }
 
     return {
+      input: {
+        push: (event: InputEvent) => inputState.push(event),
+        resetPointer: () => inputState.resetPointer(),
+        canvasPosition: (client: InputPoint, metrics: CanvasMetrics) =>
+          inputState.canvasPosition(client, metrics),
+        resize(width: number, height: number) {
+          view.resize(width, height);
+          return view.drawableSize();
+        },
+        wheel(_position: InputPoint, steps: number): boolean {
+          if (disposed || !Number.isFinite(steps) || steps === 0) return false;
+          if (!inputState.read().focused || cameraMode !== "debug") return false;
+          zoomBy(steps);
+          return true;
+        },
+      },
       async load(signal: AbortSignal) {
         if (signal.aborted) signal.throwIfAborted();
         if (disposed) throw new Error("The scrolling-layer scene was disposed.");
@@ -236,13 +292,9 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
           fetched = await fetchImages(signal);
         } catch (cause) {
           if (signal.aborted) throw cause;
-          disposeScene();
           throw new Error("Could not load the scrolling-layer images.", { cause });
         }
-        if (signal.aborted) {
-          disposeScene();
-          signal.throwIfAborted();
-        }
+        if (signal.aborted) signal.throwIfAborted();
         if (disposed) throw new Error("The scrolling-layer scene was disposed.");
         try {
           const far = view.registerSpriteImage(fetched.far);
@@ -253,7 +305,6 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
           images = { far, middle, near, indicator, atlas: atlasImage };
           ready = true;
         } catch (cause) {
-          disposeScene();
           throw new Error("Could not register the scrolling-layer images.", { cause });
         }
       },
@@ -284,6 +335,13 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
         simulate(controls.stepSeconds);
         return true;
       },
+      setCamera(value: string): boolean {
+        if (disposed || (value !== "scene" && value !== "debug") || value === cameraMode) {
+          return false;
+        }
+        cameraMode = value;
+        return true;
+      },
       reset() {
         if (disposed) return;
         time.reset();
@@ -295,6 +353,8 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
         pathTime = 0;
         framePosition = 0;
         discardNext = false;
+        cameraMode = "scene";
+        debugZoom = debugCamera.initialZoom;
       },
       resetTiming() {
         if (disposed) return;
@@ -312,10 +372,14 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
           frame: frameIndex() + 1,
           frameCount: FRAME_COUNT,
           stepSeconds: controls.stepSeconds,
+          camera: cameraMode,
+          zoom: activeZoom(),
+          copies: [3, 3, 3],
         };
       },
       draw(width: number, height: number, elapsed = 0) {
         if (disposed) return;
+        inputState.read();
         view.resize(width, height);
         const [w, h] = view.drawableSize();
         if (w === 0 || h === 0) {
@@ -325,7 +389,7 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
         }
         if (!ready || !images) return;
         advance(elapsed);
-        const frame = camera.frame([w, h], { center: [0, 0], zoom: 1 });
+        const frame = camera.frame([w, h], { center: [0, 0], zoom: activeZoom() });
         if (!frame) {
           time.reset();
           discardNext = true;
@@ -372,7 +436,24 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
           pushActor(1);
           pushLayer(2, shared.near);
           const pixelsPerUnit = frame.worldToPixel([1, 0])[0] - frame.worldToPixel([0, 0])[0];
-          const rects = indicatorPixelRects(clip, pixelsPerUnit);
+          const [logicalWidth, logicalHeight] = data.logicalSize;
+          let referenceOrigin: InputPoint;
+          if (cameraMode === "debug") {
+            const topLeft = frame.worldToPixel([-logicalWidth * 0.5, logicalHeight * 0.5]);
+            const bottomRight = frame.worldToPixel([logicalWidth * 0.5, -logicalHeight * 0.5]);
+            referenceOrigin = topLeft;
+            const color = debugCamera.borderColor;
+            view.setGuideMesh(borderMesh(
+              [topLeft[0], topLeft[1], bottomRight[0], bottomRight[1]],
+              [w, h],
+              debugCamera.borderWidth,
+              [color[0], color[1], color[2]],
+            ));
+          } else {
+            referenceOrigin = [clip.origin[0], clip.origin[1]];
+            view.setGuideMesh(null);
+          }
+          const rects = indicatorPixelRects(referenceOrigin, pixelsPerUnit);
           rects.forEach((rect, index) => {
             const tint = index === 0
               ? data.indicators.backdropColor
@@ -393,6 +474,7 @@ export async function mountScrollingLayers(canvas: HTMLCanvasElement) {
   } catch (error) {
     if (!disposed) {
       disposed = true;
+      input?.dispose();
       tree?.dispose();
       clock?.dispose();
       view.dispose();

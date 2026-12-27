@@ -47,5 +47,13 @@
     "initialDirection": "left",
     "initialPaused": false,
     "stepSeconds": 0.016666666666666666
+  },
+  "debugCamera": {
+    "initialZoom": 0.5,
+    "minZoom": 0.25,
+    "maxZoom": 1.0,
+    "zoomPerStep": 1.1,
+    "borderColor": [0.96, 0.86, 0.42],
+    "borderWidth": 2.0
   }
 }

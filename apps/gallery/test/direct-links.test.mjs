@@ -1025,8 +1025,8 @@ async function verifyScrollingLayers(gpu, {
     for (let turn = 0; turn < turns; turn++) await new Promise(setImmediate);
   };
   const state = () => control("state").textContent;
-  const ids = ["speed", "direction", "pause", "step", "reset"];
-  const initial = "Speed 1× · Direction Left · Running · Frame 1/6\n" +
+  const ids = ["speed", "direction", "camera", "pause", "step", "reset"];
+  const initial = "Speed 1× · Direction Left · Running · Camera Scene · Frame 1/6\n" +
     "Speeds 12 / 36 / 72 units/s · Phases 0.00 / 0.00 / 0.00";
   const near = (actual, expected, label, tolerance = 1e-5) => {
     assert.ok(Math.abs(actual - expected) <= tolerance,
@@ -1041,6 +1041,7 @@ async function verifyScrollingLayers(gpu, {
   const tile = scrollingLayers.tile;
   const atlas = scrollingLayers.atlas;
   const indicators = scrollingLayers.indicators;
+  const debugCamera = scrollingLayers.debugCamera;
   const layerSpeeds = scrollingLayers.layers.map((layer) => layer.speed);
   const drawable = () => [
     Math.round(rect.width * window.devicePixelRatio),
@@ -1058,14 +1059,14 @@ async function verifyScrollingLayers(gpu, {
     const [originY, heightPx] = axis(height, fitted[1]);
     return { origin: [originX, originY], size: [widthPx, heightPx], ppu: fit };
   };
-  const expectedIndicatorRects = (clip, ppu) => {
+  const expectedIndicatorRects = (referenceOrigin, ppu) => {
     const contentWidth = indicators.items.reduce((sum, item) => sum + item.size[0], 0) +
       indicators.gap * (indicators.items.length - 1);
     const contentHeight = Math.max(...indicators.items.map((item) => item.size[1]));
     const backdropWidth = 2 * indicators.padding + contentWidth;
     const backdropHeight = 2 * indicators.padding + contentHeight;
-    const left = clip.origin[0] + indicators.margin * ppu;
-    const top = clip.origin[1] + indicators.margin * ppu;
+    const left = referenceOrigin[0] + indicators.margin * ppu;
+    const top = referenceOrigin[1] + indicators.margin * ppu;
     const rects = [[left, top, left + backdropWidth * ppu, top + backdropHeight * ppu]];
     let cursor = left + indicators.padding * ppu;
     for (const item of indicators.items) {
@@ -1100,24 +1101,69 @@ async function verifyScrollingLayers(gpu, {
     draws: gpu.drawTransforms.length,
     bindings: gpu.drawBindings.length,
     scissors: gpu.scissors.length,
+    drawCalls: gpu.draws.length,
+    vertexUploads: gpu.vertexUploads.length,
   });
   const captured = (from) => ({
     transforms: gpu.drawTransforms.slice(from.draws),
     bindings: gpu.drawBindings.slice(from.bindings),
     scissors: gpu.scissors.slice(from.scissors),
+    drawCalls: gpu.draws.slice(from.drawCalls),
+    vertexUploads: gpu.vertexUploads.slice(from.vertexUploads),
   });
-  const checkFrame = (data, size, label) => {
+  const checkFrame = (data, size, label, options = {}) => {
+    const debug = options.debug ?? false;
+    const zoom = options.zoom ?? 1;
     const clip = expectedClip(size);
     const [width, height] = size;
+    const ppu = clip.ppu * zoom;
+    const referenceX = width / 2 - logical[0] * ppu / 2;
+    const referenceY = height / 2 - logical[1] * ppu / 2;
+    const referenceRight = referenceX + logical[0] * ppu;
+    const tileTop = height / 2 - tile.height * ppu / 2;
+    const tileBottom = height / 2 + tile.height * ppu / 2;
     const { transforms, bindings, scissors } = data;
-    assert.equal(transforms.length, bindings.length, `${label}: one binding per sprite`);
-    assert.ok(transforms.length > 0, `${label}: sprites drawn`);
-    for (const scissor of scissors) {
-      assert.deepEqual(scissor, [clip.origin[0], clip.origin[1], clip.size[0], clip.size[1]],
-        `${label}: scene clip`);
+    assert.equal(transforms.length, bindings.length, `${label}: one binding per draw`);
+    const guideIndex = bindings.findIndex((binding) => binding.material === undefined);
+    const spriteBindings = guideIndex === -1 ? bindings : bindings.slice(0, guideIndex);
+    const spriteTransforms = transforms.slice(0, spriteBindings.length);
+    const guideBindings = guideIndex === -1 ? [] : bindings.slice(guideIndex);
+    assert.equal(guideBindings.length, debug ? 1 : 0, `${label}: guide mesh presence`);
+    assert.ok(spriteTransforms.length > 0, `${label}: sprites drawn`);
+    const sceneScissor = [clip.origin[0], clip.origin[1], clip.size[0], clip.size[1]];
+    if (debug) {
+      assert.deepEqual(scissors.at(-1), [0, 0, width, height], `${label}: guide scissor`);
+      assert.ok(scissors.length >= 2, `${label}: scene and guide scissors`);
+      for (const scissor of scissors.slice(0, -1)) {
+        assert.deepEqual(scissor, sceneScissor, `${label}: scene clip`);
+      }
+      const drawCalls = data.drawCalls;
+      assert.deepEqual(drawCalls.at(-1), ["triangle-list", 24], `${label}: border draw`);
+      const uploads = data.vertexUploads;
+      assert.ok(uploads.length >= 1, `${label}: border vertices uploaded`);
+      const vertices = uploads.at(-1);
+      assert.equal(vertices.length, 16 * 5, `${label}: four border strips`);
+      const x0 = 2 * referenceX / width - 1;
+      const x1 = 2 * referenceRight / width - 1;
+      const yTop = 1 - 2 * referenceY / height;
+      const yBottom = 1 - 2 * (referenceY + logical[1] * ppu) / height;
+      for (let index = 0; index < vertices.length; index += 5) {
+        assert.ok(vertices[index] >= x0 - 1e-4 && vertices[index] <= x1 + 1e-4,
+          `${label}: border x bounds`);
+        assert.ok(vertices[index + 1] >= yBottom - 1e-4 && vertices[index + 1] <= yTop + 1e-4,
+          `${label}: border y bounds`);
+        for (let channel = 0; channel < 3; channel++) {
+          near(vertices[index + 2 + channel], debugCamera.borderColor[channel],
+            `${label}: border color`, 1e-6);
+        }
+      }
+    } else {
+      for (const scissor of scissors) {
+        assert.deepEqual(scissor, sceneScissor, `${label}: scene clip`);
+      }
     }
     const viewIds = new Map();
-    const views = bindings.map((binding) => {
+    const views = spriteBindings.map((binding) => {
       const material = binding.material;
       assert.equal(binding.pipeline.entry, "blend", `${label}: blend pipeline`);
       assert.equal(material.entries[1].resource.magFilter, "nearest", `${label}: nearest`);
@@ -1131,20 +1177,21 @@ async function verifyScrollingLayers(gpu, {
       let end = start;
       while (end < views.length && views[end] === id) end++;
       const count = end - start;
-      assert.ok(count >= 2 && count <= 3, `${label}: two or three copies, got ${count}`);
-      const rects = transforms.slice(start, end).map((transform) => pixelRect(transform, size));
+      assert.equal(count, 3, `${label}: fixed three-tile pool, got ${count}`);
+      const rects = spriteTransforms.slice(start, end)
+        .map((transform) => pixelRect(transform, size));
       for (let index = 0; index < rects.length; index++) {
         const [left, top, right, bottom] = rects[index];
         assert.ok(right > left, `${label}: copy has width`);
-        near(top, clip.origin[1], `${label}: copy top`, 1e-2);
-        near(bottom, clip.origin[1] + clip.size[1], `${label}: copy bottom`, 1e-2);
+        near(top, tileTop, `${label}: copy top`, 1e-2);
+        near(bottom, tileBottom, `${label}: copy bottom`, 1e-2);
         if (index > 0) {
           near(left, rects[index - 1][2], `${label}: adjacent copies share edge`, 1e-3);
         }
       }
-      assert.ok(rects[0][0] <= clip.origin[0] + 1e-3, `${label}: covers left edge`);
-      assert.ok(rects.at(-1)[2] >= clip.origin[0] + clip.size[0] - 1e-3,
-        `${label}: covers right edge`);
+      assert.ok(rects[0][0] <= referenceX + 1e-3, `${label}: covers reference left`);
+      assert.ok(rects.at(-1)[2] >= referenceRight - 1e-3,
+        `${label}: covers reference right`);
       return { start, end, rects };
     };
     let cursor = 0;
@@ -1162,9 +1209,13 @@ async function verifyScrollingLayers(gpu, {
     const nearLayer = layer(cursor, 3);
     cursor = nearLayer.end;
     assert.deepEqual(views.slice(cursor), [4, 4, 4, 4], `${label}: indicators last`);
-    const indicatorBindings = bindings.slice(cursor);
-    const indicatorRects = transforms.slice(cursor).map((transform) => pixelRect(transform, size));
-    const expectedRects = expectedIndicatorRects(clip, clip.ppu);
+    const indicatorBindings = spriteBindings.slice(cursor);
+    const indicatorRects = spriteTransforms.slice(cursor)
+      .map((transform) => pixelRect(transform, size));
+    const referenceOrigin = debug
+      ? [referenceX, referenceY]
+      : [clip.origin[0], clip.origin[1]];
+    const expectedRects = expectedIndicatorRects(referenceOrigin, ppu);
     for (let index = 0; index < 4; index++) {
       const color = index === 0 ? indicators.backdropColor : indicators.items[index - 1].color;
       const actual = indicatorBindings[index].sprite.slice(0, 3);
@@ -1177,9 +1228,26 @@ async function verifyScrollingLayers(gpu, {
       }
     }
     return {
-      far, middle, nearLayer, farActor, nearActor, indicatorBindings, bindings, transforms,
-      farActorTransform: transforms[farActor], nearActorTransform: transforms[nearActor],
+      far, middle, nearLayer, farActor, nearActor, indicatorBindings,
+      bindings: spriteBindings, transforms: spriteTransforms,
+      copies: [far.rects.length, middle.rects.length, nearLayer.rects.length],
+      farActorTransform: spriteTransforms[farActor],
+      nearActorTransform: spriteTransforms[nearActor],
+      guideBindings,
     };
+  };
+  const assertScaledLayer = (actual, expected, zoom, size, label) => {
+    const [width, height] = size;
+    const center = [width / 2, height / 2];
+    assert.equal(actual.rects.length, 3, `${label}: pool size`);
+    expected.rects.forEach((rect, index) => {
+      const target = actual.rects[index];
+      for (let edge = 0; edge < 4; edge++) {
+        const axis = edge === 0 || edge === 2 ? 0 : 1;
+        const scaled = center[axis] + zoom * (rect[edge] - center[axis]);
+        near(target[edge], scaled, `${label}: rect ${index}.${edge}`, 1e-2);
+      }
+    });
   };
   const checkActorRegion = (frameData, index, frameNumber, label) => {
     const region = frameData.bindings[index].sprite.slice(4, 8);
@@ -1191,23 +1259,39 @@ async function verifyScrollingLayers(gpu, {
   };
   const parsedState = () => {
     const match = state().match(
-      /^Speed ([\d.]+)× · Direction (Left|Right) · (Running|Paused) · Frame (\d)\/6\nSpeeds ([\d. /]+) units\/s · Phases ([\d.]+) \/ ([\d.]+) \/ ([\d.]+)$/,
+      /^Speed ([\d.]+)× · Direction (Left|Right) · (Running|Paused) · Camera (Scene|Debug) · Frame (\d)\/6\nSpeeds ([\d. /]+) units\/s · Phases ([\d.]+) \/ ([\d.]+) \/ ([\d.]+)(?:\nZoom ([\d.]+)× · Copies (\d+) \/ (\d+) \/ (\d+))?$/,
     );
     assert.ok(match, `unexpected state: ${state()}`);
     return {
       speed: Number(match[1]),
       direction: match[2],
       paused: match[3] === "Paused",
-      frame: Number(match[4]),
-      speeds: match[5].split(" / ").map(Number),
-      phases: [Number(match[6]), Number(match[7]), Number(match[8])],
+      camera: match[4] === "Debug" ? "debug" : "scene",
+      frame: Number(match[5]),
+      speeds: match[6].split(" / ").map(Number),
+      phases: [Number(match[7]), Number(match[8]), Number(match[9])],
+      zoom: match[10] === undefined ? 1 : Number(match[10]),
+      copies: match[11] === undefined ? undefined : [
+        Number(match[11]), Number(match[12]), Number(match[13]),
+      ],
     };
   };
   const model = {
     speed: 1, direction: "left", paused: false, phases: [0, 0, 0],
     pathTime: 0, framePosition: 0, discard: false,
+    camera: "scene", debugZoom: debugCamera.initialZoom,
   };
   const positiveMod = (value, period) => value - Math.floor(value / period) * period;
+  const activeZoom = () => model.camera === "debug" ? model.debugZoom : 1;
+  function modelZoomBy(steps) {
+    if (model.camera !== "debug" || !Number.isFinite(steps) || steps === 0) return false;
+    const zoom = Math.min(debugCamera.maxZoom, Math.max(
+      debugCamera.minZoom, model.debugZoom * debugCamera.zoomPerStep ** steps,
+    ));
+    if (zoom === model.debugZoom) return false;
+    model.debugZoom = zoom;
+    return true;
+  }
   function simulate(delta) {
     const sign = model.direction === "left" ? 1 : -1;
     const scaled = delta * model.speed;
@@ -1236,6 +1320,13 @@ async function verifyScrollingLayers(gpu, {
     for (let index = 0; index < 3; index++) {
       wrapNear(parsed.phases[index], model.phases[index], `${label}: phase ${index}`);
     }
+    assert.equal(parsed.camera, model.camera, `${label}: camera`);
+    near(parsed.zoom, activeZoom(), `${label}: zoom`, 0.006);
+    if (model.camera === "debug") {
+      assert.deepEqual(parsed.copies, [3, 3, 3], `${label}: pool copies`);
+    } else {
+      assert.equal(parsed.copies, undefined, `${label}: scene has no copy readout`);
+    }
   }
   let time = 100;
   let hostPrevious = 100;
@@ -1251,12 +1342,13 @@ async function verifyScrollingLayers(gpu, {
   };
 
   assert.equal(state(), initial);
-  for (const id of ["speed", "direction", "pause", "reset"]) {
+  for (const id of ["speed", "direction", "camera", "pause", "reset"]) {
     assert.equal(control(id).disabled, false, id);
   }
   assert.equal(control("step").disabled, true);
   assert.equal(control("speed").value, "1");
   assert.equal(control("direction").textContent, "Direction: Left");
+  assert.equal(control("camera").textContent, "Camera: Scene");
   assert.equal(control("pause").textContent, "Pause");
   assert.equal(gpu.textureUploads.length - textureCount, 5);
   assert.deepEqual(
@@ -1274,10 +1366,19 @@ async function verifyScrollingLayers(gpu, {
   assert.deepEqual(initialData.transforms,
     gpu.drawTransforms.slice(gpu.drawTransforms.length - initialData.transforms.length));
   const initialFrame = checkFrame(initialData, drawable(), "initial");
-  assert.equal(initialData.transforms.length, 12);
-  assert.deepEqual(initialFrame.far.rects.map((r) => [r[0], r[2]]), [[0, 240], [240, 480]]);
-  assert.deepEqual(initialFrame.middle.rects.map((r) => [r[0], r[2]]), [[0, 240], [240, 480]]);
-  assert.deepEqual(initialFrame.nearLayer.rects.map((r) => [r[0], r[2]]), [[0, 240], [240, 480]]);
+  assert.equal(initialData.transforms.length, 15);
+  assert.deepEqual(
+    initialFrame.far.rects.map((r) => [r[0], r[2]]),
+    [[0, 240], [240, 480], [480, 720]],
+  );
+  assert.deepEqual(
+    initialFrame.middle.rects.map((r) => [r[0], r[2]]),
+    [[0, 240], [240, 480], [480, 720]],
+  );
+  assert.deepEqual(
+    initialFrame.nearLayer.rects.map((r) => [r[0], r[2]]),
+    [[0, 240], [240, 480], [480, 720]],
+  );
   near(transformParts(initialFrame.farActorTransform).tx, -0.4, "far actor x");
   near(transformParts(initialFrame.farActorTransform).ty, -7 / 135, "far actor y");
   near(transformParts(initialFrame.farActorTransform).sx, 64 / 240, "far actor sx");
@@ -1423,8 +1524,107 @@ async function verifyScrollingLayers(gpu, {
   click("pause");
   model.paused = true;
   hostPrevious = null;
-  checkFrame(render(), drawable(), "pause for resize");
+  const normalPaused = checkFrame(render(), drawable(), "pause for resize");
   assertStateMatches("pause for resize");
+
+  const emit = (target, type, props) =>
+    target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), props));
+  const wheel = (deltaY, extra = {}) => {
+    const event = Object.assign(new Event("wheel", { cancelable: true }), {
+      clientX: rect.left + 120, clientY: rect.top + 100,
+      deltaY, deltaMode: 0, ctrlKey: false, metaKey: false, ...extra,
+    });
+    canvas.dispatchEvent(event);
+    return event;
+  };
+  click("camera");
+  model.camera = "debug";
+  assert.equal(control("camera").textContent, "Camera: Debug");
+  assertStateMatches("debug toggle");
+  const debugHalf = checkFrame(render(), drawable(), "debug 0.5x", { debug: true, zoom: 0.5 });
+  assertStateMatches("debug 0.5x");
+  assert.deepEqual(debugHalf.copies, parsedState().copies);
+  assert.deepEqual(parsedState().copies, [3, 3, 3]);
+  assertScaledLayer(debugHalf.far, normalPaused.far, 0.5, drawable(), "debug half sky");
+  assertScaledLayer(debugHalf.middle, normalPaused.middle, 0.5, drawable(), "debug half hills");
+  assertScaledLayer(debugHalf.nearLayer, normalPaused.nearLayer, 0.5, drawable(),
+    "debug half vegetation");
+  const normalFar = transformParts(normalPaused.farActorTransform);
+  const halfFar = transformParts(debugHalf.farActorTransform);
+  near(halfFar.tx, normalFar.tx * 0.5, "debug actor tx");
+  near(halfFar.ty, normalFar.ty * 0.5, "debug actor ty");
+  near(halfFar.sx, normalFar.sx * 0.5, "debug actor sx");
+  near(halfFar.sy, normalFar.sy * 0.5, "debug actor sy");
+
+  const preFocusState = state();
+  const unfocusedWheel = wheel(40);
+  assert.equal(unfocusedWheel.defaultPrevented, false);
+  assert.equal(state(), preFocusState);
+  checkFrame(render(), drawable(), "debug unfocused redraw",
+    { debug: true, zoom: model.debugZoom });
+  assertStateMatches("debug unfocused redraw");
+  canvas.focus();
+  checkFrame(render(), drawable(), "debug focus draw", { debug: true, zoom: model.debugZoom });
+  assertStateMatches("debug focus draw");
+
+  const zoomOutEvent = wheel(40);
+  assert.equal(zoomOutEvent.defaultPrevented, true);
+  assert.equal(modelZoomBy(-1), true);
+  const zoomedOut = checkFrame(render(), drawable(), "debug wheel out",
+    { debug: true, zoom: model.debugZoom });
+  assertStateMatches("debug wheel out");
+  assert.ok(parsedState().zoom < 0.5);
+  assert.deepEqual(zoomedOut.copies, parsedState().copies);
+  assert.deepEqual(parsedState().copies, [3, 3, 3]);
+  assertScaledLayer(zoomedOut.far, normalPaused.far, model.debugZoom, drawable(),
+    "wheel sky");
+  assertScaledLayer(zoomedOut.nearLayer, normalPaused.nearLayer, model.debugZoom, drawable(),
+    "wheel vegetation");
+  const zoomedFar = transformParts(zoomedOut.farActorTransform);
+  near(zoomedFar.tx, normalFar.tx * model.debugZoom, "zoomed actor tx");
+
+  for (let index = 0; index < 20; index++) {
+    const event = wheel(40);
+    assert.equal(event.defaultPrevented, true);
+    modelZoomBy(-1);
+  }
+  const minZoom = checkFrame(render(), drawable(), "debug min zoom",
+    { debug: true, zoom: model.debugZoom });
+  assertStateMatches("debug min zoom");
+  near(model.debugZoom, debugCamera.minZoom, "model min zoom", 1e-12);
+  assert.deepEqual(minZoom.copies, [3, 3, 3]);
+  assert.deepEqual(minZoom.copies, parsedState().copies);
+  assertScaledLayer(minZoom.middle, normalPaused.middle, model.debugZoom, drawable(),
+    "min zoom hills");
+  const atMinState = state();
+  const minWheel = wheel(40);
+  assert.equal(minWheel.defaultPrevented, true);
+  assert.equal(modelZoomBy(-1), false);
+  assert.equal(state(), atMinState);
+  checkFrame(render(), drawable(), "debug min wheel",
+    { debug: true, zoom: model.debugZoom });
+  assertStateMatches("debug min wheel");
+
+  const maxWheel = wheel(-1000);
+  assert.equal(maxWheel.defaultPrevented, true);
+  assert.equal(modelZoomBy(25), true);
+  const maxZoom = checkFrame(render(), drawable(), "debug max zoom",
+    { debug: true, zoom: model.debugZoom });
+  assertStateMatches("debug max zoom");
+  near(model.debugZoom, debugCamera.maxZoom, "model max zoom", 1e-12);
+  assert.deepEqual(maxZoom.copies, parsedState().copies);
+
+  click("camera");
+  model.camera = "scene";
+  assert.equal(control("camera").textContent, "Camera: Scene");
+  assertStateMatches("scene toggle");
+  const sceneAgain = checkFrame(render(), drawable(), "scene again");
+  assertStateMatches("scene again");
+  assert.equal(sceneAgain.guideBindings.length, 0);
+  const sceneWheel = wheel(40);
+  assert.equal(sceneWheel.defaultPrevented, false);
+  checkFrame(render(), drawable(), "scene wheel draw");
+  assertStateMatches("scene wheel draw");
   const pausedState = state();
   const resizedFrames = [
     [800, 300, 1], [300, 600, 1], [481, 271, 1], [300, 200, 1.5],
@@ -1506,13 +1706,14 @@ async function verifyScrollingLayers(gpu, {
   assert.equal(gpu.textureUploads.length, uploadsBeforeRemount + 5);
   assert.equal(state(), initial);
   assert.equal(control("speed").value, "1");
+  assert.equal(control("camera").textContent, "Camera: Scene");
   assert.equal(control("pause").textContent, "Pause");
   assert.equal(control("step").disabled, true);
   assert.equal(frames.size, 1);
-  const remountDraws = gpu.drawTransforms.slice(-12);
+  const remountDraws = gpu.drawTransforms.slice(-15);
   checkFrame({
     transforms: remountDraws,
-    bindings: gpu.drawBindings.slice(-12),
+    bindings: gpu.drawBindings.slice(-15),
     scissors: gpu.scissors.slice(-1),
   }, drawable(), "remount");
 
