@@ -24,5 +24,7 @@ Each file uses the same template v1 interface as the starter: one `parameters`
 uniform at group 1, binding 0, `fragment_main` taking UV at `@location(0)`, and
 linear `vec4f` output. `Split` (`parameters.x`) changes each example in its own
 way, from wave phase to palette and tunnel depth. The web panel loads them as
-editor drafts without compiling; Rust/Wasm and TypeScript scenes provide the
-same list from these shared files.
+editor drafts without compiling. Native Rust prints their numbered titles and
+descriptions and uses keys 1–6 to replace the working file with that shared
+shader and apply it. Rust/Wasm and TypeScript scenes provide the same list from
+these shared files.

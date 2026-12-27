@@ -9,7 +9,7 @@ use winit::keyboard::{Key, NamedKey};
 
 use crate::native::{NativeEntry, NativeLesson, Redraw};
 
-use super::{Lesson, Scene, State};
+use super::{ExampleReadout, Lesson, Scene, State, examples_readout};
 
 pub(crate) const NATIVE: NativeEntry = NativeEntry {
     key: "fragment-lab",
@@ -26,10 +26,15 @@ pub(crate) const NATIVE: NativeEntry = NativeEntry {
         println!(
             "Edit and save that file, return to this window and press F5 to apply it. Press R to apply the built-in starter without changing the working file. Left/Right moves Split by 1 percentage point."
         );
+        let examples = examples_readout();
+        for line in example_menu_lines(&examples) {
+            println!("{line}");
+        }
         let title = title(&lesson.scene, false);
         Ok(Box::new(NativeFragmentLab {
             lesson,
             working,
+            examples,
             file_error: None,
             title,
         }))
@@ -68,6 +73,38 @@ impl WorkingFile {
 
     fn read(&self) -> io::Result<String> {
         fs::read_to_string(&self.path)
+    }
+
+    fn write(&self, source: &str) -> io::Result<()> {
+        fs::write(&self.path, source.as_bytes())
+    }
+}
+
+fn example_menu_lines(examples: &[ExampleReadout]) -> Vec<String> {
+    let mut lines = vec![format!(
+        "Examples: press 1-{} to replace the working file with a shared shader and apply it.",
+        examples.len()
+    )];
+    for (index, example) in examples.iter().enumerate() {
+        lines.push(format!(
+            "  {}. {} — {}",
+            index + 1,
+            example.title,
+            example.description
+        ));
+    }
+    lines
+}
+
+fn example_number(text: &str) -> Option<usize> {
+    match text {
+        "1" => Some(0),
+        "2" => Some(1),
+        "3" => Some(2),
+        "4" => Some(3),
+        "5" => Some(4),
+        "6" => Some(5),
+        _ => None,
     }
 }
 
@@ -122,6 +159,7 @@ fn title(scene: &Scene, file_error: bool) -> String {
 struct NativeFragmentLab {
     lesson: Lesson,
     working: WorkingFile,
+    examples: Vec<ExampleReadout>,
     file_error: Option<String>,
     title: String,
 }
@@ -170,6 +208,41 @@ impl NativeFragmentLab {
         }
         Ok(())
     }
+
+    fn load_example(&mut self, view: &mut View, index: usize) -> Result<(), ViewError> {
+        let Some(example) = self.examples.get(index) else {
+            return Ok(());
+        };
+        let source = example.source;
+        let title = example.title.clone();
+        let description = example.description.clone();
+        if let Err(error) = self.working.write(source) {
+            let message = error.to_string();
+            eprintln!(
+                "Could not write fragment lab working file {}: {message}",
+                self.working.path().display()
+            );
+            self.file_error = Some(message);
+            return Ok(());
+        }
+        self.file_error = None;
+        println!("Loaded example {}: {title} — {description}", index + 1);
+        println!("Working file updated: {}", self.working.path().display());
+        let result = self.lesson.apply_source_now(view, source.to_string())?;
+        match result {
+            FragmentMaterialResult::Installed => {
+                println!("Applied example {}: {title}.", index + 1)
+            }
+            FragmentMaterialResult::Superseded => println!("Fragment lab example was superseded."),
+            FragmentMaterialResult::Rejected(diagnostic) => {
+                eprintln!(
+                    "Fragment material rejected: {}",
+                    format_diagnostic(&diagnostic)
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 impl NativeLesson for NativeFragmentLab {
@@ -186,7 +259,15 @@ impl NativeLesson for NativeFragmentLab {
             Key::Named(NamedKey::ArrowLeft) => self.lesson.scene.nudge_split(-1),
             Key::Named(NamedKey::ArrowRight) => self.lesson.scene.nudge_split(1),
             Key::Named(NamedKey::F5) => self.reload_from_file(view)?,
-            Key::Character("r" | "R") => self.apply_starter(view)?,
+            Key::Character(text) => {
+                if let Some(index) = example_number(text) {
+                    self.load_example(view, index)?;
+                } else if matches!(text, "r" | "R") {
+                    self.apply_starter(view)?;
+                } else {
+                    return Ok(None);
+                }
+            }
             _ => return Ok(None),
         }
         self.refresh_title();
@@ -274,6 +355,49 @@ mod tests {
         assert!(text.contains("module"));
         assert!(!text.contains("line "));
         assert!(text.contains("expected `;`"));
+    }
+
+    #[test]
+    fn examples_menu_and_number_keys_map_to_the_shared_shaders() {
+        let examples = examples_readout();
+        let lines = example_menu_lines(&examples);
+        assert_eq!(lines.len(), examples.len() + 1);
+        assert!(lines[0].contains("1-6"));
+        assert!(lines[0].contains("working file"));
+        assert!(lines[1].contains("1. Concentric waves"));
+        assert!(lines[1].contains(&examples[0].description));
+        assert!(lines[6].contains("6. UV map"));
+        assert!(lines[6].contains(&examples[5].description));
+        for (index, expected) in (0..6).zip([Some(0), Some(1), Some(2), Some(3), Some(4), Some(5)])
+        {
+            let key = (b'1' + index as u8) as char;
+            assert_eq!(example_number(&key.to_string()), expected);
+        }
+        for text in ["0", "7", "10", "r", "R", ""] {
+            assert_eq!(example_number(text), None);
+        }
+    }
+
+    #[test]
+    fn working_file_replace_keeps_the_example_for_f5_reload() {
+        let source = format!(
+            "// original test source {}\n",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let working = WorkingFile::create(&source).unwrap();
+        let example = &examples_readout()[0];
+        working.write(example.source).unwrap();
+        assert_eq!(working.read().unwrap(), example.source);
+        let mut file_error = Some("stale error".into());
+        assert_eq!(
+            read_working_file(&working, &mut file_error).unwrap(),
+            example.source
+        );
+        assert_eq!(file_error, None);
+        cleanup(working.path());
     }
 
     #[test]

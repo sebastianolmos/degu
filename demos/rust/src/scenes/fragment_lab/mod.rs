@@ -16,10 +16,8 @@ use serde::{Deserialize, Serialize};
 
 const STARTER_SOURCE: &str = include_str!("../../../../shared/shaders/fragment-lab-v1.wgsl");
 
-#[cfg(any(target_arch = "wasm32", test))]
 const EXAMPLE_METADATA: &str = include_str!("../../../../shared/fragment-lab-examples.json");
 
-#[cfg(any(target_arch = "wasm32", test))]
 #[derive(Deserialize)]
 struct ExampleMetadata {
     id: String,
@@ -27,7 +25,6 @@ struct ExampleMetadata {
     description: String,
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ExampleReadout {
@@ -37,7 +34,6 @@ struct ExampleReadout {
     source: &'static str,
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 fn example_source(id: &str) -> Option<&'static str> {
     Some(match id {
         "concentric-waves" => {
@@ -58,7 +54,6 @@ fn example_source(id: &str) -> Option<&'static str> {
     })
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 fn examples_readout() -> Vec<ExampleReadout> {
     let metadata: Vec<ExampleMetadata> =
         serde_json::from_str(EXAMPLE_METADATA).expect("bundled fragment lab examples");

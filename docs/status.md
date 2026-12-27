@@ -177,7 +177,11 @@ state and discard stale or disposed completions. Six shared example WGSL files
 and their metadata in [`fragment-lab-examples.json`](../demos/shared/fragment-lab-examples.json)
 feed action buttons in the common panel; clicking one loads its source as a
 draft with a short description without compiling, while Apply starter clears
-the selection. The common [panel](../demos/rust/web/lessons/fragment-lab.mjs)
+the selection. Native Rust prints the same numbered titles and descriptions in
+the terminal; keys 1–6 replace the working file with that shared shader and
+apply it while preserving Split, F5 still reloads the edited file and R applies
+the starter without touching it. The common
+[panel](../demos/rust/web/lessons/fragment-lab.mjs)
 drives all three web routes with a labeled editor, Split slider, Apply shader,
 Apply starter and text diagnostic area while the view and slider stay available
 during compilation.
@@ -191,10 +195,10 @@ exports, panel loader and standalone route include `fragment-lab`. The
 per-client manual results, which remain pending.
 
 **020 block 2 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
-3.13.5. Formatting, 83 workspace tests including nine new fragment-lab scene,
-state, title, working-file and example-source tests, three doctests, the native
-build and both native and Wasm demo Clippy passed. The rebuilt demo Wasm has
-SHA-256 prefix `406d39ec7e832c70`. `npm run verify:web` passed type checking,
+3.13.5. Formatting, 85 workspace tests including eleven new fragment-lab scene,
+state, title, working-file, example-source and native example-menu tests, three
+doctests, the native build and both native and Wasm demo Clippy passed. The
+rebuilt demo Wasm has SHA-256 prefix `1376cdf96bf946f2`. `npm run verify:web` passed type checking,
 the production gallery build and all 83 gallery tests, including the four
 [fragment-lab panel tests](../apps/gallery/test/fragment-lab-controls.test.mjs)
 and the
