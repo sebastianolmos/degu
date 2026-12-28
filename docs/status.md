@@ -253,6 +253,47 @@ checking and the isolated package rehearsal (12 tests, reused target, 48.9 s,
 including the installed Rust and TypeScript gamepad contracts) passed. Block 3
 remains pending authorization.
 
+**025 Concurrent touches · Block 3** · The shared
+[`concurrent-touches.json`](../demos/shared/concurrent-touches.json) defines the
+480 × 270 board, colors, gamepad instance and marker geometry. The Rust scene
+in [`concurrent_touches`](../demos/rust/src/scenes/concurrent_touches/mod.rs)
+and independent [TypeScript scene](../demos/typescript/src/scenes/concurrent-touches.ts)
+configure the public virtual gamepad, forward touch changes and combine them
+with arrow/Space precedence to place the marker and show the action ring. The
+Rust scene adds native keyboard-only delivery without accidental pointer
+cancellation, a browser adapter with touch bindings and a native title readout.
+The common [panel](../demos/rust/web/lessons/concurrent-touches.mjs) supplies
+visibility and focus controls, instructions, a non-live accessible readout and
+visibility-only announcements. The [canvas host](../demos/rust/web/canvas-input.mjs)
+opts in to per-pointer touch capture for this panel, sends local terminal
+events for up/cancel/capture loss/leave, leaves other captures intact on failed
+capture, and hides by releasing touch captures and resetting only the touch
+channel. `touch-action: none` applies only to the visible
+`concurrent-touches` canvas through `data-gamepad-visible`. Catalog, native and
+browser registries, package export, gallery loader and standalone page include
+`concurrent-touches`. The
+[checklist](../demos/checklists/concurrent-touches.md) records launch,
+controls, expected results and pending manual checks.
+
+**025 block 3 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `4668280`. Formatting, the full workspace suite
+(93 demo tests including four concurrent-touch data, combination, geometry and
+native title tests, 50 active `degu-gfx` tests with 20 ignored readbacks, and
+seven doctests), the native build, workspace Clippy all targets, demo Wasm
+Clippy and the rebuilt demo Wasm (SHA-256 prefix `BD5636DCA392204C`) passed.
+`npm.cmd run verify:web` passed type checking, the production gallery build and
+all 120 gallery tests, including touch host capture/failure/lifecycle tests,
+updated catalog topics, production CSS coverage and three direct-link routes
+with real Wasm and simulated WebGPU covering rest, cardinals, diagonals,
+simultaneous action, independent cancellation, third contact, keyboard
+precedence, **M** during keyboard action, panel visibility, stale and fresh
+touches, focus control, zero size and remount. Targeted direct-link regressions
+for Input recovery, Two samplers and Concurrent touches also passed. Library,
+bridge and package inputs remained unchanged from block 2, so its 20 native GPU
+readbacks and 12-test isolated package rehearsal remain applicable. Manual
+checks for native, gallery clients, standalone and physical multitouch are
+pending in [pending checks](verification/pending.md).
+
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend
 parameters, existing texture errors plus `InvalidTexturePairParameters` /

@@ -4,7 +4,8 @@ use web_sys::HtmlCanvasElement;
 
 use crate::scenes::{
     atlas_playback::browser::BrowserAtlasPlayback,
-    collision_circles::browser::BrowserCollisionCircles, four_clocks::browser::BrowserClocks,
+    collision_circles::browser::BrowserCollisionCircles,
+    concurrent_touches::browser::BrowserConcurrentTouches, four_clocks::browser::BrowserClocks,
     fragment_lab::browser::BrowserFragmentLab,
     grayscale_transition::browser::BrowserGrayscaleTransition,
     independent_clocks::browser::BrowserIndependentClocks, indexed_quad::browser::BrowserQuad,
@@ -45,6 +46,7 @@ pub async fn mount_lesson(canvas: HtmlCanvasElement, key: String) -> Result<JsVa
         "scrolling-layers" => BrowserScrollingLayers::new(view)?.into(),
         "collision-circles" => BrowserCollisionCircles::new(view)?.into(),
         "grayscale-transition" => BrowserGrayscaleTransition::new(view)?.into(),
+        "concurrent-touches" => BrowserConcurrentTouches::new(view)?.into(),
         _ => BrowserClear::new(view)?.into(),
     };
     Ok(lesson)

@@ -937,10 +937,7 @@ mod tests {
             gamepad.update(&[moved(1, joystick)], drawable),
             VirtualGamepadState::default()
         );
-        assert_eq!(
-            gamepad.update(&[start(4, button)], drawable).button_down,
-            true
-        );
+        assert!(gamepad.update(&[start(4, button)], drawable).button_down);
 
         // Hiding changes no control on its own; rejecting a config preserves both.
         gamepad.set_visible(false);
@@ -956,10 +953,7 @@ mod tests {
             VirtualGamepadState::default()
         );
         gamepad.set_visible(true);
-        assert_eq!(
-            gamepad.update(&[start(4, button)], drawable).button_down,
-            true
-        );
+        assert!(gamepad.update(&[start(4, button)], drawable).button_down);
 
         // Removing the gamepad neutralizes it and a later configuration starts visible.
         gamepad.set_config(None).unwrap();

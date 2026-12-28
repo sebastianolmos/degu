@@ -56,9 +56,13 @@ canvas { display: block; width: 100%; height: 100%; }
 .surface.four-clocks-surface { width: min(720px, 100%); }
 .input-recovery-surface canvas:focus,
 .orthographic-view-surface canvas:focus,
-.two-samplers-surface canvas:focus {
+.two-samplers-surface canvas:focus,
+.concurrent-touches-surface canvas:focus {
   outline: 3px solid var(--focus, #9bc5ff);
   outline-offset: -4px;
+}
+.surface.concurrent-touches-surface canvas[data-gamepad-visible] {
+  touch-action: none;
 }
 
 #four-clocks-controls, #planar-controls, #texture-controls, #two-samplers-controls { margin-top: 1rem; }

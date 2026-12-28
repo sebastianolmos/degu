@@ -41,6 +41,11 @@ pub(crate) trait NativeLesson {
         None
     }
 
+    /// Whether window pointer events reach the normalized input state.
+    fn accepts_pointer_input(&self) -> bool {
+        true
+    }
+
     fn set_pixels_per_point(&mut self, _scale: f32) {}
 
     fn wheel(
@@ -459,18 +464,24 @@ impl ApplicationHandler for App {
                 demo.set_input_focus(!occluded && demo.window.has_focus());
             }
             WindowEvent::CursorMoved { position, .. } => {
-                demo.move_pointer([position.x, position.y])
+                if demo.lesson.accepts_pointer_input() {
+                    demo.move_pointer([position.x, position.y]);
+                }
             }
             WindowEvent::CursorLeft { .. } => {
-                demo.cursor = None;
-                demo.input(InputEvent::PointerLeft);
+                if demo.lesson.accepts_pointer_input() {
+                    demo.cursor = None;
+                    demo.input(InputEvent::PointerLeft);
+                }
             }
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Left,
                 ..
             } => {
-                demo.primary(state == ElementState::Pressed);
+                if demo.lesson.accepts_pointer_input() {
+                    demo.primary(state == ElementState::Pressed);
+                }
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 if let Err(error) = demo.wheel(delta) {

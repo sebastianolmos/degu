@@ -61,7 +61,8 @@ class Slot {
 }
 
 export function lessonDom(gpuCanvas) {
-  let capture;
+  const captures = new Map();
+  let failCapture;
   const canvas = Object.assign(new Element(), gpuCanvas, {
     parentElement: {},
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 128, height: 128 }),
@@ -69,9 +70,16 @@ export function lessonDom(gpuCanvas) {
       document.activeElement = canvas;
       canvas.dispatchEvent(new Event("focus"));
     },
-    setPointerCapture(pointer) { capture = pointer; },
-    hasPointerCapture: (pointer) => capture === pointer,
-    releasePointerCapture() { capture = undefined; },
+    setPointerCapture(pointer) {
+      if (failCapture?.(pointer)) {
+        const error = new Error("No active pointer");
+        error.name = "NotFoundError";
+        throw error;
+      }
+      captures.set(pointer, true);
+    },
+    hasPointerCapture: (pointer) => captures.has(pointer),
+    releasePointerCapture(pointer) { captures.delete(pointer); },
   });
   const before = new Slot();
   const after = new Slot();
@@ -108,5 +116,9 @@ export function lessonDom(gpuCanvas) {
     observe() {}
     disconnect() {}
   };
-  return { canvas, before, after, status, frames };
+  return {
+    canvas, before, after, status, frames,
+    captured: () => [...captures.keys()],
+    failCapture(handler) { failCapture = handler; },
+  };
 }

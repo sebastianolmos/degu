@@ -45,6 +45,19 @@ offers a standalone input state through `createInput()`. Native and Rust/Wasm
 consumers use the same Rust state. Each state has the lifetime of its owning
 view and remains independent of the graphics context.
 
+A panel can also opt in to the touch channel by returning `touch: true` and a
+sink with `pushTouch` and `resetTouches`. Touch pointer starts focus the canvas
+and capture each `pointerId` independently, including secondary contacts; a
+failed capture leaves other captures untouched. `pointerup` sends a local end,
+while `pointercancel`, `lostpointercapture`, pointer exit and leaving the canvas
+send only that identifier's cancellation. Blur, visibility and mapping changes
+release touch captures without disturbing earlier lessons that do not opt in.
+When the panel hides the gamepad it calls the host's `releaseTouches`, which
+releases only touch captures and resets only the touch channel, preserving the
+mouse capture and keyboard state. The concurrent-touches panel toggles
+`data-gamepad-visible` on its canvas so `touch-action: none` applies only to
+that visible canvas.
+
 The gallery lesson layout also exposes an accessible vertical separator to
 resize the panel width; the shared textarea highlighter wraps its content to
 the available width without horizontal scrolling. See the

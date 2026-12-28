@@ -1,5 +1,6 @@
 pub(crate) mod atlas_playback;
 pub(crate) mod collision_circles;
+pub(crate) mod concurrent_touches;
 pub(crate) mod four_clocks;
 pub(crate) mod fragment_lab;
 pub(crate) mod grayscale_transition;

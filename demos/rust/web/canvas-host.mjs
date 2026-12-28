@@ -116,9 +116,14 @@ export async function mountCanvasDemo({ canvas, status, mount, connect }) {
       return;
     }
     demo = mounted;
-    panel = connect(demo, { options, update, scheduleDraw, resetClock, fail });
+    panel = connect(demo, {
+      options, update, scheduleDraw, resetClock, fail,
+      releaseTouches: () => input?.releaseTouches?.() ?? false,
+    });
     if (panel.input) {
-      input = bindCanvasInput(canvas, panel.input, measure, { options, update });
+      input = bindCanvasInput(canvas, panel.input, measure, {
+        options, update, touch: panel.touch === true,
+      });
       input.syncFocus();
     }
     if (panel.isAnimating) {

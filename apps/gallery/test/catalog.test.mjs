@@ -103,7 +103,7 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
   index.query("");
   const inputTopic = index.topics.find((link) => link.textContent === "Input and focus");
   assert.deepEqual(open(inputTopic.href).cards().map(({ children }) => children[0].href),
-    ["?mode=typescript&scene=input-recovery"]);
+    ["?mode=typescript&scene=input-recovery", "?mode=typescript&scene=concurrent-touches"]);
   const cameraTopic = index.topics.find((link) => link.textContent === "Cameras");
   assert.deepEqual(open(cameraTopic.href).cards().map(({ children }) => children[0].href),
     ["?mode=typescript&scene=orthographic-view"]);
@@ -138,6 +138,8 @@ test("the index groups catalog lessons and searches title, roadmap ID and topic"
   assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=collision-circles");
   index.query("#024");
   assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=grayscale-transition");
+  index.query("#025");
+  assert.equal(index.cards()[0].children[0].href, "?mode=typescript&scene=concurrent-touches");
   index.query("");
   const otherTopic = index.topics.find((link) => link.textContent === "Other lessons");
   assert.deepEqual(open(otherTopic.href).cards().map(({ children }) => children[0].href),
@@ -199,6 +201,12 @@ test("production gallery keeps its navigation and assets under a deployment subp
   };
   const html = String(output.find(({ fileName }) => fileName === "index.html").source);
   for (const [, path] of html.matchAll(/(?:src|href)="([^"?][^"]*)"/g)) checkAsset(path);
+  const css = output.filter(({ fileName }) => fileName.endsWith(".css"))
+    .map(({ source }) => String(source)).join("\n");
+  assert.equal((css.match(
+    /concurrent-touches-surface canvas\[data-gamepad-visible\]\s*\{\s*touch-action:\s*none/g,
+  ) ?? []).length, 1,
+  "only the visible concurrent-touches canvas disables touch gestures");
 
   const wasm = new Set();
   const imagePaths = new Map();

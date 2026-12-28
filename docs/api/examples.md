@@ -588,8 +588,8 @@ export async function mountGamepad(canvas: HTMLCanvasElement) {
 ```
 
 See the [gamepad contract](contract.md#virtual-gamepad--025) for validation,
-ownership, framing and clipping. The lesson and touch host integration are
-added in the following block.
+ownership, framing and clipping. Run the [Concurrent touches lesson](../../demos/checklists/concurrent-touches.md)
+to compare the same values with multitouch and the keyboard.
 
 ## Manual time stepping
 
