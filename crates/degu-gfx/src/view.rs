@@ -15,7 +15,7 @@ use crate::{
     collider_overlay_2d::ColliderOverlay2dDraw,
     inspection_2d::InspectionDraw,
     shared_draws::SharedDraws,
-    sprites::{Sprite2d, SpriteDraw2d, SpriteImageId, Sprites},
+    sprites::{Sprite2d, SpriteDraw2d, SpriteGroup2d, SpriteImageId, Sprites},
     vertex_color::{VertexColorDraw, VertexColorPipelines},
 };
 
@@ -101,6 +101,8 @@ pub enum ViewError {
         "Sprite {index} region must be a positive rectangle with exclusive edges within the registered image"
     )]
     InvalidSpriteRegion { index: usize },
+    #[error("Sprite group {index} requires a finite grayscale factor between 0 and 1")]
+    InvalidSpriteGroup { index: usize },
     #[error("This view has no registered sprite image with that identifier")]
     InvalidSpriteImageId,
     #[error("Remove all uses of this image from the sprite list before releasing it")]
@@ -382,6 +384,7 @@ impl View {
 
     /// Replace the sprite list, drawn back to front after placements and before axes.
     /// A rejected list leaves the previous one intact. An empty slice clears only sprites.
+    /// Equivalent to one group with grayscale `0.0`.
     ///
     /// ```
     /// use degu_gfx::{Sprite2d, SpriteAlpha, TextureFilter, TextureImage, Transform2d, View, ViewError};
@@ -412,6 +415,7 @@ impl View {
     /// edges. Regions must be positive and fit within the registered image. A rejected
     /// list leaves the previous order and image uses intact. Changing only regions
     /// updates draw parameters without recreating the texture, sampler, quad or pipelines.
+    /// Equivalent to one group with grayscale `0.0`.
     ///
     /// ```
     /// use degu_gfx::{
@@ -435,6 +439,47 @@ impl View {
     /// ```
     pub fn set_sprite_draws(&mut self, draws: &[SpriteDraw2d]) -> Result<(), ViewError> {
         self.sprites.set_draws(draws)
+    }
+
+    /// Replace sprites with ordered groups that share one grayscale factor per group.
+    ///
+    /// Each group's draws are appended in slice order, so group and draw order
+    /// determine compositing. Empty groups draw nothing and an empty slice clears
+    /// only sprites. `grayscale` must be finite and in `[0, 1]`: `0` keeps tinted
+    /// linear RGB, while `1` replaces each channel with their average and preserves
+    /// alpha. Blend averages tinted premultiplied color; Cutout averages straight
+    /// color after tint and keeps its alpha threshold and opaque output. A rejected
+    /// update reports [`ViewError::InvalidSpriteGroup`] or an existing sprite error
+    /// with the draw's index in the flattened list, and leaves the previous list
+    /// and image uses intact. Changing only a group's grayscale with the same draws
+    /// updates that group's uniform without recreating textures, buffers for draws,
+    /// shaders or pipelines. Regions follow [`View::set_sprite_draws`].
+    ///
+    /// ```
+    /// use degu_gfx::{
+    ///     Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteGroup2d, TextureFilter,
+    ///     TextureImage, Transform2d, View, ViewError,
+    /// };
+    ///
+    /// fn draw_groups(view: &mut View, bytes: &[u8]) -> Result<(), ViewError> {
+    ///     let image = view.register_sprite_image(TextureImage::decode(bytes)?)?;
+    ///     let sprite = Sprite2d {
+    ///         image, transform: Transform2d::IDENTITY,
+    ///         tint: [1.0; 3], flip_x: false,
+    ///         alpha: SpriteAlpha::Blend, filter: TextureFilter::Linear,
+    ///     };
+    ///     let draw = SpriteDraw2d { sprite, region: None };
+    ///     view.set_sprite_groups(&[
+    ///         SpriteGroup2d { draws: &[draw], grayscale: 1.0 },
+    ///         SpriteGroup2d { draws: &[draw], grayscale: 0.0 },
+    ///     ])?;
+    ///     view.draw(|| {})?;
+    ///     view.set_sprite_groups(&[])?;
+    ///     view.release_sprite_image(image)
+    /// }
+    /// ```
+    pub fn set_sprite_groups(&mut self, groups: &[SpriteGroup2d<'_>]) -> Result<(), ViewError> {
+        self.sprites.set_groups(groups)
     }
 
     /// Release a registered sprite image after removing its last use from the list.

@@ -303,3 +303,171 @@ test("sprite regions reject invalid rectangles atomically and share image owners
   view.releaseSpriteImage(image);
   assert.throws(() => view.setSprites([original]), error("INVALID_SPRITE_IMAGE_ID"));
 });
+
+test("sprite groups bind one aligned uniform range per active group and update only changed grayscale", async (t) => {
+  const gpu = recordWebGpu();
+  const view = await createView(gpu.canvas, clear);
+  t.after(() => view.dispose());
+  view.resize(64, 64);
+  const image = view.registerSpriteImage(png);
+  const other = view.registerSpriteImage(png);
+  const a = sprite(image, -0.5);
+  const b = { ...sprite(image, 0), tint: [0.25, 0.75, 1], alpha: "cutout", filter: "nearest" };
+  const banner = { ...sprite(other, 0.5), tint: [0.1, 0.8, 0.9] };
+  view.setSpriteGroups([
+    { draws: [a, b], grayscale: 1 },
+    { draws: [], grayscale: 0.25 },
+    { draws: [banner], grayscale: 0 },
+  ]);
+  view.draw();
+
+  assert.equal(gpu.draws.length, 3);
+  const first = gpu.drawBindings.slice();
+  assert.deepEqual(gpu.drawTransforms.map((m) => m[8]), [-0.5, 0, 0.5]);
+  assert.equal(new Set(first.map((d) => d.spriteGroup)).size, 1);
+  const groupBinding = first[0].spriteGroup;
+  assert.equal(groupBinding.entries[0].resource.buffer.label, "Sprite group parameters");
+  assert.equal(first[0].spriteGroupBuffer, groupBinding.entries[0].resource.buffer);
+  assert.equal(first[0].spriteGroupOffset, first[1].spriteGroupOffset);
+  assert.notEqual(first[0].spriteGroupOffset, first[2].spriteGroupOffset);
+  const stride = groupBinding.entries[0].resource.buffer.ranges;
+  assert.equal(stride.get(first[0].spriteGroupOffset)[0], 1);
+  assert.equal(stride.get(first[2].spriteGroupOffset)[0], 0);
+  assert.deepEqual(gpu.spriteGroupWrites.map(({ offset }) => offset),
+    [first[0].spriteGroupOffset, first[2].spriteGroupOffset]);
+  assert.equal(first[2].spriteGroupOffset % 256, 0);
+  assert.equal(first[2].spriteGroupOffset, first[0].spriteGroupOffset + 256);
+
+  const before = {
+    buffers: gpu.buffers.length,
+    shaderModules: gpu.shaderModules.length,
+    pipelines: gpu.pipelines.length,
+    bindGroups: gpu.bindGroups.length,
+    bindGroupLayouts: gpu.bindGroupLayouts.length,
+    pipelineLayouts: gpu.pipelineLayouts.length,
+    textures: gpu.textures.length,
+    samplers: gpu.samplers.length,
+    textureUploads: gpu.textureUploads.length,
+    spriteWrites: gpu.spriteWrites.length,
+    transforms: gpu.transforms.length,
+    groupWrites: gpu.spriteGroupWrites.length,
+    draws: gpu.draws.length,
+  };
+  view.setSpriteGroups([
+    { draws: [a, b], grayscale: 0.5 },
+    { draws: [], grayscale: 0.25 },
+    { draws: [banner], grayscale: 0 },
+  ]);
+  view.draw();
+  assert.equal(gpu.draws.length, before.draws + 3);
+  for (const key of ["buffers", "shaderModules", "pipelines", "bindGroups", "bindGroupLayouts",
+    "pipelineLayouts", "textures", "samplers", "textureUploads", "spriteWrites", "transforms"]) {
+    assert.equal(gpu[key].length, before[key], key);
+  }
+  assert.equal(gpu.spriteGroupWrites.length, before.groupWrites + 1);
+  const updated = gpu.spriteGroupWrites.at(-1);
+  assert.equal(updated.offset, first[0].spriteGroupOffset);
+  assert.deepEqual(updated.values, [0.5, 0, 0, 0]);
+  const second = gpu.drawBindings.slice(-3);
+  assert.deepEqual(second.map((d) => d.spriteGroupOffset),
+    [first[0].spriteGroupOffset, first[0].spriteGroupOffset, first[2].spriteGroupOffset]);
+  assert.equal(second[0].spriteGroupBuffer, first[0].spriteGroupBuffer);
+  assert.equal(second[0].spriteGroupBuffer.ranges.get(second[0].spriteGroupOffset)[0], 0.5);
+  assert.equal(second[2].spriteGroupBuffer.ranges.get(second[2].spriteGroupOffset)[0], 0);
+  assert.equal(second[1].pipeline.entry, "cutout");
+  assert.equal(second[0].pipeline.entry, "blend");
+
+  view.setSprites([a, b, banner]);
+  view.draw();
+  const old = gpu.drawBindings.slice(-3);
+  assert.ok(old.every((d) => d.spriteGroupOffset === 0));
+  assert.equal(old[0].spriteGroupBuffer.ranges.get(0)[0], 0);
+  assert.equal(gpu.draws.length, before.draws + 6);
+  assert.equal(gpu.spriteGroupWrites.length, before.groupWrites + 2);
+});
+
+test("sprite groups reject invalid values atomically and preserve image ownership and disposal", async (t) => {
+  const gpu = recordWebGpu();
+  const view = await createView(gpu.canvas, clear);
+  const other = await createView(gpu.canvas, clear);
+  t.after(() => { view.dispose(); other.dispose(); });
+  view.resize(64, 64);
+  const image = view.registerSpriteImage(png);
+  const extra = view.registerSpriteImage(png);
+  const foreign = other.registerSpriteImage(png);
+  const original = sprite(image, -0.25);
+  const replacement = sprite(extra, 0.5);
+  view.setSpriteGroups([{ draws: [original], grayscale: 0.75 }]);
+  view.draw();
+  const accepted = gpu.drawBindings.at(-1);
+  assert.equal(accepted.spriteGroupBuffer.ranges.get(accepted.spriteGroupOffset)[0], 0.75);
+
+  for (const group of [
+    null, {}, [], { draws: [replacement] }, { draws: null, grayscale: 0 },
+    { draws: [replacement], grayscale: "0.5" },
+  ]) {
+    assert.throws(() => view.setSpriteGroups([{ draws: [original], grayscale: 0 }, group]),
+      error("INVALID_SPRITE_GROUP"));
+  }
+  for (const grayscale of [-0.1, 1.1, NaN, Infinity, -Infinity]) {
+    assert.throws(() => view.setSpriteGroups([
+      { draws: [original], grayscale: 0.25 },
+      { draws: [replacement], grayscale },
+    ]), error("INVALID_SPRITE_GROUP"));
+  }
+  assert.throws(() => view.setSpriteGroups(null), error("INVALID_SPRITE_GROUP"));
+  for (const invalid of [
+    { tint: [-1, 0, 0] }, { tint: [0, 1.01, 0] }, { tint: [NaN, 0, 1] },
+    { flipX: 0 }, { alpha: "opaque" }, { filter: "bilinear" },
+  ]) {
+    assert.throws(() => view.setSpriteGroups([
+      { draws: [original], grayscale: 0.25 },
+      { draws: [{ ...replacement, ...invalid }], grayscale: 0.5 },
+    ]), error("INVALID_SPRITE"));
+  }
+  for (const x of [NaN, Infinity, 1e40]) {
+    assert.throws(() => view.setSpriteGroups([
+      { draws: [original], grayscale: 0.25 },
+      { draws: [sprite(extra, x)], grayscale: 0.5 },
+    ]), error("INVALID_TRANSFORM_2D"));
+  }
+  assert.throws(() => view.setSpriteGroups([
+    { draws: [original], grayscale: 0.25 },
+    { draws: [{ ...replacement, region: { origin: [2, 0], size: [1, 1] } }], grayscale: 0.5 },
+  ]), error("INVALID_SPRITE_REGION"));
+  assert.throws(() => view.setSpriteGroups([
+    { draws: [original], grayscale: 0.25 },
+    { draws: [{ ...replacement, image: foreign }], grayscale: 0.5 },
+  ]), error("INVALID_SPRITE_IMAGE_ID"));
+  assert.throws(() => view.releaseSpriteImage(image), error("SPRITE_IMAGE_IN_USE"));
+  assert.throws(() => other.releaseSpriteImage(image), error("INVALID_SPRITE_IMAGE_ID"));
+
+  view.draw();
+  const preserved = gpu.drawBindings.at(-1);
+  assert.equal(preserved.spriteGroupOffset, accepted.spriteGroupOffset);
+  assert.equal(preserved.spriteGroupBuffer.ranges.get(preserved.spriteGroupOffset)[0], 0.75);
+  assert.equal(gpu.drawTransforms.at(-1)[8], -0.25);
+  assert.equal(gpu.textureUploads.length, 1);
+
+  view.releaseSpriteImage(extra);
+  assert.throws(() => view.setSpriteGroups([
+    { draws: [replacement], grayscale: 0.5 },
+  ]), error("INVALID_SPRITE_IMAGE_ID"));
+
+  view.setSpriteGroups([{ draws: [], grayscale: 1 }]);
+  const emptyDraws = gpu.draws.length;
+  view.draw();
+  assert.equal(gpu.draws.length, emptyDraws);
+  view.setSpriteGroups([{ draws: [original], grayscale: 1e-50 }]);
+  view.draw();
+  assert.deepEqual(gpu.spriteGroupWrites.at(-1).values, [0, 0, 0, 0]);
+  view.setSpriteGroups([]);
+  const clearedDraws = gpu.draws.length;
+  view.draw();
+  assert.equal(gpu.draws.length, clearedDraws);
+  view.releaseSpriteImage(image);
+  assert.throws(() => view.setSpriteGroups([{ draws: [original], grayscale: 0 }]),
+    error("INVALID_SPRITE_IMAGE_ID"));
+  view.dispose();
+  assert.throws(() => view.setSpriteGroups([]), error("VIEW_DISPOSED"));
+});

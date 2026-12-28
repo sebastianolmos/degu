@@ -16,6 +16,8 @@ struct SpriteParameters {
 @group(1) @binding(0) var image: texture_2d<f32>;
 @group(1) @binding(1) var image_sampler: sampler;
 @group(2) @binding(0) var<uniform> sprite: SpriteParameters;
+// Each sprite group selects an aligned range of this uniform. x is grayscale in [0, 1].
+@group(3) @binding(0) var<uniform> group_parameters: vec4f;
 
 @vertex
 fn vertex_main(@location(0) position: vec2f, @location(1) uv: vec2f) -> VertexOutput {
@@ -31,11 +33,17 @@ fn sample(uv: vec2f) -> vec4f {
     return textureSample(image, image_sampler, clamped);
 }
 
+fn apply_grayscale(rgb: vec3f) -> vec3f {
+    let average = (rgb.r + rgb.g + rgb.b) / 3.0;
+    return mix(rgb, vec3f(average), group_parameters.x);
+}
+
 // The sRGB view returns linear RGB already weighted by alpha before filtering.
 @fragment
 fn blend(input: VertexOutput) -> @location(0) vec4f {
     let color = sample(input.uv);
-    return vec4f(color.rgb * sprite.tint, color.a);
+    let rgb = color.rgb * sprite.tint;
+    return vec4f(apply_grayscale(rgb), color.a);
 }
 
 @fragment
@@ -44,5 +52,6 @@ fn cutout(input: VertexOutput) -> @location(0) vec4f {
     if color.a < 0.5 {
         discard;
     }
-    return vec4f((color.rgb / color.a) * sprite.tint, 1.0);
+    let rgb = (color.rgb / color.a) * sprite.tint;
+    return vec4f(apply_grayscale(rgb), 1.0);
 }

@@ -252,6 +252,18 @@ test("the installed facade exposes sprite regions while preserving full-image sp
     assert.throws(() => view.setSprites([{ ...sprite, region }]),
       (error) => error instanceof DeguError && error.code === "INVALID_SPRITE_REGION");
   }
+  view.setSpriteGroups([
+    { draws: [sprite], grayscale: 1 },
+    { draws: [], grayscale: 0.25 },
+    { draws: [{ ...sprite, region: { origin: [0, 0], size: [1, 1] } }], grayscale: 0.5 },
+  ]);
+  view.setSpriteGroups([]);
+  for (const grayscale of [-0.1, 1.1, NaN, Infinity]) {
+    assert.throws(() => view.setSpriteGroups([{ draws: [sprite], grayscale }]),
+      (error) => error instanceof DeguError && error.code === "INVALID_SPRITE_GROUP");
+  }
+  assert.throws(() => view.setSpriteGroups([{ draws: [sprite] }]),
+    (error) => error instanceof DeguError && error.code === "INVALID_SPRITE_GROUP");
 });
 
 test("the installed facade exposes the collider overlay contract", async (t) => {

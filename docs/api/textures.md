@@ -417,6 +417,43 @@ contiguous sheet and a one-texel region samples a uniform color. Changing only
 regions rewrites per-draw parameters and reuses the uploaded texture, sampler,
 quad and pipelines. See the [paired region examples](#sprite-region-examples).
 
+### Sprite groups · 024
+
+Full-image sprites and 021 regions also run in ordered groups that share one
+grayscale factor. Rust adds `SpriteGroup2d<'a> { draws: &'a [SpriteDraw2d],
+grayscale: f32 }` and `View::set_sprite_groups`; TypeScript adds
+`SpriteGroup2d { draws: readonly Sprite2d[]; grayscale: number }` and
+`setSpriteGroups(groups)` on the `SpriteCanvasView`. Each group copies its draws
+in array order, groups draw in array order, empty groups draw nothing and an
+empty list clears only sprites. `set_sprites`, `set_sprite_draws` and
+`setSprites` keep their existing behavior and use grayscale `0`.
+
+`grayscale` must be finite and in `[0, 1]` as float32. TypeScript converts with
+`Math.fround` before checking. In the
+[sprite shader](../../crates/degu-gfx/src/shaders/sprite.wgsl), let `rgb` be the
+linear color after tint. Its average is `(r + g + b) / 3`, and the output mixes
+from `rgb` at `t = 0` to that average at `t = 1` using the group's `t`:
+
+- **Blend** applies the tint to the premultiplied linear sample `P`, mixes
+  `P × tint` with its channel average and leaves alpha unchanged. It never
+  divides by alpha, so partial coverage stays premultiplied.
+- **Cutout** keeps the `a < 0.5` discard, computes `(P / a) × tint`, mixes that
+  straight color with its channel average and writes alpha `1`.
+
+Each active group binds its own aligned uniform range; draws in the group read
+the same `t`. Changing only `t` with the same draws and groups writes only that
+group's range and reuses the uploaded images, samplers, quad, shaders,
+pipelines and per-draw buffers. The scene owns animation and timing; the library
+owns grouping, validation and the shader. There is no intermediate texture or
+shader recompilation.
+
+Validation covers all groups before replacing the list. A nonfinite factor or a
+value outside `[0, 1]` reports `InvalidSpriteGroup { index }` /
+`INVALID_SPRITE_GROUP` for the group index. Existing draw errors keep their
+meaning and use the draw's index in the flattened list (all groups
+concatenated). A rejection preserves the previous groups, draws, image uses and
+uniform values. See the [paired group examples](#sprite-group-examples).
+
 ### Linear color and alpha
 
 The sprite upload decodes sRGB to linear RGB, multiplies it by the linear
@@ -450,6 +487,7 @@ sprite-specific codes are exported as `SpriteErrorCode`.
 | Nonfinite tint or channel outside [0, 1] | `InvalidSprite { index }` | `INVALID_SPRITE` |
 | Invalid list, tint shape, flip flag, filter or mode in JS | Excluded by the Rust types | `INVALID_SPRITE` |
 | Empty region, overflowing edges or bounds outside the registered image | `InvalidSpriteRegion { index }` | `INVALID_SPRITE_REGION` |
+| Nonfinite grayscale or value outside [0, 1] | `InvalidSpriteGroup { index }` | `INVALID_SPRITE_GROUP` |
 | Region pixel values not representable as u32 integers in JS | Excluded by the Rust types | `INVALID_SPRITE_REGION` |
 | Missing, foreign or released image | `InvalidSpriteImageId` | `INVALID_SPRITE_IMAGE_ID` |
 | Registered image still in the list | `SpriteImageInUse` | `SPRITE_IMAGE_IN_USE` |
@@ -555,6 +593,64 @@ export function drawFrame(view: SpriteCanvasView, image: SpriteImageId): void {
   };
   const secondCell: PixelRect = { origin: [32, 0], size: [32, 32] };
   view.setSprites([sprite, { ...sprite, region: secondCell }]);
+  view.draw();
+}
+```
+
+### Sprite group examples
+
+These paired examples draw a grayscale world and HUD group followed by a
+colored banner group that stays at `t = 0`. Change the first group's `grayscale`
+to animate the transition and call the same operation again to update. Keep
+images registered while any group uses them.
+
+```rust
+use degu_gfx::{
+    Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteGroup2d, SpriteImageId, TextureFilter,
+    Transform2d, View, ViewError,
+};
+
+fn draw_groups(view: &mut View, image: SpriteImageId, t: f32) -> Result<(), ViewError> {
+    let sprite = Sprite2d {
+        image,
+        transform: Transform2d::IDENTITY,
+        tint: [1.0; 3],
+        flip_x: false,
+        alpha: SpriteAlpha::Blend,
+        filter: TextureFilter::Linear,
+    };
+    let world = SpriteDraw2d { sprite, region: None };
+    let banner = SpriteDraw2d {
+        sprite: Sprite2d {
+            transform: Transform2d::from_translation([0.0, -0.6]),
+            ..sprite
+        },
+        region: None,
+    };
+    view.set_sprite_groups(&[
+        SpriteGroup2d { draws: &[world], grayscale: t },
+        SpriteGroup2d { draws: &[banner], grayscale: 0.0 },
+    ])?;
+    view.draw(|| {})?;
+    Ok(())
+}
+```
+
+```ts
+import type { Sprite2d, SpriteCanvasView, SpriteImageId } from "@degu-gfx/core";
+
+export function drawGroups(view: SpriteCanvasView, image: SpriteImageId, t: number): void {
+  const sprite: Sprite2d = {
+    image, transform: [[1, 0], [0, 1], [0, 0]],
+    tint: [1, 1, 1], flipX: false, alpha: "blend", filter: "linear",
+  };
+  const banner: Sprite2d = {
+    ...sprite, transform: [[1, 0], [0, 1], [0, -0.6]],
+  };
+  view.setSpriteGroups([
+    { draws: [sprite], grayscale: t },
+    { draws: [banner], grayscale: 0 },
+  ]);
   view.draw();
 }
 ```

@@ -192,6 +192,14 @@ export interface Sprite2d {
   readonly region?: PixelRect;
 }
 
+/** One ordered sprite group sharing a grayscale factor in [0, 1]. */
+export interface SpriteGroup2d {
+  /** Draws copied in order inside this group. Empty groups draw nothing. */
+  readonly draws: readonly Sprite2d[];
+  /** 0 keeps tinted linear RGB and 1 averages its channels while preserving alpha. */
+  readonly grayscale: number;
+}
+
 /** Linear RGBA components in [0, 1] with straight alpha for collider overlays. */
 export type ColliderOverlayColor = readonly [number, number, number, number];
 
@@ -249,7 +257,7 @@ export type TextureErrorCode = "INVALID_TEXTURE" | "INVALID_TEXTURE_UV_SCALE" |
   "INVALID_TEXTURE_PAIR_PARAMETERS" | "INVALID_UV_DISTORTION_PARAMETERS" | "TEXTURE_LOAD_FAILED";
 export type FragmentMaterialErrorCode = "INVALID_FRAGMENT_MATERIAL_PARAMETERS";
 export type SpriteErrorCode = "INVALID_SPRITE" | "INVALID_SPRITE_REGION" |
-  "INVALID_SPRITE_IMAGE_ID" | "SPRITE_IMAGE_IN_USE";
+  "INVALID_SPRITE_GROUP" | "INVALID_SPRITE_IMAGE_ID" | "SPRITE_IMAGE_IN_USE";
 export type ColliderOverlayErrorCode = "INVALID_COLLIDER_OVERLAY_2D";
 type ErrorCode = DeguErrorCode | TextureErrorCode | FragmentMaterialErrorCode | SpriteErrorCode |
   ColliderOverlayErrorCode;
@@ -392,6 +400,12 @@ export interface SpriteCanvasView extends TexturedCanvasView {
   registerSpriteImage(bytes: Uint8Array): SpriteImageId;
   /** Copy a back-to-front list after placements and before axes. Failure preserves the old list. */
   setSprites(draws: readonly Sprite2d[]): void;
+  /**
+   * Copy ordered groups that each share a finite float32 grayscale factor in [0, 1].
+   * Empty groups draw nothing and an empty array clears only sprites. Failure preserves
+   * the old list and image uses.
+   */
+  setSpriteGroups(groups: readonly SpriteGroup2d[]): void;
   /** Remove all uses of the image from the list before releasing it. */
   releaseSpriteImage(image: SpriteImageId): void;
 }
@@ -427,6 +441,7 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<Erro
     case "INVALID_FRAGMENT_MATERIAL_PARAMETERS":
     case "INVALID_SPRITE":
     case "INVALID_SPRITE_REGION":
+    case "INVALID_SPRITE_GROUP":
     case "INVALID_SPRITE_IMAGE_ID":
     case "SPRITE_IMAGE_IN_USE":
     case "INVALID_TRANSFORM_2D":
@@ -768,16 +783,20 @@ function resolveHandle<Id, Handle>(
   return handle;
 }
 
-function encodeSprites(draws: readonly Sprite2d[], images: Map<SpriteImageId, number>): [Uint32Array, Float32Array] {
-  if (!Array.isArray(draws)) throw new DeguError("INVALID_SPRITE", "Provide a sprite array.");
-  const options = new Uint32Array(draws.length * 9);
-  const values = new Float32Array(draws.length * 9);
+function encodeSpriteList(
+  draws: readonly Sprite2d[],
+  images: Map<SpriteImageId, number>,
+  options: Uint32Array,
+  values: Float32Array,
+  offset: number,
+): void {
   for (let i = 0; i < draws.length; i++) {
+    const index = offset + i;
     const draw: Sprite2d = draws[i];
     if (!draw || !isColor(draw.tint) || typeof draw.flipX !== "boolean" ||
         (draw.alpha !== "blend" && draw.alpha !== "cutout") ||
         (draw.filter !== "nearest" && draw.filter !== "linear")) {
-      throw new DeguError("INVALID_SPRITE", `Check tint, flipX, alpha and filter for sprite ${i}.`);
+      throw new DeguError("INVALID_SPRITE", `Check tint, flipX, alpha and filter for sprite ${index}.`);
     }
     let region = [0, 0, 0, 0, 0];
     if (draw.region !== undefined) {
@@ -785,7 +804,7 @@ function encodeSprites(draws: readonly Sprite2d[], images: Map<SpriteImageId, nu
       if (!rect || typeof rect !== "object" ||
           !isPair(rect.origin, isExtent) || !isPair(rect.size, isExtent)) {
         throw new DeguError("INVALID_SPRITE_REGION",
-          `Provide a u32 pixel origin and size for sprite ${i} region.`);
+          `Provide a u32 pixel origin and size for sprite ${index} region.`);
       }
       region = [1, rect.origin[0], rect.origin[1], rect.size[0], rect.size[1]];
     }
@@ -793,11 +812,55 @@ function encodeSprites(draws: readonly Sprite2d[], images: Map<SpriteImageId, nu
     options.set([
       key, Number(draw.flipX), Number(draw.alpha === "cutout"), Number(draw.filter === "linear"),
       ...region,
-    ], i * 9);
-    values.set(encodeTransform2d(draw.transform), i * 9);
-    values.set(draw.tint, i * 9 + 6);
+    ], index * 9);
+    values.set(encodeTransform2d(draw.transform), index * 9);
+    values.set(draw.tint, index * 9 + 6);
   }
+}
+
+function encodeSprites(draws: readonly Sprite2d[], images: Map<SpriteImageId, number>): [Uint32Array, Float32Array] {
+  if (!Array.isArray(draws)) throw new DeguError("INVALID_SPRITE", "Provide a sprite array.");
+  const options = new Uint32Array(draws.length * 9);
+  const values = new Float32Array(draws.length * 9);
+  encodeSpriteList(draws, images, options, values, 0);
   return [options, values];
+}
+
+function encodeSpriteGroups(
+  groups: readonly SpriteGroup2d[],
+  images: Map<SpriteImageId, number>,
+): [Uint32Array, Float32Array, Uint32Array, Float32Array] {
+  if (!Array.isArray(groups)) {
+    throw new DeguError("INVALID_SPRITE_GROUP", "Provide a sprite group array.");
+  }
+  const counts = new Uint32Array(groups.length);
+  const grayscale = new Float32Array(groups.length);
+  let total = 0;
+  for (let i = 0; i < groups.length; i++) {
+    const group = groups[i];
+    if (!group || typeof group !== "object" || Array.isArray(group) ||
+        !Array.isArray(group.draws) || !isExtent(group.draws.length) ||
+        typeof group.grayscale !== "number") {
+      throw new DeguError("INVALID_SPRITE_GROUP",
+        `Provide draws and a finite float32 grayscale in [0, 1] for group ${i}.`);
+    }
+    const value = Math.fround(group.grayscale);
+    if (!Number.isFinite(value) || value < 0 || value > 1) {
+      throw new DeguError("INVALID_SPRITE_GROUP",
+        `Provide draws and a finite float32 grayscale in [0, 1] for group ${i}.`);
+    }
+    counts[i] = group.draws.length;
+    grayscale[i] = value;
+    total += group.draws.length;
+  }
+  const options = new Uint32Array(total * 9);
+  const values = new Float32Array(total * 9);
+  let offset = 0;
+  for (const group of groups) {
+    encodeSpriteList(group.draws, images, options, values, offset);
+    offset += group.draws.length;
+  }
+  return [counts, grayscale, options, values];
 }
 
 const COLLIDER_OVERLAY_LIMIT = 256;
@@ -1106,6 +1169,11 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
     },
     setSprites(draws) {
       withView((mounted) => mounted.set_sprites(...encodeSprites(draws, spriteImages)));
+    },
+    setSpriteGroups(groups) {
+      withView((mounted) => {
+        mounted.set_sprite_groups(...encodeSpriteGroups(groups, spriteImages));
+      });
     },
     releaseSpriteImage(image) {
       withView((mounted) => {

@@ -1,27 +1,30 @@
 # Current state
 
-**Last verified** · 022 [Scrolling layers](../demos/checklists/scrolling-layers.md).
-On 2026-12-27, the developer confirmed the original lesson checklist for native
-Rust, gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm. The later
-debug-camera extension awaits manual confirmation in
-[pending checks](verification/pending.md).
+**Last verified** · 024 [Grayscale transition](../demos/checklists/grayscale-transition.md).
+On 2026-12-27, the developer confirmed the checklist for native Rust, gallery
+Rust/Wasm and TypeScript, and standalone Rust/Wasm.
 
-**Previous acceptance** · On 2026-12-27, the developer confirmed 021 [Atlas playback](../demos/checklists/atlas-playback.md) and 020 [Fragment lab](../demos/checklists/fragment-lab.md); on 2026-12-26, 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
+**Previous acceptance** · On 2026-12-27, the developer confirmed 022 [Scrolling layers](../demos/checklists/scrolling-layers.md) for native Rust, gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm; its later debug-camera extension awaits manual confirmation in [pending checks](verification/pending.md). On 2026-12-27, the developer confirmed 021 [Atlas playback](../demos/checklists/atlas-playback.md) and 020 [Fragment lab](../demos/checklists/fragment-lab.md); on 2026-12-26, 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 
-**Latest implementation** · 023 [Collision circles](../demos/checklists/collision-circles.md)
+**Latest implementation** · 024 [Grayscale transition](../demos/checklists/grayscale-transition.md)
 is integrated in native Rust, gallery Rust/Wasm and TypeScript, and standalone
-Rust/Wasm. Two tinted fish face each other on a fixed 480 × 270 board; the left
-stays at (-72, 0) and the right moves from 112 units through a 0–160 distance
-slider. Clear sprite bounds and translucent 64-sided collision circles turn from
-cyan to amber at contact, computed from the squared center distance against
-(26 + 18)². The common browser panel exposes Distance, Sprite bounds, Collision
-circles, Bounds overlap (70), Tangent (44), Circle overlap (32) and Reset with a
-numeric readout and contact-state announcement; native Rust adds arrow, B, C,
-1/2/3 and R shortcuts and a window title summary. The shared JSON and fish image
-drive both languages, the TypeScript scene makes its own contact calculation,
-registers the image once per view and cancels pending downloads on teardown.
-Automated checks passed; manual checks per client remain pending in
-[pending checks](verification/pending.md).
+Rust/Wasm. A 480 × 270 color landscape scrolls sky, hills and vegetation at 12,
+36 and 72 units/s with one 6 fps linear-filtered degu between hills and
+vegetation, three fixed HUD indicators and a 192 × 32 banner that stays below
+the frame until played. The shared data defines one accumulated simulation
+second, banner entry in the first 0.25 s to a 20-unit bottom margin, 4-unit
+one-second oscillation, cyan and magenta stripes and 0–100% controls. World,
+degu and HUD share one grayscale group and the banner uses a second group at
+zero; **Play transition** / **G** starts or repeats at 0% while keeping
+landscape and atlas phases, **Pause / Resume** / **Space** freezes everything,
+**Grayscale** pauses and fixes the matching banner pose while keeping world
+phases, and **Reset** / **R** restores initial phases and ready state. The
+common panel shows percentage and Ready/Running/Paused/Complete, announces
+completion once per playback and supports keyboard and pointer. TypeScript
+loads the five shared PNGs once per view with cancelable requests and retry on
+reopen; the Rust scene embeds the same PNGs. Automated checks passed and the
+developer confirmed the manual checklist for native Rust, gallery Rust/Wasm and
+TypeScript, and standalone Rust/Wasm.
 
 **023 Collision circles · Block 1** · Rust and TypeScript expose ordered,
 application-supplied 2D collider overlays through
@@ -98,6 +101,97 @@ and TypeScript download, decode and pending-teardown failures. Core, renderer,
 WGSL, bridge, facade and package inputs remained unchanged from block 1, so its
 18 native GPU readbacks and 11-test isolated package rehearsal remain
 applicable. Manual checks are pending in [pending checks](verification/pending.md).
+
+**024 Grayscale transition · Block 1** · Rust adds
+`SpriteGroup2d<'a> { draws: &'a [SpriteDraw2d], grayscale: f32 }` and
+`View::set_sprite_groups`; TypeScript adds `SpriteGroup2d` with
+`draws: readonly Sprite2d[]` and `grayscale: number` plus `setSpriteGroups` on
+the `SpriteCanvasView`. Groups and draws keep input order, empty groups draw
+nothing and an empty list clears only sprites. `set_sprites`,
+`set_sprite_draws` and `setSprites` keep their behavior and use grayscale `0`.
+The parameter is finite float32 in `[0, 1]` (TypeScript uses `Math.fround`).
+Invalid groups report `InvalidSpriteGroup { index }` /
+`INVALID_SPRITE_GROUP`; existing sprite errors keep their meaning and the
+flattened draw index, and rejections preserve accepted groups, draws, image uses
+and parameters. In
+[`sprite.wgsl`](../crates/degu-gfx/src/shaders/sprite.wgsl), Blend averages
+tinted premultiplied linear RGB with `(r + g + b) / 3` without changing alpha;
+Cutout keeps its 0.5 discard and opaque output with grayscale applied after tint.
+Each active group uses its own aligned dynamic uniform range, so changing only
+grayscale writes only that range and reuses images, samplers, quad, shaders,
+pipelines and per-draw buffers. See the
+[public contract](api/contract.md#sprite-groups--024) and
+[paired examples](api/textures.md#sprite-group-examples).
+
+**024 block 1 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `528d2f4`. Formatting, 83 `degu-demos` tests, 39
+active `degu-gfx` tests (19 native readbacks ignored in the normal run), six
+doctests, both Clippy targets and both Wasm builds passed. All 19
+[native GPU readbacks](../crates/degu-gfx/src/vertex_color.rs) passed on Intel
+UHD Graphics 630 with DX12, including
+`samples_sprite_groups_with_shared_grayscale_and_preserved_composition`, which
+checks independently computed `t = 0`, `0.5` and `1` pixels with and without
+tint, partial alpha over transparent, opaque overlap, Cutout on both sides of
+the threshold, a `t = 0` banner group above grayscale content, regions, scene
+clip, empty groups and return to `set_draws` / `set_sprites` in color. The
+rebuilt bridge Wasm has SHA-256 prefix `de76fe2d398f2afc`; the demo Wasm prefix
+is `b6af0c0468e288ab`. `npm.cmd run verify:web` passed type checking, the
+production gallery build and all 108 gallery tests, including two new
+[sprite group tests](../apps/gallery/test/sprites.test.mjs) with real Wasm and
+simulated WebGPU covering uniform values, offsets and bindings, reuse with no
+new uploads, buffers, shaders, pipelines or samplers after a `t` change, and
+atomic validation. The
+[isolated package rehearsal](development/setup.md#run-isolated-consumers)
+passed 11 tests with the reused target (129.0 s), including the packaged
+`sprite.wgsl` and installed Rust and TypeScript sprite group contracts.
+
+**024 Grayscale transition · Block 2** · The shared
+[`grayscale-transition.json`](../demos/shared/grayscale-transition.json) defines
+the one-second transition, 192 × 32 banner with 20-unit bottom margin, 0.25 s
+entry, 4-unit one-second oscillation, cyan/magenta stripe geometry and 0–100%
+controls; the scene reuses `scrolling-layers.json` for the 480 × 270 frame,
+240 × 270 tiles, 12/36/72 unit/s layers, first actor path, 3 × 2 atlas, cells
+and HUD indicators. The Rust scene in
+[`grayscale_transition`](../demos/rust/src/scenes/grayscale_transition/mod.rs)
+and independent [TypeScript scene](../demos/typescript/src/scenes/grayscale-transition.ts)
+share the same transition state, capped delta clock, banner pose, layer/actor
+projection, fixed HUD and reset rules. World, six landscape tiles, linear
+atlas actor and four HUD sprites form the first group with transition progress
+as grayscale; the later banner backdrop and two stripes form the second group at
+zero. Play transition / **G**, Pause / **Space**, Grayscale with **← / →** and
+**Home / End**, and Reset / **R** match across native, Rust/Wasm and TypeScript.
+The TypeScript scene registers five shared PNGs once per view, links its
+cancellation to pending fetches and rejects downloads, invalid PNGs and late
+teardown without drawing or uploading. The common
+[panel](../demos/rust/web/lessons/grayscale-transition.mjs) drives all three web
+routes with accessible controls, live percentage/state, completion
+announcement, pointer and focused-canvas keyboard input. Catalog, registries,
+gallery loader, package export and standalone page include
+`grayscale-transition`. The
+[checklist](../demos/checklists/grayscale-transition.md) records launch,
+controls, expected results, provenance links and the manual checks pending per
+client.
+
+**024 block 2 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `d925649`. Formatting, the native build, 89
+`degu-demos` tests including six grayscale-transition data, state, title and
+projected frame-part tests, native and Wasm demo Clippy passed. The rebuilt demo
+Wasm has SHA-256 prefix `ddc4982baa42efa3`; bridge, core, renderer and package
+inputs remained unchanged from block 1, so its `de76fe2d398f2afc` bridge Wasm,
+19 native GPU readbacks and 11-test isolated package rehearsal
+(129.0 s) remain applicable. `npm.cmd run verify:web` passed type checking, the
+production gallery build and all 112 gallery tests, including three new
+[panel tests](../apps/gallery/test/grayscale-transition-controls.test.mjs) and
+the expanded [direct-link regression](../apps/gallery/test/direct-links.test.mjs)
+on gallery Rust/Wasm, gallery TypeScript and standalone Rust/Wasm with real Wasm
+and simulated WebGPU. It covers Ready at 0%, Play at 25/50/100%, one completion
+announcement, banner entry and oscillation after completion, independent world
+and banner group uniforms, sprite order, layer seams, clip, HUD and banner
+anchors on wide/tall/odd/density frames, pause, slider edits at 0/50/75/100%,
+resume and reset without time jumps, zero size, hidden tab, remount, keyboard
+shortcuts and TypeScript 404, invalid PNG and pending-teardown cleanup. The
+developer confirmed all manual checks for native Rust, gallery Rust/Wasm and
+TypeScript, and standalone Rust/Wasm on 2026-12-27.
 
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend

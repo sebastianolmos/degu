@@ -51,6 +51,7 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
   const uvDistortionParameterWrites = [];
   const fragmentParameterWrites = [];
   const spriteWrites = [];
+  const spriteGroupWrites = [];
   const colliderVertexUploads = [];
   const colliderIndexUploads = [];
   const shaderModules = [];
@@ -76,6 +77,8 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
   let boundVertex;
   let boundIndex;
   let boundTransform;
+  let boundSpriteGroup;
+  let boundSpriteGroupOffset;
 
   globalThis.GPUValidationError = class GPUValidationError extends Error {
     constructor(message) {
@@ -91,7 +94,7 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
   };
 
   const queue = {
-    writeBuffer(buffer, _offset, bytes) {
+    writeBuffer(buffer, offset, bytes) {
       if (buffer.label === "Triangle indices" || buffer.label === "Triangle edge indices") {
         const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         const indices = Array.from({ length: bytes.byteLength / 4 }, (_, i) => payload.getUint32(i * 4, true));
@@ -141,6 +144,14 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
         buffer.parameters = Array.from({ length: 12 }, (_, i) => payload.getFloat32(i * 4, true));
         spriteWrites.push(buffer.parameters);
       }
+      if (buffer.label === "Sprite group parameters") {
+        assert.equal(bytes.byteLength, 16);
+        const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const values = Array.from({ length: 4 }, (_, i) => payload.getFloat32(i * 4, true));
+        buffer.ranges ??= new Map();
+        buffer.ranges.set(offset, values);
+        spriteGroupWrites.push({ buffer, offset, values });
+      }
       if (buffer.label === "Collider overlay vertices" || buffer.label === "Collider overlay indices") {
         const payload = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         if (buffer.label === "Collider overlay vertices") {
@@ -172,7 +183,13 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
     setVertexBuffer(_slot, buffer) {
       boundVertex = buffer;
     },
-    setBindGroup(slot, group) {
+    setBindGroup(slot, group, dynamicOffsets = []) {
+      if (slot === 3) {
+        boundSpriteGroup = group;
+        boundSpriteGroupOffset = dynamicOffsets[0];
+        if (group) assert.equal(group.entries[0].resource.buffer.label, "Sprite group parameters");
+        return;
+      }
       if (slot === 2) {
         boundParameters = group?.entries[0].resource.buffer;
         if (group) assert.equal(boundParameters.label, "Sprite parameters");
@@ -205,6 +222,8 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
         vertex: boundVertex, index: boundIndex, uniform: boundTransform,
         pipeline: boundPipeline, material: boundMaterial,
         spriteBuffer: boundParameters, sprite: boundParameters?.parameters,
+        spriteGroup: boundSpriteGroup, spriteGroupOffset: boundSpriteGroupOffset,
+        spriteGroupBuffer: boundSpriteGroup?.entries[0].resource.buffer,
       });
     },
     draw(count) {
@@ -215,7 +234,7 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
   };
   const device = {
     queue,
-    limits: { maxTextureDimension2D: 8192, maxBufferSize: 268435456 },
+    limits: { maxTextureDimension2D: 8192, maxBufferSize: 268435456, minUniformBufferOffsetAlignment: 256 },
     lost: new Promise(() => {}),
     pushErrorScope(filter) {
       const scope = { filter, error: null };
@@ -378,7 +397,7 @@ export function recordWebGpu(canvasFormat = "rgba8unorm") {
     canvas, uploads, edgeUploads, draws, vertexUploads, inspectionUploads, transforms, drawTransforms, drawBindings,
     configurations, attachmentFormats, pipelineFormats, clearColors, scissors, overlays,
     textureUploads, textureBindings, uvScales, pairParameterWrites, uvDistortionParameterWrites,
-    fragmentParameterWrites, spriteWrites, colliderVertexUploads, colliderIndexUploads,
+    fragmentParameterWrites, spriteWrites, spriteGroupWrites, colliderVertexUploads, colliderIndexUploads,
     shaderModules, pipelines, bindGroups, bindGroupLayouts, pipelineLayouts, buffers, textures, samplers,
     compilationInfoRequests, errorScopeLog, nextCompilationInfo, nextPipelineErrors, nextShaderModuleErrors,
     deferCompilationInfo, deferErrorScope,
