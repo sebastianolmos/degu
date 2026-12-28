@@ -438,6 +438,66 @@ without interactive windows. The [input contract](contract.md#9-time-and-interac
 defines cancellation and mapping. The runnable
 [Input recovery lesson](../../demos/README.md#input-recovery) uses the same
 transitions to end the current drag and retain the square's last position.
+
+## Concurrent touches
+
+Apply touch contacts through the independent channel while a key remains held.
+Cancelling one identifier preserves the other contact and the key, and resetting
+only the touch channel keeps the keyboard state.
+
+```rust
+use degu_gfx::{InputEvent, InputState, TouchInputEvent};
+
+let mut input = InputState::default();
+input.push(InputEvent::Focus(true));
+input.push(InputEvent::Key {
+    code: "KeyA".into(),
+    down: true,
+    repeat: false,
+});
+input.push_touch(TouchInputEvent::Start {
+    id: 1,
+    position: [72.0, 202.0],
+});
+input.push_touch(TouchInputEvent::Start {
+    id: 2,
+    position: [408.0, 202.0],
+});
+input.push_touch(TouchInputEvent::Cancel { id: 1 });
+assert_eq!(input.touch_position(2), Some([408.0, 202.0]));
+assert!(input.key_down("KeyA"));
+let changes = input.take_touch_changes();
+assert_eq!(changes.len(), 3);
+assert!(input.reset_touches());
+assert_eq!(input.touches().count(), 0);
+assert!(input.key_down("KeyA"));
+```
+
+In TypeScript, `readTouches` returns active contacts together with the drained
+touch changes, and invalid identifiers or positions return `false` before
+reaching the bridge.
+
+```ts
+import { createInput } from "@degu-gfx/core";
+
+const input = await createInput();
+input.push({ type: "focus", focused: true });
+input.push({ type: "key", code: "KeyA", down: true, repeat: false });
+input.pushTouch({ type: "start", id: 1, position: [72, 202] });
+input.pushTouch({ type: "start", id: 2, position: [408, 202] });
+input.pushTouch({ type: "cancel", id: 1 });
+const frame = input.readTouches();
+console.assert(frame.contacts.length === 1 && frame.contacts[0].id === 2);
+console.assert(frame.changes.length === 3);
+console.assert(input.read().heldKeys.includes("KeyA"));
+console.assert(input.resetTouches() && input.read().heldKeys.includes("KeyA"));
+console.assert(input.pushTouch({ type: "start", id: 1.5, position: [0, 0] }) === false);
+input.dispose();
+```
+
+See the [input contract](contract.md#9-time-and-interaction) for contact
+ownership, geometry resets and focus recovery.
+
 ## Manual time stepping
 
 Feed one clock from the host and draw at the cadence chosen by the caller.

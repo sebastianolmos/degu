@@ -193,6 +193,34 @@ shortcuts and TypeScript 404, invalid PNG and pending-teardown cleanup. The
 developer confirmed all manual checks for native Rust, gallery Rust/Wasm and
 TypeScript, and standalone Rust/Wasm on 2026-12-27.
 
+**025 Concurrent touches · Block 1** · Rust adds `TouchInputEvent`
+(`Start`, `Move`, `End`, `Cancel`) and an independent touch channel on
+`InputState`: `push_touch`, `touches`, `touch_position`, `take_touch_changes`
+and `reset_touches`. TypeScript adds `TouchInput extends Input` with
+`pushTouch`, `readTouches` and `resetTouches`; `createInput()` returns it while
+`InputFrame`, `read()` and existing `InputEvent` variants keep their exact
+shape and behavior. Local ends and cancellations affect one signed 32-bit ID;
+duplicate starts, moves or terminals for inactive IDs, nonfinite positions and
+unfocused input leave state intact. Focus loss and global `Cancel` clear every
+contact and append local cancellations on the touch channel. Geometry resets
+through `reset_pointer` invalidate contacts and drop queued starts and moves
+while retaining queued terminals; `reset_touches` performs the same cleanup
+without affecting keys or the primary pointer. TypeScript rejects malformed
+events, nonfinite positions and fractional or out-of-range IDs before calling
+Wasm. See the [input contract](api/contract.md#9-time-and-interaction) and
+[concurrent touch example](api/examples.md#concurrent-touches).
+
+**025 block 1 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `221f1e2`. Formatting,
+`cargo test --locked -p degu-gfx --lib input::tests` (8 passed) and the full
+workspace suite (89 demo tests, 43 active `degu-gfx` tests with 19 ignored
+readbacks, and six doctests) passed. Wasm Clippy, the rebuilt bridge Wasm,
+the `@degu-gfx/core` build, root TypeScript type checking and
+`node --test apps/gallery/test/input.test.mjs` (5 tests, including two new
+real-Wasm touch-channel regressions) passed. No GPU evidence was needed for
+this CPU-only input block; the input regression preserves existing focus,
+mouse-capture and key-recovery coverage. Block 2 remains pending authorization.
+
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend
 parameters, existing texture errors plus `InvalidTexturePairParameters` /

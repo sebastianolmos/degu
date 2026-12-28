@@ -462,6 +462,34 @@ empty or invalid metrics. Outside coordinates are retained for bounds
 checks. If a mapping changes, use `reset_pointer()` or `resetPointer()` to
 discard queued positions from the old mapping and cancel an active press.
 
+**Available.** `InputState` also carries independent multi-contact touch state,
+and `createInput()` returns a `TouchInput`, which extends `Input`. Apply
+`TouchInputEvent::Start` and `Move` with a signed 32-bit integer `id` and a
+drawable-pixel position, or `End` and `Cancel` with only the `id`, through
+`push_touch` in Rust or `pushTouch` in TypeScript. Identifiers are opaque. Local
+`End` and `Cancel` transitions affect only that contact, leaving other contacts,
+held keys and the primary pointer untouched. A `Move` to the current position,
+a duplicate `Start`, a transition for an inactive contact, a nonfinite position
+and any touch event while unfocused are ignored without changing state or
+queueing a change. TypeScript rejects nonfinite positions, malformed events and
+non-integer or out-of-range signed 32-bit identifiers with `false` before
+calling the bridge.
+
+Touch state and its ordered changes are separate from keyboard and mouse state
+and changes. Snapshot active contacts with `touches` / `touch_position` and
+drain `take_touch_changes` in Rust, or call `readTouches` in TypeScript to
+receive ascending-ID `contacts` and drained `changes`. Draining preserves active
+contacts and delivers a complete contact sequence between reads in platform
+order. Focus loss and global `Cancel` clear all contacts, append a local
+`Cancel` for each active identifier and leave the keyboard channel's existing
+`Focus(false)` or `Cancel` change intact. A geometry change through
+`reset_pointer` / `resetPointer` also invalidates contacts, dropping queued
+starts and moves from the old mapping while retaining queued terminals and
+appending local cancellations for active contacts. `reset_touches` /
+`resetTouches` performs the same touch cleanup without affecting keys or the
+primary pointer. See [concurrent touches](examples.md#concurrent-touches) for a
+paired example.
+
 Route captured UI input before camera actions through the [controls panel](#10-interactive-controls).
 
 **Available.** Create a `TimeStepper` with `TimeStepper::default()` in Rust
@@ -484,8 +512,8 @@ requirement, and repeated `dispose` calls are safe. A valid operation after
 disposal reports `TIME_STEPPER_DISPOSED`. See
 [manual time stepping](examples.md#manual-time-stepping).
 
-**Planned.** Extend normalized input to cover wheel and multiple pointer
-identities.
+**Planned.** Extend normalized input to cover wheel and non-touch secondary
+pointer devices.
 
 ## 10. Interactive controls
 

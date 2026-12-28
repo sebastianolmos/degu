@@ -32,7 +32,7 @@ pub use fragment_material::{
     FragmentMaterialPrepared, FragmentMaterialResult,
 };
 pub use indexed_mesh::{IndexedMesh, QuadDiagonal};
-pub use input::{CanvasMetrics, InputEvent, InputState};
+pub use input::{CanvasMetrics, InputEvent, InputState, TouchInputEvent};
 pub use inspection_2d::{Grid2d, Inspection2d};
 pub use scene_tree_2d::{SceneNodeId, SceneTree2d};
 pub use shared_draws::{MeshId, PlacementId};

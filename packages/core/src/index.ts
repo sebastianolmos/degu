@@ -2,13 +2,16 @@ import type {
   BrowserCameraFrame, BrowserSceneTree2d, CanvasView, FragmentMaterialPreparation as WasmFragmentMaterialPreparation,
   MeshHandle, PlacementHandle, SceneNodeHandle,
 } from "#degu-web";
-import type { Input } from "./input.js";
+import type { TouchInput } from "./input.js";
 import { wrapInput } from "./wrap-input.js";
 import type { ControlsUpdate, ControlsView } from "./controls.js";
 import type { TimeStepper } from "./time.js";
 export type { StepMode, TimeStepper, TimeSteps } from "./time.js";
 export type { Control, ControlChange, ControlColor, ControlValue, ControlsUpdate, ControlsView } from "./controls.js";
-export type { CanvasMetrics, Input, InputEvent, InputFrame, InputPoint } from "./input.js";
+export type {
+  CanvasMetrics, Input, InputEvent, InputFrame, InputPoint, TouchContact, TouchFrame, TouchInput,
+  TouchInputEvent,
+} from "./input.js";
 
 /** Linear RGBA components in the range [0, 1]. */
 export type ClearColor = readonly [number, number, number, number];
@@ -520,7 +523,7 @@ function encodeControls(value: unknown): string {
 }
 
 /** Create host-fed input for one view. A GPU and a canvas are unnecessary. */
-export async function createInput(): Promise<Input> {
+export async function createInput(): Promise<TouchInput> {
   const bridge = await loadBridge();
   return wrapInput(bridge.BrowserInput.create(), bridge.canvas_position);
 }

@@ -45,6 +45,165 @@ test("public input drains ordered changes per view without a GPU", async (t) => 
   assert.throws(() => input.read(), /disposed/);
 });
 
+test("touch contacts keep an independent channel with isolated cancellation and ordered drain", async (t) => {
+  const input = await createInput();
+  const other = await createInput();
+  t.after(() => { input.dispose(); other.dispose(); });
+  const keyA = { type: "key", code: "KeyA", down: true, repeat: false };
+  const keyB = { type: "key", code: "KeyB", down: true, repeat: false };
+  const startA = { type: "start", id: 1, position: [72.25, 202.5] };
+  const startB = { type: "start", id: 2, position: [408, 202] };
+  const moveA = { type: "move", id: 1, position: [76, 198] };
+  const cancelA = { type: "cancel", id: 1 };
+  const cancelB = { type: "cancel", id: 2 };
+  const endB = { type: "end", id: 2 };
+
+  input.push(focus);
+  input.push(keyA);
+  assert.equal(input.pushTouch(startA), true);
+  assert.equal(input.pushTouch(startB), true);
+  assert.equal(input.pushTouch(moveA), true);
+  assert.deepEqual(input.readTouches(), {
+    contacts: [{ id: 1, position: [76, 198] }, { id: 2, position: [408, 202] }],
+    changes: [startA, startB, moveA],
+  });
+  assert.deepEqual(input.readTouches(), {
+    contacts: [{ id: 1, position: [76, 198] }, { id: 2, position: [408, 202] }],
+    changes: [],
+  });
+  assert.equal(input.pushTouch(cancelA), true);
+  assert.equal(input.pushTouch(endB), true);
+  assert.deepEqual(input.readTouches(), {
+    contacts: [], changes: [cancelA, endB],
+  });
+  assert.deepEqual(input.read().heldKeys, ["KeyA"]);
+  assert.deepEqual(input.readTouches().changes, []);
+
+  const startOne = { type: "start", id: 1, position: [10, 20] };
+  const moveOne = { type: "move", id: 1, position: [12, 24] };
+  const endOne = { type: "end", id: 1 };
+  input.pushTouch(startOne);
+  input.pushTouch(moveOne);
+  input.pushTouch(endOne);
+  assert.deepEqual(input.readTouches().changes, [startOne, moveOne, endOne]);
+  assert.deepEqual(input.readTouches().changes, []);
+
+  other.push(focus);
+  other.push(keyB);
+  other.pushTouch(startA);
+  other.pushTouch(startB);
+  other.readTouches();
+  assert.equal(other.pushTouch(cancelB), true);
+  assert.deepEqual(other.readTouches(), {
+    contacts: [{ id: 1, position: [72.25, 202.5] }],
+    changes: [cancelB],
+  });
+  assert.deepEqual(other.read().heldKeys, ["KeyB"]);
+});
+
+test("touch validation, resets, focus loss and global cancel preserve independent state", async (t) => {
+  const input = await createInput();
+  t.after(() => input.dispose());
+  const keyA = { type: "key", code: "KeyA", down: true, repeat: false };
+  assert.equal(input.pushTouch({ type: "start", id: 1, position: [0, 0] }), false);
+  assert.deepEqual(input.readTouches(), { contacts: [], changes: [] });
+
+  input.push(focus);
+  input.push(keyA);
+  assert.equal(input.pushTouch(null), false);
+  assert.equal(input.pushTouch({ type: "start", id: 1.5, position: [0, 0] }), false);
+  assert.equal(input.pushTouch({ type: "start", id: 2147483648, position: [0, 0] }), false);
+  assert.equal(input.pushTouch({ type: "start", id: -2147483649, position: [0, 0] }), false);
+  assert.equal(input.pushTouch({ type: "start", id: Number.NaN, position: [0, 0] }), false);
+  assert.equal(input.pushTouch({ type: "start", id: 1, position: [Number.NaN, 0] }), false);
+  assert.equal(input.pushTouch({ type: "start", id: 1, position: [0, Number.POSITIVE_INFINITY] }), false);
+  assert.equal(input.pushTouch({ type: "move", id: 1, position: [0, 0, 0] }), false);
+  assert.equal(input.pushTouch({ type: "unknown", id: 1, position: [0, 0] }), false);
+  assert.deepEqual(input.readTouches(), { contacts: [], changes: [] });
+  assert.deepEqual(input.read().heldKeys, ["KeyA"]);
+
+  const startTen = { type: "start", id: 10, position: [5, 6] };
+  assert.equal(input.pushTouch(startTen), true);
+  input.readTouches();
+  assert.equal(input.pushTouch({ type: "start", id: 10, position: [9, 9] }), false);
+  assert.equal(input.pushTouch({ type: "move", id: 10, position: [5, 6] }), false);
+  assert.equal(input.pushTouch({ type: "move", id: 11, position: [1, 1] }), false);
+  assert.equal(input.pushTouch({ type: "end", id: 11 }), false);
+  assert.equal(input.pushTouch({ type: "cancel", id: 11 }), false);
+  assert.deepEqual(input.readTouches(), {
+    contacts: [{ id: 10, position: [5, 6] }], changes: [],
+  });
+  assert.equal(input.pushTouch({ type: "start", id: -2147483648, position: [0, 0] }), true);
+  assert.equal(input.pushTouch({ type: "cancel", id: -2147483648 }), true);
+  assert.equal(input.pushTouch({ type: "cancel", id: 10 }), true);
+  assert.deepEqual(input.readTouches().changes, [
+    { type: "start", id: -2147483648, position: [0, 0] },
+    { type: "cancel", id: -2147483648 },
+    { type: "cancel", id: 10 },
+  ]);
+
+  assert.equal(input.pushTouch({ type: "start", id: 1, position: [1, 2] }), true);
+  assert.equal(input.pushTouch({ type: "start", id: 2, position: [3, 4] }), true);
+  input.readTouches();
+  assert.equal(input.pushTouch({ type: "move", id: 1, position: [5, 6] }), true);
+  assert.equal(input.pushTouch({ type: "end", id: 2 }), true);
+  assert.equal(input.resetTouches(), true);
+  assert.deepEqual(input.readTouches(), {
+    contacts: [],
+    changes: [{ type: "end", id: 2 }, { type: "cancel", id: 1 }],
+  });
+  assert.equal(input.resetTouches(), false);
+  assert.deepEqual(input.read().heldKeys, ["KeyA"]);
+
+  assert.equal(input.pushTouch({ type: "start", id: 3, position: [7, 8] }), true);
+  input.readTouches();
+  assert.equal(input.pushTouch({ type: "move", id: 3, position: [8, 9] }), true);
+  assert.equal(input.resetPointer(), true);
+  assert.deepEqual(input.readTouches(), {
+    contacts: [], changes: [{ type: "cancel", id: 3 }],
+  });
+  assert.deepEqual(input.read().heldKeys, ["KeyA"]);
+
+  assert.equal(input.pushTouch({ type: "start", id: 4, position: [1, 1] }), true);
+  assert.equal(input.pushTouch({ type: "start", id: 5, position: [2, 2] }), true);
+  input.readTouches();
+  input.read();
+  assert.equal(input.push({ type: "focus", focused: false }), true);
+  assert.deepEqual(input.read(), {
+    focused: false, heldKeys: [], position: undefined, primaryDown: false,
+    changes: [{ type: "focus", focused: false }],
+  });
+  assert.deepEqual(input.readTouches(), {
+    contacts: [],
+    changes: [{ type: "cancel", id: 4 }, { type: "cancel", id: 5 }],
+  });
+  assert.equal(input.pushTouch({ type: "end", id: 4 }), false);
+  assert.deepEqual(input.readTouches(), { contacts: [], changes: [] });
+
+  assert.equal(input.push(focus), true);
+  assert.equal(input.push(keyA), true);
+  assert.equal(input.pushTouch({ type: "start", id: 6, position: [9, 9] }), true);
+  input.readTouches();
+  input.read();
+  assert.equal(input.push({ type: "cancel" }), true);
+  assert.deepEqual(input.read(), {
+    focused: true, heldKeys: [], position: undefined, primaryDown: false,
+    changes: [{ type: "cancel" }],
+  });
+  assert.deepEqual(input.readTouches(), {
+    contacts: [], changes: [{ type: "cancel", id: 6 }],
+  });
+
+  assert.equal(input.pushTouch({ type: "start", id: 7, position: [9, 9] }), true);
+  input.readTouches();
+  assert.equal(input.push({ type: "cancel" }), true);
+  assert.deepEqual(input.read().changes, [{ type: "cancel" }]);
+  assert.deepEqual(input.readTouches(), {
+    contacts: [], changes: [{ type: "cancel", id: 7 }],
+  });
+  assert.equal(input.push({ type: "cancel" }), false);
+});
+
 async function mountInputHost(t) {
   const input = await createInput();
   let rect = { left: 20, top: 90, width: 100.5, height: 50.5 };
