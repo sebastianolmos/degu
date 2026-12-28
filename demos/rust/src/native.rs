@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use degu_gfx::{CanvasMetrics, InputEvent, InputState, View, ViewError};
+use degu_gfx::{CanvasMetrics, InputEvent, InputState, TouchInputEvent, View, ViewError};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalSize},
@@ -44,6 +44,11 @@ pub(crate) trait NativeLesson {
     /// Whether window pointer events reach the normalized input state.
     fn accepts_pointer_input(&self) -> bool {
         true
+    }
+
+    /// Route mouse presses and drags through the touch channel as one contact.
+    fn uses_mouse_touch(&self) -> bool {
+        false
     }
 
     fn set_pixels_per_point(&mut self, _scale: f32) {}
@@ -122,6 +127,61 @@ impl ExtentOverride {
     }
 }
 
+const MOUSE_TOUCH_ID: i32 = -1;
+
+#[derive(Default)]
+struct MouseTouch {
+    active: bool,
+}
+
+impl MouseTouch {
+    fn down(&mut self, position: Option<[f64; 2]>) -> Option<TouchInputEvent> {
+        if self.active {
+            return None;
+        }
+        let position = position?;
+        self.active = true;
+        Some(TouchInputEvent::Start {
+            id: MOUSE_TOUCH_ID,
+            position,
+        })
+    }
+
+    fn moved(&mut self, position: Option<[f64; 2]>) -> Option<TouchInputEvent> {
+        if !self.active {
+            return None;
+        }
+        match position {
+            Some(position) => Some(TouchInputEvent::Move {
+                id: MOUSE_TOUCH_ID,
+                position,
+            }),
+            None => {
+                self.active = false;
+                Some(TouchInputEvent::Cancel { id: MOUSE_TOUCH_ID })
+            }
+        }
+    }
+
+    fn up(&mut self) -> Option<TouchInputEvent> {
+        self.active.then(|| {
+            self.active = false;
+            TouchInputEvent::End { id: MOUSE_TOUCH_ID }
+        })
+    }
+
+    fn cancel(&mut self) -> Option<TouchInputEvent> {
+        self.active.then(|| {
+            self.active = false;
+            TouchInputEvent::Cancel { id: MOUSE_TOUCH_ID }
+        })
+    }
+
+    fn reset(&mut self) {
+        self.active = false;
+    }
+}
+
 struct App {
     entry: &'static NativeEntry,
     wake: EventLoopProxy<()>,
@@ -136,6 +196,7 @@ struct NativeDemo {
     extent_override: ExtentOverride,
     drawable_size: PhysicalSize<u32>,
     cursor: Option<[f64; 2]>,
+    mouse_touch: MouseTouch,
     occluded: bool,
     suspended: bool,
     previous_frame: Option<Instant>,
@@ -171,6 +232,7 @@ impl NativeDemo {
             extent_override: ExtentOverride::default(),
             drawable_size: PhysicalSize::new(0, 0),
             cursor: None,
+            mouse_touch: MouseTouch::default(),
             occluded: false,
             suspended: false,
             previous_frame: None,
@@ -201,15 +263,32 @@ impl NativeDemo {
         }
     }
 
+    fn input_touch(&mut self, event: TouchInputEvent) {
+        if let Some(input) = self.lesson.input_state()
+            && input.push_touch(event)
+        {
+            self.window.request_redraw();
+        }
+    }
+
     fn set_input_focus(&mut self, focused: bool) {
+        if !focused {
+            self.mouse_touch.reset();
+        }
         self.input(InputEvent::Focus(focused));
     }
 
     fn reset_input_geometry(&mut self) {
         self.cursor = None;
+        self.mouse_touch.reset();
         if let Some(input) = self.lesson.input_state() {
             input.reset_pointer();
         }
+    }
+
+    fn pointer_at_cursor(&self) -> Option<[f64; 2]> {
+        let cursor = self.cursor?;
+        self.pointer_position(cursor)
     }
 
     fn pointer_position(&self, cursor: [f64; 2]) -> Option<[f64; 2]> {
@@ -464,12 +543,23 @@ impl ApplicationHandler for App {
                 demo.set_input_focus(!occluded && demo.window.has_focus());
             }
             WindowEvent::CursorMoved { position, .. } => {
-                if demo.lesson.accepts_pointer_input() {
+                if demo.lesson.uses_mouse_touch() {
+                    demo.cursor = Some([position.x, position.y]);
+                    let point = demo.pointer_at_cursor();
+                    if let Some(event) = demo.mouse_touch.moved(point) {
+                        demo.input_touch(event);
+                    }
+                } else if demo.lesson.accepts_pointer_input() {
                     demo.move_pointer([position.x, position.y]);
                 }
             }
             WindowEvent::CursorLeft { .. } => {
-                if demo.lesson.accepts_pointer_input() {
+                if demo.lesson.uses_mouse_touch() {
+                    demo.cursor = None;
+                    if let Some(event) = demo.mouse_touch.cancel() {
+                        demo.input_touch(event);
+                    }
+                } else if demo.lesson.accepts_pointer_input() {
                     demo.cursor = None;
                     demo.input(InputEvent::PointerLeft);
                 }
@@ -479,7 +569,17 @@ impl ApplicationHandler for App {
                 button: MouseButton::Left,
                 ..
             } => {
-                if demo.lesson.accepts_pointer_input() {
+                if demo.lesson.uses_mouse_touch() {
+                    let event = if state == ElementState::Pressed {
+                        let point = demo.pointer_at_cursor();
+                        demo.mouse_touch.down(point)
+                    } else {
+                        demo.mouse_touch.up()
+                    };
+                    if let Some(event) = event {
+                        demo.input_touch(event);
+                    }
+                } else if demo.lesson.accepts_pointer_input() {
                     demo.primary(state == ElementState::Pressed);
                 }
             }
@@ -585,6 +685,62 @@ mod tests {
                 Some((0.0, true))
             );
         }
+    }
+
+    #[test]
+    fn mouse_touch_maps_one_contact_and_preserves_held_keys() {
+        let mut mouse = MouseTouch::default();
+        assert_eq!(mouse.down(None), None);
+        assert_eq!(
+            mouse.down(Some([10.0, 20.0])),
+            Some(TouchInputEvent::Start {
+                id: MOUSE_TOUCH_ID,
+                position: [10.0, 20.0],
+            })
+        );
+        assert_eq!(mouse.down(Some([30.0, 40.0])), None);
+        assert_eq!(
+            mouse.moved(Some([12.0, 22.0])),
+            Some(TouchInputEvent::Move {
+                id: MOUSE_TOUCH_ID,
+                position: [12.0, 22.0],
+            })
+        );
+        assert_eq!(
+            mouse.moved(None),
+            Some(TouchInputEvent::Cancel { id: MOUSE_TOUCH_ID })
+        );
+        assert_eq!(mouse.moved(Some([1.0, 2.0])), None);
+        assert_eq!(mouse.up(), None);
+        mouse.reset();
+        assert_eq!(mouse.moved(Some([1.0, 2.0])), None);
+        assert!(mouse.down(Some([0.0, 0.0])).is_some());
+        assert_eq!(
+            mouse.up(),
+            Some(TouchInputEvent::End { id: MOUSE_TOUCH_ID })
+        );
+        assert_eq!(mouse.up(), None);
+        assert!(mouse.down(Some([0.0, 0.0])).is_some());
+        assert_eq!(
+            mouse.cancel(),
+            Some(TouchInputEvent::Cancel { id: MOUSE_TOUCH_ID })
+        );
+        assert_eq!(mouse.cancel(), None);
+
+        let mut input = InputState::default();
+        input.push(InputEvent::Focus(true));
+        input.push(InputEvent::Key {
+            code: "ArrowRight".into(),
+            down: true,
+            repeat: false,
+        });
+        assert!(input.push_touch(TouchInputEvent::Start {
+            id: MOUSE_TOUCH_ID,
+            position: [1.0, 2.0],
+        }));
+        assert!(input.push_touch(TouchInputEvent::Cancel { id: MOUSE_TOUCH_ID }));
+        assert!(input.key_down("ArrowRight"));
+        assert_eq!(input.touches().count(), 0);
     }
 
     #[test]

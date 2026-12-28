@@ -2992,6 +2992,12 @@ async function verifyConcurrentTouches(gpu, {
     buttons: type === "pointerup" || type === "pointercancel" ? 0 : 1,
     clientX: rect.left + x, clientY: rect.top + y, ...extra,
   });
+  const mouse = (type, x, y, extra = {}) => emit(canvas, type, {
+    isPrimary: true, pointerType: "mouse", pointerId: 7,
+    button: type === "pointermove" ? -1 : 0,
+    buttons: type === "pointerup" ? 0 : 1,
+    clientX: rect.left + x, clientY: rect.top + y, ...extra,
+  });
   const key = (type, code, repeat = false) => emit(canvas, type, {
     code, key: code === "Space" ? " " : code === "KeyM" ? "m" : code, repeat,
   });
@@ -3111,6 +3117,37 @@ async function verifyConcurrentTouches(gpu, {
   nearColor(uploaded[65].color, palette.knob, "idle knob color");
   nearArray(uploaded[130].position, [408, 68], "idle button");
   nearColor(uploaded[130].color, palette.button, "idle button color");
+
+  // A mouse acts as one contact on desktop and never clears held keyboard keys.
+  mouse("pointerdown", 72, 202);
+  mouse("pointermove", 112, 202);
+  checkFrame(render(), { visible: true, direction: [1, 0], action: false, label: "mouse joystick" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: true, button: false, dx: 1, dy: 0, action: false,
+  }));
+  assert.deepEqual(captured(), [7]);
+  mouse("pointerup", 112, 202);
+  checkFrame(render(), { visible: true, direction: [0, 0], action: false, label: "mouse released" });
+  assert.deepEqual(captured(), []);
+  mouse("pointerdown", 408, 202);
+  checkFrame(render(), { visible: true, direction: [0, 0], action: true, label: "mouse button" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: false, button: true, dx: 0, dy: 0, action: true,
+  }));
+  mouse("pointerup", 408, 202);
+  render();
+  key("keydown", "Space");
+  mouse("pointerdown", 72, 202);
+  mouse("pointermove", 112, 202);
+  checkFrame(render(), { visible: true, direction: [1, 0], action: true, label: "mouse with Space" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: true, button: false, dx: 1, dy: 0, action: true,
+  }));
+  mouse("pointerleave", 112, 202);
+  checkFrame(render(), { visible: true, direction: [0, 0], action: true, label: "mouse leave keeps Space" });
+  key("keyup", "Space");
+  render();
+  assert.equal(state(), initialTarget);
 
   // Rest contact in the dead zone, then cardinal and diagonal directions.
   pointer("pointerdown", 11, 72, 202);

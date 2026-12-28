@@ -460,7 +460,7 @@ test("touch host captures each pointer independently and releases it on every te
   host.touch("pointerup", 17, 50.25, 25.25, { isPrimary: false });
   input.readTouches();
 
-  // Hiding releases only touch captures and resets only the touch channel.
+  // Hiding releases every contact capture and resets only the touch channel.
   canvas.focus();
   emit(canvas, "keydown", { code: "ShiftLeft", repeat: false });
   host.pointer("pointerdown");
@@ -469,17 +469,21 @@ test("touch host captures each pointer independently and releases it on every te
   input.read();
   input.readTouches();
   assert.equal(host.releaseTouches(), true);
-  assert.deepEqual(host.capturedPointers(), [7]);
+  assert.deepEqual(host.capturedPointers(), []);
   assert.deepEqual(input.readTouches(), {
     contacts: [],
-    changes: [{ type: "cancel", id: 18 }, { type: "cancel", id: 19 }],
+    changes: [
+      { type: "cancel", id: 7 },
+      { type: "cancel", id: 18 },
+      { type: "cancel", id: 19 },
+    ],
   });
   assert.ok(input.read().heldKeys.includes("ShiftLeft"));
-  assert.equal(input.read().primaryDown, true);
+  assert.equal(input.read().primaryDown, false);
   host.touch("pointerup", 18, 50.25, 25.25, { isPrimary: false });
   assert.deepEqual(input.readTouches().changes, []);
   host.touch("pointerdown", 20, 50.25, 25.25, { isPrimary: false });
-  assert.deepEqual(host.capturedPointers(), [7, 20]);
+  assert.deepEqual(host.capturedPointers(), [20]);
   assert.deepEqual(input.readTouches().changes.map((event) => [event.type, event.id]), [
     ["start", 20],
   ]);
@@ -488,6 +492,58 @@ test("touch host captures each pointer independently and releases it on every te
   emit(canvas, "keyup", { code: "ShiftLeft", repeat: false });
   input.read();
   input.readTouches();
+});
+
+test("touch-enabled host maps mouse as one contact without cancelling held keys", async (t) => {
+  const host = await mountInputHost(t, { touch: true });
+  const { canvas, input, pointer } = host;
+  host.draw();
+  canvas.focus();
+  emit(canvas, "keydown", { code: "ArrowRight", repeat: false });
+  input.read();
+
+  pointer("pointerdown", { button: 2 });
+  assert.equal(host.captured(), undefined);
+  assert.deepEqual(input.readTouches().changes, []);
+  pointer("pointerdown");
+  assert.equal(host.captured(), 7);
+  assert.deepEqual(input.readTouches(), {
+    contacts: [{ id: 7, position: [75.5, 38] }],
+    changes: [{ type: "start", id: 7, position: [75.5, 38] }],
+  });
+  assert.deepEqual(input.read(), {
+    focused: true, heldKeys: ["ArrowRight"], position: undefined, primaryDown: false,
+    changes: [],
+  });
+  pointer("pointermove", { clientX: 71 });
+  assert.deepEqual(input.readTouches().changes.map((event) => [event.type, event.id]), [
+    ["move", 7],
+  ]);
+  assert.ok(input.read().heldKeys.includes("ArrowRight"));
+  pointer("pointerleave");
+  assert.equal(host.captured(), undefined);
+  assert.deepEqual(input.readTouches(), {
+    contacts: [], changes: [{ type: "cancel", id: 7 }],
+  });
+  assert.ok(input.read().heldKeys.includes("ArrowRight"));
+
+  pointer("pointerdown");
+  input.readTouches();
+  pointer("pointermove", { clientX: -20 });
+  assert.equal(host.captured(), undefined);
+  assert.deepEqual(input.readTouches(), {
+    contacts: [], changes: [{ type: "cancel", id: 7 }],
+  });
+  assert.ok(input.read().heldKeys.includes("ArrowRight"));
+
+  pointer("pointerdown");
+  pointer("pointerup");
+  assert.deepEqual(input.readTouches().changes.map((event) => [event.type, event.id]), [
+    ["start", 7], ["end", 7],
+  ]);
+  assert.ok(input.read().heldKeys.includes("ArrowRight"));
+  emit(canvas, "keyup", { code: "ArrowRight", repeat: false });
+  input.read();
 });
 
 test("touch host requires fresh touches after focus, geometry, density, resize and suspension changes", async (t) => {

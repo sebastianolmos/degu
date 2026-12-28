@@ -69,6 +69,10 @@ impl NativeLesson for NativeConcurrent {
         false
     }
 
+    fn uses_mouse_touch(&self) -> bool {
+        true
+    }
+
     fn initial_title(&self) -> Option<String> {
         Some(self.title.clone())
     }

@@ -1,30 +1,24 @@
 # Current state
 
-**Last verified** · 024 [Grayscale transition](../demos/checklists/grayscale-transition.md).
-On 2026-12-27, the developer confirmed the checklist for native Rust, gallery
-Rust/Wasm and TypeScript, and standalone Rust/Wasm.
+**Last verified** · 025 [Concurrent touches](../demos/checklists/concurrent-touches.md).
+On 2026-12-28, the developer confirmed the checklist for native Rust, gallery
+Rust/Wasm and TypeScript, and standalone Rust/Wasm, including two-finger
+multitouch on a phone and desktop mouse input.
 
-**Previous acceptance** · On 2026-12-27, the developer confirmed 022 [Scrolling layers](../demos/checklists/scrolling-layers.md) for native Rust, gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm; its later debug-camera extension awaits manual confirmation in [pending checks](verification/pending.md). On 2026-12-27, the developer confirmed 021 [Atlas playback](../demos/checklists/atlas-playback.md) and 020 [Fragment lab](../demos/checklists/fragment-lab.md); on 2026-12-26, 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
+**Previous acceptance** · On 2026-12-27, the developer confirmed 024 [Grayscale transition](../demos/checklists/grayscale-transition.md) for native Rust, gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm. On 2026-12-27, the developer confirmed 022 [Scrolling layers](../demos/checklists/scrolling-layers.md) for native Rust, gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm; its later debug-camera extension awaits manual confirmation in [pending checks](verification/pending.md). On 2026-12-27, the developer confirmed 021 [Atlas playback](../demos/checklists/atlas-playback.md) and 020 [Fragment lab](../demos/checklists/fragment-lab.md); on 2026-12-26, 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 
-**Latest implementation** · 024 [Grayscale transition](../demos/checklists/grayscale-transition.md)
+**Latest implementation** · 025 [Concurrent touches](../demos/checklists/concurrent-touches.md)
 is integrated in native Rust, gallery Rust/Wasm and TypeScript, and standalone
-Rust/Wasm. A 480 × 270 color landscape scrolls sky, hills and vegetation at 12,
-36 and 72 units/s with one 6 fps linear-filtered degu between hills and
-vegetation, three fixed HUD indicators and a 192 × 32 banner that stays below
-the frame until played. The shared data defines one accumulated simulation
-second, banner entry in the first 0.25 s to a 20-unit bottom margin, 4-unit
-one-second oscillation, cyan and magenta stripes and 0–100% controls. World,
-degu and HUD share one grayscale group and the banner uses a second group at
-zero; **Play transition** / **G** starts or repeats at 0% while keeping
-landscape and atlas phases, **Pause / Resume** / **Space** freezes everything,
-**Grayscale** pauses and fixes the matching banner pose while keeping world
-phases, and **Reset** / **R** restores initial phases and ready state. The
-common panel shows percentage and Ready/Running/Paused/Complete, announces
-completion once per playback and supports keyboard and pointer. TypeScript
-loads the five shared PNGs once per view with cancelable requests and retry on
-reopen; the Rust scene embeds the same PNGs. Automated checks passed and the
-developer confirmed the manual checklist for native Rust, gallery Rust/Wasm and
-TypeScript, and standalone Rust/Wasm.
+Rust/Wasm. The lesson configures the shared virtual gamepad over a 480 × 270
+board, combines joystick and action values with arrows and **Space**, moves a
+marker up to 64 units and shows an action ring. Two fingers or the desktop mouse
+can hold or drag each control independently; **M** or the panel hides the
+gamepad, releases contact captures and requires fresh presses, while held keys
+continue. The shared host captures touches per `pointerId`, routes mouse input
+as one contact only for this lesson, and preserves earlier lessons' delivery.
+Automated checks passed and the developer confirmed the manual checklist on
+2026-12-28 for native Rust, gallery Rust/Wasm and TypeScript, and standalone
+Rust/Wasm.
 
 **023 Collision circles · Block 1** · Rust and TypeScript expose ordered,
 application-supplied 2D collider overlays through
@@ -251,7 +245,7 @@ and virtual gamepad tests, the full workspace suite (89 demo tests, 50 active
 `degu-gfx` tests with 20 ignored readbacks, seven doctests), root TypeScript type
 checking and the isolated package rehearsal (12 tests, reused target, 48.9 s,
 including the installed Rust and TypeScript gamepad contracts) passed. Block 3
-remains pending authorization.
+followed with the lesson integration.
 
 **025 Concurrent touches · Block 3** · The shared
 [`concurrent-touches.json`](../demos/shared/concurrent-touches.json) defines the
@@ -260,8 +254,9 @@ in [`concurrent_touches`](../demos/rust/src/scenes/concurrent_touches/mod.rs)
 and independent [TypeScript scene](../demos/typescript/src/scenes/concurrent-touches.ts)
 configure the public virtual gamepad, forward touch changes and combine them
 with arrow/Space precedence to place the marker and show the action ring. The
-Rust scene adds native keyboard-only delivery without accidental pointer
-cancellation, a browser adapter with touch bindings and a native title readout.
+Rust scene adds native keyboard and mouse-contact delivery without accidental
+pointer cancellation, a browser adapter with touch bindings and a native title
+readout.
 The common [panel](../demos/rust/web/lessons/concurrent-touches.mjs) supplies
 visibility and focus controls, instructions, a non-live accessible readout and
 visibility-only announcements. The [canvas host](../demos/rust/web/canvas-input.mjs)
@@ -273,7 +268,7 @@ channel. `touch-action: none` applies only to the visible
 browser registries, package export, gallery loader and standalone page include
 `concurrent-touches`. The
 [checklist](../demos/checklists/concurrent-touches.md) records launch,
-controls, expected results and pending manual checks.
+controls, expected results and the confirmed manual checks.
 
 **025 block 3 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
 3.13.5, working tree based on `4668280`. Formatting, the full workspace suite
@@ -290,9 +285,31 @@ precedence, **M** during keyboard action, panel visibility, stale and fresh
 touches, focus control, zero size and remount. Targeted direct-link regressions
 for Input recovery, Two samplers and Concurrent touches also passed. Library,
 bridge and package inputs remained unchanged from block 2, so its 20 native GPU
-readbacks and 12-test isolated package rehearsal remain applicable. Manual
-checks for native, gallery clients, standalone and physical multitouch are
-pending in [pending checks](verification/pending.md).
+readbacks and 12-test isolated package rehearsal remain applicable. The
+developer confirmed the manual checklist on 2026-12-28 for native Rust, gallery
+Rust/Wasm and TypeScript, and standalone Rust/Wasm.
+
+**025 Concurrent touches · Mouse follow-up** · On desktop the primary mouse now
+acts as one additional contact for this lesson in both gallery modes, the
+standalone Rust/Wasm page and native Rust. A touch-enabled web panel routes
+mouse presses and drags through the same per-pointer capture and touch channel,
+so the joystick and Action work with a mouse and pointer exit cancels only that
+contact. Native Rust maps mouse down, move, up, exit and reset through a
+single `MOUSE_TOUCH_ID` touch contact without sending primary-pointer events
+that could clear held keys; earlier lessons keep their default pointer delivery.
+The developer confirmed the full manual checklist on 2026-12-28, including
+desktop mouse input and two-finger use on a physical phone.
+
+**025 mouse follow-up verification** · Windows, Rust 1.100.1, Node 26.13.1 and
+Python 3.13.5. Formatting, the full workspace suite (94 demo tests including the
+native mouse-touch/keyboard test, 50 active `degu-gfx` tests with 20 ignored
+readbacks, and seven doctests), workspace Clippy all targets, eight host/input
+tests, three targeted direct-link regressions and `npm.cmd run verify:web` with
+all 121 gallery tests passed. The direct-link regression covers mouse joystick
+and button input on all three web routes, including mouse input while
+**Space** is held. Library, bridge, package and GPU readback inputs remain
+unchanged, so block 2's 20 native readbacks and 12-test isolated package
+rehearsal remain applicable.
 
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend

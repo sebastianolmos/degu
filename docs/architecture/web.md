@@ -52,11 +52,16 @@ failed capture leaves other captures untouched. `pointerup` sends a local end,
 while `pointercancel`, `lostpointercapture`, pointer exit and leaving the canvas
 send only that identifier's cancellation. Blur, visibility and mapping changes
 release touch captures without disturbing earlier lessons that do not opt in.
+In a touch-enabled panel the primary mouse pointer is routed through the same
+channel as one additional contact, so PC users can drag the joystick or hold
+Action and mouse movement never cancels held keys through the primary-pointer
+path; panels that do not opt in keep the original mouse capture behavior.
 When the panel hides the gamepad it calls the host's `releaseTouches`, which
-releases only touch captures and resets only the touch channel, preserving the
-mouse capture and keyboard state. The concurrent-touches panel toggles
+releases only touch and mouse-contact captures and resets only the touch
+channel, preserving the keyboard state. The concurrent-touches panel toggles
 `data-gamepad-visible` on its canvas so `touch-action: none` applies only to
-that visible canvas.
+that visible canvas. Native Rust mirrors the mouse-as-contact mapping for this
+lesson through its touch channel without changing earlier lessons.
 
 The gallery lesson layout also exposes an accessible vertical separator to
 resize the panel width; the shared textarea highlighter wraps its content to

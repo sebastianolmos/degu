@@ -80,9 +80,14 @@ export function bindCanvasInput(canvas, sink, measure, { options, update, touch 
       ? point : undefined;
   }
 
+  function isContactPointer(event) {
+    return event.pointerType === "touch" || (touch && event.pointerType === "mouse");
+  }
+
   function touchPointer(event, action) {
     const pointerId = event.pointerId;
     if (action === "down") {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
       const metrics = sync();
       if (touches.has(pointerId)) return;
       const point = position(event, metrics);
@@ -108,12 +113,13 @@ export function bindCanvasInput(canvas, sink, measure, { options, update, touch 
       }
       sink.pushTouch({ type: "move", id: pointerId, position: point });
     } else if (action === "up") {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
       finishTouch(pointerId, "end");
     }
   }
 
   function pointer(event, action) {
-    if (event.pointerType === "touch") {
+    if (isContactPointer(event)) {
       if (!touch) return;
       update(() => touchPointer(event, action));
       return;
@@ -170,7 +176,7 @@ export function bindCanvasInput(canvas, sink, measure, { options, update, touch 
   canvas.addEventListener("pointerup", (event) => pointer(event, "up"), options);
   for (const name of ["pointercancel", "lostpointercapture"]) {
     listen(canvas, name, (event) => {
-      if (event.pointerType === "touch") {
+      if (isContactPointer(event)) {
         if (touch) finishTouch(event.pointerId, "cancel", name !== "lostpointercapture");
         return;
       }
@@ -178,7 +184,7 @@ export function bindCanvasInput(canvas, sink, measure, { options, update, touch 
     });
   }
   listen(canvas, "pointerleave", (event) => {
-    if (event.pointerType === "touch") {
+    if (isContactPointer(event)) {
       if (touch && touches.has(event.pointerId)) finishTouch(event.pointerId, "cancel");
       return;
     }
@@ -187,7 +193,7 @@ export function bindCanvasInput(canvas, sink, measure, { options, update, touch 
     else if (event.pointerId === capture && !canvas.hasPointerCapture(capture)) cancel();
   });
   listen(canvas, "pointerout", (event) => {
-    if (event.pointerType === "touch" && touch && touches.has(event.pointerId)) {
+    if (isContactPointer(event) && touch && touches.has(event.pointerId)) {
       finishTouch(event.pointerId, "cancel");
     }
   });
