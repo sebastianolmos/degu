@@ -19,6 +19,7 @@ mod transform_2d;
 mod triangle;
 mod vertex_color;
 mod view;
+mod virtual_gamepad;
 
 pub use camera_2d::{Camera2d, CameraFrame2d, PixelRect};
 pub use collider_overlay_2d::ColliderOverlay2d;
@@ -47,3 +48,6 @@ pub use transform_2d::Transform2d;
 pub use triangle::{Triangle, TriangleVertex};
 pub use vertex_color::TriangleDisplay;
 pub use view::{View, ViewError};
+pub use virtual_gamepad::{
+    VirtualGamepadColor, VirtualGamepadConfig, VirtualGamepadPalette, VirtualGamepadState,
+};

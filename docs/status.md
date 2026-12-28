@@ -221,6 +221,38 @@ real-Wasm touch-channel regressions) passed. No GPU evidence was needed for
 this CPU-only input block; the input regression preserves existing focus,
 mouse-capture and key-recovery coverage. Block 2 remains pending authorization.
 
+**025 Concurrent touches · Block 2** · Rust adds `VirtualGamepadConfig`,
+`VirtualGamepadPalette`, `VirtualGamepadColor`, `VirtualGamepadState` and the
+optional per-view `View::set_virtual_gamepad`, `set_virtual_gamepad_visible`
+and `update_virtual_gamepad`; TypeScript exposes the same operations as
+`setVirtualGamepad`, `setVirtualGamepadVisible` and `updateVirtualGamepad` on
+the view returned by `createView`, with `INVALID_VIRTUAL_GAMEPAD_CONFIG` for
+rejected configurations. The logical top-left board is fitted by `Camera2d`
+independently of the game camera; contacts map through the same frame and draw
+base, knob and button disks through a dedicated collider-overlay channel clipped
+to the fitted board after scene, sprites, colliders, axes and guides and before
+the controls panel. Ownership is acquired only on a contact start inside a free
+initial zone and held until that ID ends or cancels; moves update the joystick
+with linear dead-zone remapping, saturation at the edge and Y-up output, while
+the button stays down until its owner ends. Hiding, removing, valid replacement
+and empty drawables neutralize contacts and values and require fresh starts;
+invalid configurations are rejected atomically. Moving, pressing and hiding
+reuse prepared pipelines and buffers. See the
+[public contract](api/contract.md#virtual-gamepad--025) and
+[paired examples](api/examples.md#virtual-gamepad--025).
+
+**025 block 2 verification** · Windows, Rust 1.100.1, Node 26.13.1 and Python
+3.13.5, working tree based on `5daee48`. Formatting, seven CPU
+`virtual_gamepad` tests, all 20 native GPU readbacks with `--features controls`
+on Intel UHD Graphics 630 with DX12 including
+`samples_virtual_gamepad_with_board_clip_order_and_existing_layers`, Wasm
+Clippy, the rebuilt bridge Wasm, the core build, eight real-Wasm gallery input
+and virtual gamepad tests, the full workspace suite (89 demo tests, 50 active
+`degu-gfx` tests with 20 ignored readbacks, seven doctests), root TypeScript type
+checking and the isolated package rehearsal (12 tests, reused target, 48.9 s,
+including the installed Rust and TypeScript gamepad contracts) passed. Block 3
+remains pending authorization.
+
 **018 Texture pair · Block 1** · Rust and TypeScript expose an opaque
 two-sampler main material with independent sRGB slots, typed split and blend
 parameters, existing texture errors plus `InvalidTexturePairParameters` /

@@ -11,12 +11,13 @@ use crate::{
     FragmentMaterialPrepared, FragmentMaterialResult, IndexedMesh, Inspection2d, MeshId, PixelRect,
     PlacementId, TextureColorSpace, TextureImage, TextureLoad, TexturePairParameters,
     TextureSampling, TextureSlot, TexturedMesh, Transform2d, Triangle, TriangleDisplay,
-    UvDistortionParameters,
+    UvDistortionParameters, VirtualGamepadConfig, VirtualGamepadState,
     collider_overlay_2d::ColliderOverlay2dDraw,
     inspection_2d::InspectionDraw,
     shared_draws::SharedDraws,
     sprites::{Sprite2d, SpriteDraw2d, SpriteGroup2d, SpriteImageId, Sprites},
     vertex_color::{VertexColorDraw, VertexColorPipelines},
+    virtual_gamepad::VirtualGamepad,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -48,6 +49,10 @@ pub enum ViewError {
         "Collider overlays require a finite transform, at most 256 entries, positive finite float32 sizes or radii with finite extents, finite centers, and linear RGBA components in [0, 1]"
     )]
     InvalidColliderOverlay2d,
+    #[error(
+        "A virtual gamepad requires a finite positive board, positive radii with a positive knob below the joystick radius, a dead zone in [0, joystick radius), linear RGBA colors in [0, 1], touch zones inside the board and disjoint initial zones"
+    )]
+    InvalidVirtualGamepadConfig,
     #[error(
         "A circle requires at least three sides, finite radii with 0 <= inner radius < radius, and RGB in [0, 1]"
     )]
@@ -184,6 +189,7 @@ pub struct View {
     geometry: VertexColorDraw,
     inspection: InspectionDraw,
     collider_overlays: ColliderOverlay2dDraw,
+    virtual_gamepad: VirtualGamepad,
     guides: VertexColorDraw,
     shared_draws: SharedDraws,
     sprites: Sprites,
@@ -286,6 +292,7 @@ impl View {
             geometry: VertexColorDraw::default(),
             inspection: InspectionDraw::default(),
             collider_overlays: ColliderOverlay2dDraw::default(),
+            virtual_gamepad: VirtualGamepad::default(),
             guides: VertexColorDraw::default(),
             shared_draws: SharedDraws::default(),
             sprites: Sprites::default(),
@@ -300,7 +307,12 @@ impl View {
     /// Set the physical pixel dimensions. Either zero dimension suspends acquisition.
     pub fn resize(&mut self, width: u32, height: u32) {
         let limit = self.device.limits().max_texture_dimension_2d;
-        self.size.resize(width.min(limit), height.min(limit));
+        let width = width.min(limit);
+        let height = height.min(limit);
+        if width == 0 || height == 0 {
+            self.virtual_gamepad.neutralize();
+        }
+        self.size.resize(width, height);
     }
 
     /// Physical extent for the next draw, including the device's size limit.
@@ -708,6 +720,73 @@ impl View {
         self.collider_overlays.set(world_to_clip, overlays)
     }
 
+    /// Configure or remove the optional virtual gamepad for this view.
+    ///
+    /// The board and controls use logical top-left coordinates fitted uniformly
+    /// to the drawable, independently of the game camera. A valid configuration
+    /// starts visible when first attached, neutralizes any active contacts and is
+    /// drawn after the scene, sprites, collider overlays and guides but before the
+    /// controls panel, clipped to its own fitted board. An invalid configuration
+    /// reports [`ViewError::InvalidVirtualGamepadConfig`] and preserves drawing,
+    /// configuration and values. Pass `None` to remove it.
+    ///
+    /// ```
+    /// use degu_gfx::{
+    ///     View, ViewError, VirtualGamepadConfig, VirtualGamepadPalette,
+    /// };
+    ///
+    /// fn attach(view: &mut View) -> Result<(), ViewError> {
+    ///     let config = VirtualGamepadConfig {
+    ///         board_size: [480.0, 270.0],
+    ///         joystick_center: [72.0, 202.0],
+    ///         joystick_radius: 40.0,
+    ///         knob_radius: 18.0,
+    ///         dead_zone: 6.0,
+    ///         button_center: [408.0, 202.0],
+    ///         button_radius: 36.0,
+    ///         palette: VirtualGamepadPalette {
+    ///             base: [0.1, 0.14, 0.18, 1.0],
+    ///             knob: [0.75, 0.8, 0.85, 1.0],
+    ///             knob_active: [0.2, 0.75, 1.0, 1.0],
+    ///             button: [0.2, 0.55, 0.35, 1.0],
+    ///             button_active: [1.0, 0.55, 0.15, 1.0],
+    ///         },
+    ///     };
+    ///     view.set_virtual_gamepad(Some(config))
+    /// }
+    /// ```
+    pub fn set_virtual_gamepad(
+        &mut self,
+        config: Option<VirtualGamepadConfig>,
+    ) -> Result<(), ViewError> {
+        self.virtual_gamepad.set_config(config)
+    }
+
+    /// Show or hide the virtual gamepad. Hiding removes its drawing and
+    /// neutralizes active contacts; showing it again starts at rest. A rejected
+    /// configuration is not affected by this flag.
+    pub fn set_virtual_gamepad_visible(&mut self, visible: bool) {
+        self.virtual_gamepad.set_visible(visible);
+    }
+
+    /// Apply accepted touch changes in order and return the effective gamepad values.
+    ///
+    /// Contacts acquire a free control only when a start falls inside its initial
+    /// touch zone. An owner retains its control until that identifier ends or is
+    /// cancelled. The direction uses X right and Y up with length at most 1; the
+    /// dead zone remaps the remaining radius linearly and saturates beyond the
+    /// edge. Invalid positions, duplicate starts, inactive moves and unknown
+    /// terminals are ignored. Hidden gamepads, removed configurations and empty
+    /// drawables neutralize contacts and return a neutral state. Touch changes
+    /// come from [`crate::InputState::take_touch_changes`] or the facade's
+    /// `readTouches`.
+    pub fn update_virtual_gamepad(
+        &mut self,
+        changes: &[crate::TouchInputEvent],
+    ) -> VirtualGamepadState {
+        self.virtual_gamepad.update(changes, self.drawable_size())
+    }
+
     /// Select the main geometry display. The default is filled.
     pub fn set_triangle_display(&mut self, display: TriangleDisplay) {
         self.geometry_display = display;
@@ -838,6 +917,7 @@ impl View {
             || self.sprites.has_draws()
             || self.inspection.has_draws(has_geometry)
             || self.collider_overlays.has_draws()
+            || self.virtual_gamepad.is_active()
         {
             let pipelines = self
                 .pipelines
@@ -860,6 +940,18 @@ impl View {
             self.inspection
                 .prepare(&self.device, &self.queue, pipelines, format, has_geometry);
         }
+        let drawable = self.drawable_size();
+        let gamepad_clip = if let Some(pipelines) = &self.pipelines {
+            self.virtual_gamepad.prepare(
+                &self.device,
+                &self.queue,
+                &pipelines.bindings,
+                format,
+                drawable,
+            )
+        } else {
+            None
+        };
         let color = self.clear_color;
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(format),
@@ -899,6 +991,10 @@ impl View {
                 }
             }
             self.guides.draw(&mut pass, pipelines);
+            if let Some(clip) = gamepad_clip {
+                pass.set_scissor_rect(clip.origin[0], clip.origin[1], clip.size[0], clip.size[1]);
+                self.virtual_gamepad.draw(&mut pass);
+            }
         }
         drop(pass);
 

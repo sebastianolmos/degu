@@ -102,6 +102,83 @@ function recordWebGpu(canvas, events) {
   });
 }
 
+function recordVirtualGamepadWebGpu(canvas, events) {
+  const pass = {
+    setScissorRect(...rect) {
+      events.push(["scissor", ...rect]);
+    },
+    setPipeline(pipeline) {
+      events.push(["pipeline", pipeline.topology]);
+    },
+    setVertexBuffer(_slot, buffer) {
+      assert.equal(buffer.label, "Collider overlay vertices");
+    },
+    setBindGroup(slot, group) {
+      assert.equal(slot, 0);
+      assert.equal(group.entries[0].resource.buffer.label, "2D transform");
+    },
+    setIndexBuffer(buffer, format) {
+      assert.equal(buffer.label, "Collider overlay indices");
+      assert.equal(format, "uint32");
+    },
+    drawIndexed(count) {
+      events.push(["drawIndexed", count]);
+    },
+    end() {},
+  };
+  const device = {
+    queue: {
+      writeBuffer() {},
+      writeTexture() {},
+      submit() {
+        events.push(["submit"]);
+      },
+    },
+    limits: { maxTextureDimension2D: 8192, maxBufferSize: 268435456 },
+    lost: new Promise(() => {}),
+    createBuffer: ({ label, size, mappedAtCreation }) => ({
+      label, size,
+      ...(mappedAtCreation ? { getMappedRange: () => new ArrayBuffer(size), unmap() {} } : {}),
+    }),
+    createTexture: ({ label }) => ({ label, createView: () => ({}), destroy() {} }),
+    createBindGroupLayout: (descriptor) => descriptor,
+    createBindGroup: (descriptor) => descriptor,
+    createPipelineLayout: (descriptor) => descriptor,
+    createShaderModule: ({ label, code }) => ({ label, code }),
+    createRenderPipeline: ({ primitive, label }) => ({ topology: primitive.topology, label }),
+    createCommandEncoder: () => ({
+      label: "",
+      beginRenderPass({ label, colorAttachments: [attachment] }) {
+        if (label === "Controls") {
+          return {
+            setViewport() {}, setPipeline() {}, setBindGroup() {}, setScissorRect() {},
+            setVertexBuffer() {}, setIndexBuffer() {}, end() {}, drawIndexed() {},
+          };
+        }
+        const { r, g, b, a } = attachment.clearValue;
+        for (const channel of [r, g, b]) assert.ok(Math.abs(channel - 0.02) < 0.000001);
+        assert.equal(a, 1);
+        events.push(["clear"]);
+        return pass;
+      },
+      finish: () => ({}),
+    }),
+  };
+  canvas.getContext = () => ({
+    configure() {},
+    getCurrentTexture: () => ({ createView: () => ({}) }),
+  });
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      gpu: {
+        requestAdapter: async () => ({ requestDevice: async () => device }),
+        getPreferredCanvasFormat: () => "rgba8unorm",
+      },
+    },
+  });
+}
+
 test("the installed ESM entry reports a missing WebGPU API", async () => {
   await assert.rejects(createView({}, [0, 0, 0, 1]),
     (error) => error instanceof DeguError && error.code === "GPU_UNAVAILABLE");
@@ -301,6 +378,67 @@ test("the installed facade exposes the collider overlay contract", async (t) => 
     assert.throws(() => view.setColliderOverlays2d(transform, overlays),
       (error) => error instanceof DeguError && error.code === "INVALID_COLLIDER_OVERLAY_2D");
   }
+});
+
+test("the installed facade exposes the virtual gamepad contract", async (t) => {
+  const canvas = {};
+  const events = [];
+  globalThis.Window = class Window {};
+  globalThis.document = {};
+  recordVirtualGamepadWebGpu(canvas, events);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.match(new URL(url).pathname, /node_modules\/@degu-gfx\/core\/dist\/wasm\/degu_web_bg\.wasm$/);
+    return new Response(await readFile(url), { headers: { "Content-Type": "application/wasm" } });
+  });
+  const view = await createView(canvas, [0.02, 0.02, 0.02, 1]);
+  t.after(() => view.dispose());
+  const config = {
+    boardSize: [480, 270],
+    joystickCenter: [72, 202],
+    joystickRadius: 40,
+    knobRadius: 18,
+    deadZone: 6,
+    buttonCenter: [408, 202],
+    buttonRadius: 36,
+    palette: {
+      base: [0.1, 0.14, 0.18, 1],
+      knob: [0.75, 0.8, 0.85, 1],
+      knobActive: [0.2, 0.75, 1, 1],
+      button: [0.2, 0.55, 0.35, 1],
+      buttonActive: [1, 0.55, 0.15, 1],
+    },
+  };
+  view.resize(480, 270);
+  view.setVirtualGamepad(config);
+  const active = view.updateVirtualGamepad([
+    { type: "start", id: 1, position: [112, 202] },
+    { type: "start", id: 2, position: [408, 202] },
+  ]);
+  assert.ok(Math.abs(active.direction[0] - 1) < 1e-5 && Math.abs(active.direction[1]) < 1e-5);
+  assert.equal(active.buttonDown, true);
+  view.draw();
+  assert.deepEqual(events.filter((event) => event[0] === "drawIndexed"), [
+    ["drawIndexed", 192], ["drawIndexed", 192], ["drawIndexed", 192],
+  ]);
+  assert.deepEqual(events.filter((event) => event[0] === "scissor").at(-1),
+    ["scissor", 0, 0, 480, 270]);
+  assert.throws(() => view.setVirtualGamepad({ ...config, boardSize: [0, 270] }),
+    (cause) => cause instanceof DeguError && cause.code === "INVALID_VIRTUAL_GAMEPAD_CONFIG");
+  const cancelled = view.updateVirtualGamepad([{ type: "cancel", id: 2 }]);
+  assert.equal(cancelled.buttonDown, false);
+  assert.ok(Math.abs(cancelled.direction[0] - 1) < 1e-5);
+  view.setVirtualGamepadVisible(false);
+  assert.deepEqual(view.updateVirtualGamepad([{ type: "move", id: 1, position: [112, 202] }]), {
+    direction: [0, 0], buttonDown: false,
+  });
+  const draws = events.filter((event) => event[0] === "drawIndexed").length;
+  view.draw();
+  assert.equal(events.filter((event) => event[0] === "drawIndexed").length, draws);
+  view.setVirtualGamepadVisible(true);
+  assert.ok(Math.abs(view.updateVirtualGamepad([
+    { type: "start", id: 3, position: [112, 202] },
+  ]).direction[0] - 1) < 1e-5);
+  view.setVirtualGamepad(null);
 });
 
 test("the installed time stepper advances without WebGPU and discards paused time", async (t) => {
