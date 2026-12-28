@@ -7,7 +7,8 @@ use degu_gfx::{
     QuadDiagonal, Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteGroup2d, SpriteImageId,
     TextureAddress, TextureColorSpace, TextureFilter, TextureImage, TexturePairParameters,
     TextureSampling, TextureSlot, TexturedMesh, TexturedVertex, Transform2d, Triangle,
-    TriangleDisplay, TriangleVertex, UvDistortionParameters, View, ViewError,
+    TriangleDisplay, TriangleVertex, UvDistortionParameters, View, ViewError, VirtualGamepadConfig,
+    VirtualGamepadPalette,
 };
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -24,6 +25,7 @@ pub(crate) fn js_error(error: ViewError) -> JsValue {
         ViewError::InvalidSceneClip => "INVALID_SCENE_CLIP",
         ViewError::InvalidInspection2d => "INVALID_INSPECTION_2D",
         ViewError::InvalidColliderOverlay2d => "INVALID_COLLIDER_OVERLAY_2D",
+        ViewError::InvalidVirtualGamepadConfig => "INVALID_VIRTUAL_GAMEPAD_CONFIG",
         ViewError::InvalidCircle => "INVALID_CIRCLE",
         ViewError::InvalidTriangleVertex { .. } => "INVALID_TRIANGLE",
         ViewError::InvalidRectangleSize
@@ -508,6 +510,99 @@ impl CanvasView {
             }));
         }
         self.view.set_sprite_groups(&groups).map_err(js_error)
+    }
+
+    pub fn set_virtual_gamepad(&mut self, values: &[f32]) -> Result<(), JsValue> {
+        let [
+            board_width,
+            board_height,
+            joystick_x,
+            joystick_y,
+            joystick_radius,
+            knob_radius,
+            dead_zone,
+            button_x,
+            button_y,
+            button_radius,
+            palette @ ..,
+        ] = values
+        else {
+            return Err(js_error(ViewError::InvalidVirtualGamepadConfig));
+        };
+        if palette.len() != 20 {
+            return Err(js_error(ViewError::InvalidVirtualGamepadConfig));
+        }
+        let color = |index: usize| {
+            let start = index * 4;
+            [
+                palette[start],
+                palette[start + 1],
+                palette[start + 2],
+                palette[start + 3],
+            ]
+        };
+        let config = VirtualGamepadConfig {
+            board_size: [*board_width, *board_height],
+            joystick_center: [*joystick_x, *joystick_y],
+            joystick_radius: *joystick_radius,
+            knob_radius: *knob_radius,
+            dead_zone: *dead_zone,
+            button_center: [*button_x, *button_y],
+            button_radius: *button_radius,
+            palette: VirtualGamepadPalette {
+                base: color(0),
+                knob: color(1),
+                knob_active: color(2),
+                button: color(3),
+                button_active: color(4),
+            },
+        };
+        self.view
+            .set_virtual_gamepad(Some(config))
+            .map_err(js_error)
+    }
+
+    pub fn clear_virtual_gamepad(&mut self) -> Result<(), JsValue> {
+        self.view.set_virtual_gamepad(None).map_err(js_error)
+    }
+
+    pub fn set_virtual_gamepad_visible(&mut self, visible: bool) {
+        self.view.set_virtual_gamepad_visible(visible);
+    }
+
+    pub fn update_virtual_gamepad(
+        &mut self,
+        kinds: &[u32],
+        ids: &[i32],
+        positions: &[f64],
+    ) -> Result<js_sys::Array, JsValue> {
+        if kinds.len() != ids.len() || positions.len() != kinds.len().saturating_mul(2) {
+            return Err(JsError::new(
+                "Expected one kind and ID and two positions for each touch change",
+            )
+            .into());
+        }
+        let mut changes = Vec::with_capacity(kinds.len());
+        for (index, (&kind, &id)) in kinds.iter().zip(ids).enumerate() {
+            let position = [positions[index * 2], positions[index * 2 + 1]];
+            let event = match kind {
+                0 => degu_gfx::TouchInputEvent::Start { id, position },
+                1 => degu_gfx::TouchInputEvent::Move { id, position },
+                2 => degu_gfx::TouchInputEvent::End { id },
+                3 => degu_gfx::TouchInputEvent::Cancel { id },
+                _ => return Err(JsError::new("Expected touch change kind 0..3").into()),
+            };
+            changes.push(event);
+        }
+        let state = self.view.update_virtual_gamepad(&changes);
+        let [x, y] = state.direction;
+        Ok([
+            JsValue::from(f64::from(x)),
+            JsValue::from(f64::from(y)),
+            state.button_down.into(),
+        ]
+        .into_iter()
+        .collect())
     }
 
     pub fn set_collider_overlays_2d(

@@ -438,6 +438,159 @@ without interactive windows. The [input contract](contract.md#9-time-and-interac
 defines cancellation and mapping. The runnable
 [Input recovery lesson](../../demos/README.md#input-recovery) uses the same
 transitions to end the current drag and retain the square's last position.
+
+## Concurrent touches
+
+Apply touch contacts through the independent channel while a key remains held.
+Cancelling one identifier preserves the other contact and the key, and resetting
+only the touch channel keeps the keyboard state.
+
+```rust
+use degu_gfx::{InputEvent, InputState, TouchInputEvent};
+
+let mut input = InputState::default();
+input.push(InputEvent::Focus(true));
+input.push(InputEvent::Key {
+    code: "KeyA".into(),
+    down: true,
+    repeat: false,
+});
+input.push_touch(TouchInputEvent::Start {
+    id: 1,
+    position: [72.0, 202.0],
+});
+input.push_touch(TouchInputEvent::Start {
+    id: 2,
+    position: [408.0, 202.0],
+});
+input.push_touch(TouchInputEvent::Cancel { id: 1 });
+assert_eq!(input.touch_position(2), Some([408.0, 202.0]));
+assert!(input.key_down("KeyA"));
+let changes = input.take_touch_changes();
+assert_eq!(changes.len(), 3);
+assert!(input.reset_touches());
+assert_eq!(input.touches().count(), 0);
+assert!(input.key_down("KeyA"));
+```
+
+In TypeScript, `readTouches` returns active contacts together with the drained
+touch changes, and invalid identifiers or positions return `false` before
+reaching the bridge.
+
+```ts
+import { createInput } from "@degu-gfx/core";
+
+const input = await createInput();
+input.push({ type: "focus", focused: true });
+input.push({ type: "key", code: "KeyA", down: true, repeat: false });
+input.pushTouch({ type: "start", id: 1, position: [72, 202] });
+input.pushTouch({ type: "start", id: 2, position: [408, 202] });
+input.pushTouch({ type: "cancel", id: 1 });
+const frame = input.readTouches();
+console.assert(frame.contacts.length === 1 && frame.contacts[0].id === 2);
+console.assert(frame.changes.length === 3);
+console.assert(input.read().heldKeys.includes("KeyA"));
+console.assert(input.resetTouches() && input.read().heldKeys.includes("KeyA"));
+console.assert(input.pushTouch({ type: "start", id: 1.5, position: [0, 0] }) === false);
+input.dispose();
+```
+
+See the [input contract](contract.md#9-time-and-interaction) for contact
+ownership, geometry resets and focus recovery.
+
+## Virtual gamepad · 025
+
+Configure one gamepad per view, forward the touch changes accepted by the input
+channel on each update and read the effective action values. Visibility belongs
+to the application; hiding removes the drawing and neutralizes active controls.
+
+```rust
+use degu_gfx::{
+    TouchInputEvent, View, ViewError, VirtualGamepadConfig, VirtualGamepadPalette,
+    VirtualGamepadState,
+};
+
+fn gamepad_config() -> VirtualGamepadConfig {
+    VirtualGamepadConfig {
+        board_size: [480.0, 270.0],
+        joystick_center: [72.0, 202.0],
+        joystick_radius: 40.0,
+        knob_radius: 18.0,
+        dead_zone: 6.0,
+        button_center: [408.0, 202.0],
+        button_radius: 36.0,
+        palette: VirtualGamepadPalette {
+            base: [0.1, 0.14, 0.18, 1.0],
+            knob: [0.75, 0.8, 0.85, 1.0],
+            knob_active: [0.2, 0.75, 1.0, 1.0],
+            button: [0.2, 0.55, 0.35, 1.0],
+            button_active: [1.0, 0.55, 0.15, 1.0],
+        },
+    }
+}
+
+fn configure_gamepad(view: &mut View) -> Result<(), ViewError> {
+    view.set_virtual_gamepad(Some(gamepad_config()))
+}
+
+fn update_gamepad(
+    view: &mut View,
+    touches: &[TouchInputEvent],
+    visible: bool,
+) -> Result<VirtualGamepadState, ViewError> {
+    let state = view.update_virtual_gamepad(touches);
+    view.set_virtual_gamepad_visible(visible);
+    view.draw(|| {})?;
+    Ok(state)
+}
+```
+
+In TypeScript, use the same configuration names in camelCase. Pass the drained
+touch changes from `readTouches()` and toggle visibility without losing the
+input channel.
+
+```ts
+import { createInput, createView, type VirtualGamepadConfig } from "@degu-gfx/core";
+
+const config: VirtualGamepadConfig = {
+  boardSize: [480, 270],
+  joystickCenter: [72, 202],
+  joystickRadius: 40,
+  knobRadius: 18,
+  deadZone: 6,
+  buttonCenter: [408, 202],
+  buttonRadius: 36,
+  palette: {
+    base: [0.1, 0.14, 0.18, 1],
+    knob: [0.75, 0.8, 0.85, 1],
+    knobActive: [0.2, 0.75, 1, 1],
+    button: [0.2, 0.55, 0.35, 1],
+    buttonActive: [1, 0.55, 0.15, 1],
+  },
+};
+
+export async function mountGamepad(canvas: HTMLCanvasElement) {
+  const view = await createView(canvas, [0.02, 0.03, 0.04, 1]);
+  const input = await createInput();
+  view.setVirtualGamepad(config);
+  input.push({ type: "focus", focused: true });
+  input.pushTouch({ type: "start", id: 1, position: [112, 202] });
+  input.pushTouch({ type: "start", id: 2, position: [408, 202] });
+  const state = view.updateVirtualGamepad(input.readTouches().changes);
+  console.assert(state.buttonDown && Math.abs(state.direction[0] - 1) < 1e-5);
+  view.setVirtualGamepadVisible(false);
+  console.assert(view.updateVirtualGamepad(input.readTouches().changes).buttonDown === false);
+  view.setVirtualGamepadVisible(true);
+  view.setVirtualGamepad(null);
+  input.dispose();
+  view.dispose();
+}
+```
+
+See the [gamepad contract](contract.md#virtual-gamepad--025) for validation,
+ownership, framing and clipping. Run the [Concurrent touches lesson](../../demos/checklists/concurrent-touches.md)
+to compare the same values with multitouch and the keyboard.
+
 ## Manual time stepping
 
 Feed one clock from the host and draw at the cadence chosen by the caller.

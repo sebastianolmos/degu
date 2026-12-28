@@ -1,5 +1,5 @@
 import type { BrowserInput, canvas_position } from "#degu-web";
-import type { Input, InputEvent, InputPoint } from "./input.js";
+import type { InputEvent, InputPoint, TouchInput, TouchInputEvent } from "./input.js";
 
 type BridgeChange =
   | ["focus", boolean]
@@ -7,6 +7,10 @@ type BridgeChange =
   | ["pointer-moved", InputPoint]
   | ["primary", boolean, InputPoint]
   | ["pointer-left" | "cancel"];
+
+type BridgeTouchChange =
+  | ["start" | "move", number, InputPoint]
+  | ["end" | "cancel", number];
 
 function decode(change: BridgeChange): InputEvent {
   switch (change[0]) {
@@ -18,10 +22,29 @@ function decode(change: BridgeChange): InputEvent {
   }
 }
 
+function decodeTouch(change: BridgeTouchChange): TouchInputEvent {
+  switch (change[0]) {
+    case "start":
+    case "move": return { type: change[0], id: change[1], position: change[2] };
+    default: return { type: change[0], id: change[1] };
+  }
+}
+
+function isTouchId(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) &&
+    value >= -0x80000000 && value <= 0x7fffffff;
+}
+
+function isTouchPosition(value: unknown): value is InputPoint {
+  return Array.isArray(value) && value.length === 2 &&
+    typeof value[0] === "number" && Number.isFinite(value[0]) &&
+    typeof value[1] === "number" && Number.isFinite(value[1]);
+}
+
 export function wrapInput(
   bridge: BrowserInput,
   canvasPosition: typeof canvas_position,
-): Input {
+): TouchInput {
   let input: BrowserInput | undefined = bridge;
   function mounted(): BrowserInput {
     if (!input) throw new Error("The input state was disposed.");
@@ -47,6 +70,32 @@ export function wrapInput(
       const [focused, heldKeys, position, primaryDown, changes] = mounted().read() as
         [boolean, string[], InputPoint | undefined, boolean, BridgeChange[]];
       return { focused, heldKeys, position, primaryDown, changes: changes.map(decode) };
+    },
+    pushTouch(event) {
+      const state = mounted();
+      if (!event || typeof event !== "object" || !isTouchId(event.id)) return false;
+      switch (event.type) {
+        case "start":
+        case "move":
+          if (!isTouchPosition(event.position)) return false;
+          return event.type === "start"
+            ? state.touch_start(event.id, ...event.position)
+            : state.touch_move(event.id, ...event.position);
+        case "end": return state.touch_end(event.id);
+        case "cancel": return state.touch_cancel(event.id);
+        default: return false;
+      }
+    },
+    readTouches() {
+      const [contacts, changes] = mounted().read_touches() as
+        [[number, InputPoint][], BridgeTouchChange[]];
+      return {
+        contacts: contacts.map(([id, position]) => ({ id, position })),
+        changes: changes.map(decodeTouch),
+      };
+    },
+    resetTouches() {
+      return mounted().reset_touches();
     },
     canvasPosition(client, { origin, cssSize, drawableSize: [width, height] }) {
       mounted();

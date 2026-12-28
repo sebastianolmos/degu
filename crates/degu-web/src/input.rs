@@ -1,4 +1,4 @@
-use degu_gfx::{CanvasMetrics, InputEvent, InputState};
+use degu_gfx::{CanvasMetrics, InputEvent, InputState, TouchInputEvent};
 use js_sys::Array;
 use wasm_bindgen::prelude::*;
 
@@ -72,6 +72,32 @@ impl BrowserInput {
         self.0.reset_pointer()
     }
 
+    pub fn touch_start(&mut self, id: i32, x: f64, y: f64) -> bool {
+        self.0.push_touch(TouchInputEvent::Start {
+            id,
+            position: [x, y],
+        })
+    }
+
+    pub fn touch_move(&mut self, id: i32, x: f64, y: f64) -> bool {
+        self.0.push_touch(TouchInputEvent::Move {
+            id,
+            position: [x, y],
+        })
+    }
+
+    pub fn touch_end(&mut self, id: i32) -> bool {
+        self.0.push_touch(TouchInputEvent::End { id })
+    }
+
+    pub fn touch_cancel(&mut self, id: i32) -> bool {
+        self.0.push_touch(TouchInputEvent::Cancel { id })
+    }
+
+    pub fn reset_touches(&mut self) -> bool {
+        self.0.reset_touches()
+    }
+
     pub fn read(&mut self) -> Array {
         let keys: Array = self.0.held_keys().map(JsValue::from).collect();
         let position = self.0.position().map_or(JsValue::UNDEFINED, point);
@@ -86,6 +112,38 @@ impl BrowserInput {
         .into_iter()
         .collect()
     }
+
+    pub fn read_touches(&mut self) -> Array {
+        let contacts: Array = self
+            .0
+            .touches()
+            .map(|(id, position)| {
+                let entry: Array = [JsValue::from(id), point(position)].into_iter().collect();
+                JsValue::from(entry)
+            })
+            .collect();
+        let changes: Array = self
+            .0
+            .take_touch_changes()
+            .into_iter()
+            .map(touch_change)
+            .collect();
+        [JsValue::from(contacts), JsValue::from(changes)]
+            .into_iter()
+            .collect()
+    }
+}
+
+fn touch_change(event: TouchInputEvent) -> Array {
+    let fields = match event {
+        TouchInputEvent::Start { id, position } => {
+            vec!["start".into(), id.into(), point(position)]
+        }
+        TouchInputEvent::Move { id, position } => vec!["move".into(), id.into(), point(position)],
+        TouchInputEvent::End { id } => vec!["end".into(), id.into()],
+        TouchInputEvent::Cancel { id } => vec!["cancel".into(), id.into()],
+    };
+    fields.into_iter().collect()
 }
 
 fn change(event: InputEvent) -> Array {

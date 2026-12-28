@@ -117,6 +117,7 @@ count. Existing host lifecycle and registration cover this control.
 | 022 | `scrolling-layers` | [Scrolling layers](checklists/scrolling-layers.md) |
 | 023 | `collision-circles` | [Collision circles](checklists/collision-circles.md) |
 | 024 | `grayscale-transition` | [Grayscale transition](checklists/grayscale-transition.md) |
+| 025 | `concurrent-touches` | [Concurrent touches](checklists/concurrent-touches.md) |
 
 ## Browser host regression
 
@@ -474,3 +475,7 @@ serves [the same lesson](http://127.0.0.1:8000/?scene=independent-clocks).
 ## Grayscale transition
 
 [Launch, controls and verification for 024](checklists/grayscale-transition.md)
+
+## Concurrent touches
+
+[Launch, controls and verification for 025](checklists/concurrent-touches.md)

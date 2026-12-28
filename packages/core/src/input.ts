@@ -26,6 +26,24 @@ export interface InputFrame {
   readonly changes: readonly InputEvent[];
 }
 
+/** A touch contact transition with a signed 32-bit identifier and drawable-pixel position. */
+export type TouchInputEvent =
+  | { readonly type: "start"; readonly id: number; readonly position: InputPoint }
+  | { readonly type: "move"; readonly id: number; readonly position: InputPoint }
+  | { readonly type: "end"; readonly id: number }
+  | { readonly type: "cancel"; readonly id: number };
+
+export interface TouchContact {
+  readonly id: number;
+  readonly position: InputPoint;
+}
+
+export interface TouchFrame {
+  /** Active contacts ordered by ascending identifier. */
+  readonly contacts: readonly TouchContact[];
+  readonly changes: readonly TouchInputEvent[];
+}
+
 export interface Input {
   /** Apply a host event. Returns true when there is a new change to consume. */
   push(event: InputEvent): boolean;
@@ -36,4 +54,22 @@ export interface Input {
   /** Convert a viewport CSS position to drawable pixels, including points outside the canvas. */
   canvasPosition(client: InputPoint, metrics: CanvasMetrics): InputPoint | undefined;
   dispose(): void;
+}
+
+/** Input with an independent multi-contact touch channel. */
+export interface TouchInput extends Input {
+  /**
+   * Apply a host touch event. Returns true when there is a new touch change.
+   * Nonfinite positions and non-integer or out-of-range signed 32-bit IDs are
+   * rejected before reaching the bridge.
+   */
+  pushTouch(event: TouchInputEvent): boolean;
+  /** Snapshot active contacts and drain accepted touch changes in order. */
+  readTouches(): TouchFrame;
+  /**
+   * Invalidate active contacts and discard queued starts and moves from the old
+   * mapping, retaining terminals and appending local cancellations. Keys and
+   * the primary pointer are unaffected.
+   */
+  resetTouches(): boolean;
 }

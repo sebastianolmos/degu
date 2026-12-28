@@ -25,7 +25,8 @@
     "./atlas-playback": "./src/scenes/atlas-playback.ts",
     "./scrolling-layers": "./src/scenes/scrolling-layers.ts",
     "./collision-circles": "./src/scenes/collision-circles.ts",
-    "./grayscale-transition": "./src/scenes/grayscale-transition.ts"
+    "./grayscale-transition": "./src/scenes/grayscale-transition.ts",
+    "./concurrent-touches": "./src/scenes/concurrent-touches.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

@@ -462,6 +462,34 @@ empty or invalid metrics. Outside coordinates are retained for bounds
 checks. If a mapping changes, use `reset_pointer()` or `resetPointer()` to
 discard queued positions from the old mapping and cancel an active press.
 
+**Available.** `InputState` also carries independent multi-contact touch state,
+and `createInput()` returns a `TouchInput`, which extends `Input`. Apply
+`TouchInputEvent::Start` and `Move` with a signed 32-bit integer `id` and a
+drawable-pixel position, or `End` and `Cancel` with only the `id`, through
+`push_touch` in Rust or `pushTouch` in TypeScript. Identifiers are opaque. Local
+`End` and `Cancel` transitions affect only that contact, leaving other contacts,
+held keys and the primary pointer untouched. A `Move` to the current position,
+a duplicate `Start`, a transition for an inactive contact, a nonfinite position
+and any touch event while unfocused are ignored without changing state or
+queueing a change. TypeScript rejects nonfinite positions, malformed events and
+non-integer or out-of-range signed 32-bit identifiers with `false` before
+calling the bridge.
+
+Touch state and its ordered changes are separate from keyboard and mouse state
+and changes. Snapshot active contacts with `touches` / `touch_position` and
+drain `take_touch_changes` in Rust, or call `readTouches` in TypeScript to
+receive ascending-ID `contacts` and drained `changes`. Draining preserves active
+contacts and delivers a complete contact sequence between reads in platform
+order. Focus loss and global `Cancel` clear all contacts, append a local
+`Cancel` for each active identifier and leave the keyboard channel's existing
+`Focus(false)` or `Cancel` change intact. A geometry change through
+`reset_pointer` / `resetPointer` also invalidates contacts, dropping queued
+starts and moves from the old mapping while retaining queued terminals and
+appending local cancellations for active contacts. `reset_touches` /
+`resetTouches` performs the same touch cleanup without affecting keys or the
+primary pointer. See [concurrent touches](examples.md#concurrent-touches) for a
+paired example.
+
 Route captured UI input before camera actions through the [controls panel](#10-interactive-controls).
 
 **Available.** Create a `TimeStepper` with `TimeStepper::default()` in Rust
@@ -484,8 +512,66 @@ requirement, and repeated `dispose` calls are safe. A valid operation after
 disposal reports `TIME_STEPPER_DISPOSED`. See
 [manual time stepping](examples.md#manual-time-stepping).
 
-**Planned.** Extend normalized input to cover wheel and multiple pointer
-identities.
+### Virtual gamepad · 025
+
+**Available.** A view can own one optional configurable virtual gamepad with a
+radial joystick and a circular action button. In Rust construct a
+`VirtualGamepadConfig` with `board_size`, `joystick_center`, `joystick_radius`,
+`knob_radius`, `dead_zone`, `button_center`, `button_radius` and a
+`VirtualGamepadPalette` containing `base`, `knob`, `knob_active`, `button` and
+`button_active`. TypeScript uses `boardSize`, `joystickCenter`,
+`joystickRadius`, `knobRadius`, `deadZone`, `buttonCenter`, `buttonRadius` and
+`palette` with `base`, `knob`, `knobActive`, `button` and `buttonActive`. Board
+and control coordinates are logical units from the top left with X right and Y
+down. Palette entries are linear RGBA components in `[0, 1]` with straight
+alpha.
+
+Attach or replace the gamepad with `View::set_virtual_gamepad(Some(config))` or
+`setVirtualGamepad(config)`; pass `None` or `null` to remove it. A valid first
+configuration starts visible and any accepted configuration or removal
+neutralizes contacts and values, requiring a fresh start to acquire a control.
+`View::set_virtual_gamepad_visible` / `setVirtualGamepadVisible` hide or show it.
+Hiding removes its drawing and neutralizes contacts; showing again leaves it at
+rest until a fresh start. Tokens for hidden or removed gamepads are ignored.
+
+Validation requires finite float32 values, a positive board size, positive radii
+with `knob_radius < joystick_radius`, a finite dead zone in
+`[0, joystick_radius)`, colors in `[0, 1]`, both initial touch zones fully inside
+the board and disjoint initial zones. Invalid updates report
+`ViewError::InvalidVirtualGamepadConfig` or `INVALID_VIRTUAL_GAMEPAD_CONFIG`,
+preserve the accepted configuration, visibility, drawing and values, and are
+rejected before changing state. TypeScript also rejects malformed descriptors
+before calling Wasm.
+
+The view fits the logical board into the current drawable with one uniform scale
+through `Camera2d`, independently of the game camera. Drawing and contact
+mapping use that same fixed framing and its board clip. The base, knob and
+button are procedural 64-sided disks drawn by a separate channel that reuses
+the collider overlay renderer and WGSL. The gamepad draws after the scene,
+placements, sprites, collider overlays and clip-space guides and before the
+controls panel, can coexist with application colliders and draws even when the
+application has no geometry. Its own board clip is independent of the scene
+clip. Moving, pressing or hiding reuses the prepared pipeline and buffers.
+
+Forward normalized touch changes with `View::update_virtual_gamepad(changes)` or
+`updateVirtualGamepad(changes)` in TypeScript and read the returned
+`VirtualGamepadState` (Rust) or `{ direction, buttonDown }` (TypeScript). A touch
+start acquires a free control only when it falls inside that control's initial
+zone. A contact keeps its control until that identifier ends or is cancelled;
+moves update the joystick even across zones or beyond the board edge, while the
+button stays held until its owner ends. Additional contacts, starts outside the
+zones that later cross them, duplicate starts, invalid positions, moves of
+inactive identifiers and unknown terminals are ignored. Local ends and
+cancellations affect only their own control. `direction` has X right and Y up,
+with length at most 1: it is zero inside the dead zone, linearly remaps the rest
+of the radius and saturates at the edge. The knob shows the effective vector and
+active palette while owned; the button shows its active palette while held. A
+hidden or removed gamepad, or an empty drawable, suspends drawing, neutralizes
+active contacts and returns a neutral state requiring a fresh start. See
+[virtual gamepad](examples.md#virtual-gamepad--025) for a paired integration.
+
+**Planned.** Extend normalized input to cover wheel and non-touch secondary
+pointer devices.
 
 ## 10. Interactive controls
 

@@ -24,4 +24,5 @@ export const typescriptScenes = {
   "scrolling-layers": () => import("@degu-gfx/demo-typescript/scrolling-layers").then((scene) => scene.mountScrollingLayers),
   "collision-circles": () => import("@degu-gfx/demo-typescript/collision-circles").then((scene) => scene.mountCollisionCircles),
   "grayscale-transition": () => import("@degu-gfx/demo-typescript/grayscale-transition").then((scene) => scene.mountGrayscaleTransition),
+  "concurrent-touches": () => import("@degu-gfx/demo-typescript/concurrent-touches").then((scene) => scene.mountConcurrentTouches),
 };

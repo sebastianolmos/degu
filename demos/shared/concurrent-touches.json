@@ -1,0 +1,36 @@
+{
+  "logicalSize": [480, 270],
+  "colors": {
+    "background": [0.02, 0.028, 0.045, 1.0],
+    "board": [0.075, 0.095, 0.13],
+    "marker": [0.88, 0.92, 0.97],
+    "ring": [1.0, 0.58, 0.16]
+  },
+  "gamepad": {
+    "boardSize": [480, 270],
+    "joystickCenter": [72, 202],
+    "joystickRadius": 40,
+    "knobRadius": 18,
+    "deadZone": 6,
+    "buttonCenter": [408, 202],
+    "buttonRadius": 36,
+    "palette": {
+      "base": [0.16, 0.2, 0.25, 1.0],
+      "knob": [0.8, 0.84, 0.88, 1.0],
+      "knobActive": [0.25, 0.78, 1.0, 1.0],
+      "button": [0.22, 0.6, 0.36, 1.0],
+      "buttonActive": [1.0, 0.58, 0.16, 1.0]
+    }
+  },
+  "marker": {
+    "neutral": [240, 101],
+    "radius": 10,
+    "maxOffset": 64,
+    "ringInnerRadius": 15,
+    "ringOuterRadius": 18,
+    "sides": 32
+  },
+  "initial": {
+    "gamepadVisible": true
+  }
+}

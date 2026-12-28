@@ -24,6 +24,7 @@ export const lessonPanels = new Map([
   ["scrolling-layers", () => import("./lessons/scrolling-layers.mjs")],
   ["collision-circles", () => import("./lessons/collision-circles.mjs")],
   ["grayscale-transition", () => import("./lessons/grayscale-transition.mjs")],
+  ["concurrent-touches", () => import("./lessons/concurrent-touches.mjs")],
 ]);
 
 export function loadLessonPanel(scene) {

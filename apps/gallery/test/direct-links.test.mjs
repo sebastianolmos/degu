@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "vite";
 import catalog from "../../../demos/shared/catalog.json" with { type: "json" };
 import collisionCircles from "../../../demos/shared/collision-circles.json" with { type: "json" };
+import concurrentTouches from "../../../demos/shared/concurrent-touches.json" with { type: "json" };
 import fragmentLabExamples from "../../../demos/shared/fragment-lab-examples.json" with { type: "json" };
 import grayscaleTransition from "../../../demos/shared/grayscale-transition.json" with { type: "json" };
 import scrollingLayers from "../../../demos/shared/scrolling-layers.json" with { type: "json" };
@@ -87,7 +88,7 @@ for (const { key, title, clients } of catalog) {
       [null, "rust-wasm", standalone],
     ]) {
       if (!clients.includes(client)) continue;
-      const { canvas, before, after, status, frames } = lessonDom(gpu.canvas);
+      const { canvas, before, after, status, frames, captured } = lessonDom(gpu.canvas);
       const search = new URLSearchParams({ scene: key });
       if (mode) search.set("mode", mode);
       window.location = { search: `?${search}` };
@@ -105,12 +106,13 @@ for (const { key, title, clients } of catalog) {
       if (key === "minimal-inspector") Object.assign(rect, { width: 640, height: 480 });
       if (["two-samplers", "water-on-a-quad", "fragment-lab", "atlas-playback"].includes(key)) Object.assign(rect, { width: 256, height: 128 });
       if (key === "scrolling-layers" || key === "collision-circles" ||
-          key === "grayscale-transition") {
+          key === "grayscale-transition" || key === "concurrent-touches") {
         Object.assign(rect, { width: 480, height: 270 });
       }
       if (["input-recovery", "orthographic-view", "minimal-inspector", "independent-clocks",
         "two-samplers", "water-on-a-quad", "fragment-lab", "atlas-playback",
-        "scrolling-layers", "collision-circles", "grayscale-transition"].includes(key)) {
+        "scrolling-layers", "collision-circles", "grayscale-transition",
+        "concurrent-touches"].includes(key)) {
         canvas.getBoundingClientRect = () => rect;
       }
       const textureCount = gpu.textureUploads.length;
@@ -372,6 +374,11 @@ for (const { key, title, clients } of catalog) {
           after, canvas, status, frame, frames, open, mode, rect,
           textureRequests, interceptTexture(handler) { fetchTexture = handler ?? serveTexture; },
           textureCount, initialStart: firstDraw,
+        });
+      } else if (key === "concurrent-touches") {
+        await verifyConcurrentTouches(gpu, {
+          after, canvas, before, frame, frames, open, rect, captured,
+          initialStart: firstDraw, colliderUploadCount,
         });
       } else if (key === "scene-tree") {
         assert.equal(gpu.drawTransforms.length - firstDraw, 7);
@@ -2962,6 +2969,408 @@ async function verifyGrayscaleTransition(gpu, {
     assert.equal(gpu.textureUploads.length, uploadsBefore);
     interceptTexture();
   }
+}
+
+async function verifyConcurrentTouches(gpu, {
+  after, canvas, before, frame, frames, open, rect, captured,
+  initialStart, colliderUploadCount,
+}) {
+  const data = concurrentTouches;
+  const prefix = "concurrent-touches";
+  const control = (id) => after.querySelector(`#${prefix}-${id}`);
+  const state = () => control("state").textContent;
+  const announcement = () => control("announcement").textContent;
+  const emit = (target, type, props) =>
+    target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), props));
+  let clock = 100;
+  const tick = (message = "") => {
+    clock += 100;
+    frame(clock, message);
+  };
+  const pointer = (type, id, x, y, extra = {}) => emit(canvas, type, {
+    isPrimary: id === 11, pointerType: "touch", pointerId: id, button: 0,
+    buttons: type === "pointerup" || type === "pointercancel" ? 0 : 1,
+    clientX: rect.left + x, clientY: rect.top + y, ...extra,
+  });
+  const mouse = (type, x, y, extra = {}) => emit(canvas, type, {
+    isPrimary: true, pointerType: "mouse", pointerId: 7,
+    button: type === "pointermove" ? -1 : 0,
+    buttons: type === "pointerup" ? 0 : 1,
+    clientX: rect.left + x, clientY: rect.top + y, ...extra,
+  });
+  const key = (type, code, repeat = false) => emit(canvas, type, {
+    code, key: code === "Space" ? " " : code === "KeyM" ? "m" : code, repeat,
+  });
+  const near = (actual, expected, label, tolerance = 1e-5) => {
+    assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} != ${expected}`);
+  };
+  const nearArray = (actual, expected, label, tolerance = 1e-5) => {
+    assert.equal(actual.length, expected.length, `${label}: length`);
+    actual.forEach((value, index) => near(value, expected[index], `${label}.${index}`, tolerance));
+  };
+  const formatState = ({ visible, joystick, button, dx, dy, action }) =>
+    `Gamepad ${visible ? "shown" : "hidden"} \u00b7 ` +
+    `Joystick ${joystick ? "held" : "idle"} \u00b7 Button ${button ? "held" : "idle"} \u00b7 ` +
+    `Direction ${dx.toFixed(2)}, ${dy.toFixed(2)} \u00b7 Action ${action ? "on" : "off"}`;
+  const drawable = () => [
+    Math.round(rect.width * window.devicePixelRatio),
+    Math.round(rect.height * window.devicePixelRatio),
+  ];
+  const projection = () => {
+    const [width, height] = drawable();
+    const logical = data.logicalSize;
+    const ppu = Math.min(width / logical[0], height / logical[1]);
+    return { width, height, ppu, sx: 2 * ppu / width, sy: 2 * ppu / height };
+  };
+  const markerWorld = (dx, dy) => [
+    data.marker.neutral[0] - data.logicalSize[0] / 2 + dx * data.marker.maxOffset,
+    data.logicalSize[1] / 2 - data.marker.neutral[1] + dy * data.marker.maxOffset,
+  ];
+  const markerTransform = (dx, dy) => {
+    const p = projection();
+    const [x, y] = markerWorld(dx, dy);
+    return [p.sx, 0, 0, 0, 0, p.sy, 0, 0, p.sx * x, p.sy * y, 0, 1];
+  };
+  const zeroTransform = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+  const gamepadTransform = () => {
+    const p = projection();
+    return [
+      p.sx, 0, 0, 0, 0, p.sy, 0, 0,
+      -data.logicalSize[0] / 2 * p.sx, -data.logicalSize[1] / 2 * p.sy, 0, 1,
+    ];
+  };
+  const checkFrame = ({ draws, transforms }, expected) => {
+    const { visible, direction, action, label } = expected;
+    const expectedDraws = [
+      ["triangle-list", 6], ["triangle-list", 96], ["triangle-list", 192],
+      ...(visible ? [
+        ["triangle-list", 192], ["triangle-list", 192], ["triangle-list", 192],
+      ] : []),
+    ];
+    assert.deepEqual(draws, expectedDraws, `${label}: draw order`);
+    assert.equal(transforms.length, expectedDraws.length, `${label}: transforms`);
+    const p = projection();
+    nearArray(transforms[0], [p.sx, 0, 0, 0, 0, p.sy, 0, 0, 0, 0, 0, 1], `${label}: board`);
+    nearArray(transforms[1], markerTransform(...direction), `${label}: marker`);
+    if (action) {
+      nearArray(transforms[2], markerTransform(...direction), `${label}: ring follows marker`);
+    } else {
+      nearArray(transforms[2], zeroTransform, `${label}: ring hidden`);
+    }
+    if (visible) {
+      for (let index = 3; index < 6; index++) {
+        nearArray(transforms[index], gamepadTransform(), `${label}: gamepad ${index}`);
+      }
+    }
+  };
+  const render = (message = "") => {
+    const fromDraw = gpu.draws.length;
+    const fromTransform = gpu.drawTransforms.length;
+    const fromUpload = gpu.colliderVertexUploads.length;
+    tick(message);
+    return {
+      draws: gpu.draws.slice(fromDraw),
+      transforms: gpu.drawTransforms.slice(fromTransform),
+      uploads: gpu.colliderVertexUploads.slice(fromUpload),
+    };
+  };
+  const vertices = (upload) => {
+    const result = [];
+    for (let index = 0; index < upload.length; index += 6) {
+      result.push({
+        position: upload.slice(index, index + 2),
+        color: upload.slice(index + 2, index + 6),
+      });
+    }
+    return result;
+  };
+  const nearColor = (actual, expected, label) => {
+    nearArray(actual, expected.map(Math.fround), label);
+  };
+  const palette = data.gamepad.palette;
+
+  assert.match(canvas.attributes.get("aria-label"), /480 by 270.*gamepad/i);
+  assert.equal(canvas.attributes.get("tabindex"), "0");
+  assert.equal(control("visible").checked, true);
+  assert.equal(canvas.attributes.has("data-gamepad-visible"), true);
+  assert.equal(control("focus").textContent, "Focus canvas");
+  assert.equal(control("visible").disabled, false);
+  assert.equal(control("focus").disabled, false);
+  const initialTarget = formatState({
+    visible: true, joystick: false, button: false, dx: 0, dy: 0, action: false,
+  });
+  assert.equal(state(), initialTarget);
+  assert.equal(announcement(), "");
+  const initialTransforms = gpu.drawTransforms.slice(initialStart);
+  checkFrame({
+    draws: gpu.draws.slice(-6),
+    transforms: initialTransforms,
+  }, { visible: true, direction: [0, 0], action: false, label: "initial" });
+  assert.equal(initialTransforms.length, 6);
+  const initialUploads = gpu.colliderVertexUploads.slice(colliderUploadCount);
+  assert.equal(initialUploads.length, 1, "one prepared gamepad geometry upload");
+  let uploaded = vertices(initialUploads[0]);
+  assert.equal(uploaded.length, 195);
+  nearArray(uploaded[0].position, [72, 68], "idle base");
+  nearColor(uploaded[0].color, palette.base, "idle base color");
+  nearArray(uploaded[65].position, [72, 68], "idle knob");
+  nearColor(uploaded[65].color, palette.knob, "idle knob color");
+  nearArray(uploaded[130].position, [408, 68], "idle button");
+  nearColor(uploaded[130].color, palette.button, "idle button color");
+
+  // A mouse acts as one contact on desktop and never clears held keyboard keys.
+  mouse("pointerdown", 72, 202);
+  mouse("pointermove", 112, 202);
+  checkFrame(render(), { visible: true, direction: [1, 0], action: false, label: "mouse joystick" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: true, button: false, dx: 1, dy: 0, action: false,
+  }));
+  assert.deepEqual(captured(), [7]);
+  mouse("pointerup", 112, 202);
+  checkFrame(render(), { visible: true, direction: [0, 0], action: false, label: "mouse released" });
+  assert.deepEqual(captured(), []);
+  mouse("pointerdown", 408, 202);
+  checkFrame(render(), { visible: true, direction: [0, 0], action: true, label: "mouse button" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: false, button: true, dx: 0, dy: 0, action: true,
+  }));
+  mouse("pointerup", 408, 202);
+  render();
+  key("keydown", "Space");
+  mouse("pointerdown", 72, 202);
+  mouse("pointermove", 112, 202);
+  checkFrame(render(), { visible: true, direction: [1, 0], action: true, label: "mouse with Space" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: true, button: false, dx: 1, dy: 0, action: true,
+  }));
+  mouse("pointerleave", 112, 202);
+  checkFrame(render(), { visible: true, direction: [0, 0], action: true, label: "mouse leave keeps Space" });
+  key("keyup", "Space");
+  render();
+  assert.equal(state(), initialTarget);
+
+  // Rest contact in the dead zone, then cardinal and diagonal directions.
+  pointer("pointerdown", 11, 72, 202);
+  render();
+  assert.equal(state(), formatState({
+    visible: true, joystick: false, button: false, dx: 0, dy: 0, action: false,
+  }));
+  for (const [x, y, dx, dy, label] of [
+    [112, 202, 1, 0, "right"],
+    [32, 202, -1, 0, "left"],
+    [72, 162, 0, 1, "up"],
+    [72, 242, 0, -1, "down"],
+    [96, 170, 0.6, 0.8, "diagonal"],
+  ]) {
+    pointer("pointermove", 11, x, y);
+    const rendered = render();
+    checkFrame(rendered, { visible: true, direction: [dx, dy], action: false, label });
+    const roundedX = Math.round(dx * 100) / 100;
+    const roundedY = Math.round(dy * 100) / 100;
+    const expected = formatState({
+      visible: true, joystick: true, button: false,
+      dx: Math.abs(roundedX) < 0.005 ? 0 : roundedX,
+      dy: Math.abs(roundedY) < 0.005 ? 0 : roundedY,
+      action: false,
+    });
+    assert.equal(state(), expected, `${label}: state`);
+    assert.equal(rendered.uploads.length, 1, `${label}: gamepad vertex update`);
+    uploaded = vertices(rendered.uploads[0]);
+    nearArray(uploaded[65].position, [
+      72 + dx * (data.gamepad.joystickRadius - data.gamepad.knobRadius),
+      68 + dy * (data.gamepad.joystickRadius - data.gamepad.knobRadius),
+    ], `${label}: knob follows direction`);
+    nearColor(uploaded[65].color, palette.knobActive, `${label}: knob active`);
+  }
+  pointer("pointermove", 11, 112, 202);
+  render();
+  assert.equal(captured().length, 1);
+
+  // Second finger holds Action with the joystick still at the right edge.
+  pointer("pointerdown", 12, 408, 202, { isPrimary: false });
+  const simultaneous = render();
+  checkFrame(simultaneous, { visible: true, direction: [1, 0], action: true, label: "both" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: true, button: true, dx: 1, dy: 0, action: true,
+  }));
+  uploaded = vertices(simultaneous.uploads[0]);
+  nearArray(uploaded[130].position, [408, 68], "active button");
+  nearColor(uploaded[130].color, palette.buttonActive, "active button color");
+  assert.deepEqual(captured(), [11, 12]);
+
+  // A third contact is captured by the host but ignored by the gamepad.
+  pointer("pointerdown", 13, 72, 202, { isPrimary: false });
+  render();
+  assert.equal(state(), formatState({
+    visible: true, joystick: true, button: true, dx: 1, dy: 0, action: true,
+  }));
+  pointer("pointerup", 13, 72, 202, { isPrimary: false });
+  render();
+  assert.equal(state(), formatState({
+    visible: true, joystick: true, button: true, dx: 1, dy: 0, action: true,
+  }));
+
+  // Cancel each contact independently.
+  pointer("pointercancel", 12, 408, 202, { isPrimary: false });
+  checkFrame(render(), { visible: true, direction: [1, 0], action: false, label: "cancel action" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: true, button: false, dx: 1, dy: 0, action: false,
+  }));
+  pointer("pointerdown", 12, 408, 202, { isPrimary: false });
+  render();
+  pointer("pointercancel", 11, 112, 202);
+  checkFrame(render(), { visible: true, direction: [0, 0], action: true, label: "cancel joystick" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: false, button: true, dx: 0, dy: 0, action: true,
+  }));
+  pointer("pointerup", 12, 408, 202, { isPrimary: false });
+  checkFrame(render(), { visible: true, direction: [0, 0], action: false, label: "released" });
+  assert.equal(state(), initialTarget);
+
+  // Arrow keys prevail while held, normalize diagonals and cancel opposites per axis.
+  canvas.focus();
+  key("keydown", "ArrowRight");
+  checkFrame(render(), { visible: true, direction: [1, 0], action: false, label: "key right" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: false, button: false, dx: 1, dy: 0, action: false,
+  }));
+  key("keydown", "ArrowUp");
+  checkFrame(render(), {
+    visible: true, direction: [Math.SQRT1_2, Math.SQRT1_2], action: false, label: "key diagonal",
+  });
+  assert.equal(state(), formatState({
+    visible: true, joystick: false, button: false, dx: 0.71, dy: 0.71, action: false,
+  }));
+  key("keydown", "ArrowLeft");
+  checkFrame(render(), { visible: true, direction: [0, 1], action: false, label: "cancelled X" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: false, button: false, dx: 0, dy: 1, action: false,
+  }));
+  key("keyup", "ArrowLeft");
+  key("keyup", "ArrowUp");
+  checkFrame(render(), { visible: true, direction: [1, 0], action: false, label: "remaining right" });
+  key("keyup", "ArrowRight");
+  checkFrame(render(), { visible: true, direction: [0, 0], action: false, label: "keys released" });
+
+  // Keyboard actions combine with a held touch and release back to the joystick.
+  pointer("pointerdown", 14, 72, 202, { isPrimary: false });
+  pointer("pointermove", 14, 112, 202, { isPrimary: false });
+  render();
+  key("keydown", "ArrowUp");
+  checkFrame(render(), { visible: true, direction: [0, 1], action: false, label: "keys over joystick" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: true, button: false, dx: 0, dy: 1, action: false,
+  }));
+  key("keyup", "ArrowUp");
+  checkFrame(render(), { visible: true, direction: [1, 0], action: false, label: "joystick resumes" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: true, button: false, dx: 1, dy: 0, action: false,
+  }));
+  pointer("pointerup", 14, 112, 202, { isPrimary: false });
+  render();
+
+  key("keydown", "Space");
+  checkFrame(render(), { visible: true, direction: [0, 0], action: true, label: "space action" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: false, button: false, dx: 0, dy: 0, action: true,
+  }));
+  key("keyup", "Space");
+  checkFrame(render(), { visible: true, direction: [0, 0], action: false, label: "space released" });
+
+  // M during keyboard action hides only the gamepad and keeps keyboard actions live.
+  key("keydown", "ArrowRight");
+  key("keydown", "Space");
+  render();
+  assert.equal(state(), formatState({
+    visible: true, joystick: false, button: false, dx: 1, dy: 0, action: true,
+  }));
+  key("keydown", "KeyM");
+  key("keyup", "KeyM");
+  const hiddenByM = render();
+  checkFrame(hiddenByM, { visible: false, direction: [1, 0], action: true, label: "hidden by M" });
+  assert.equal(state(), formatState({
+    visible: false, joystick: false, button: false, dx: 1, dy: 0, action: true,
+  }));
+  assert.equal(control("visible").checked, false);
+  assert.equal(canvas.attributes.has("data-gamepad-visible"), false);
+  assert.equal(announcement(), "Virtual gamepad hidden.");
+  assert.deepEqual(captured(), []);
+  key("keyup", "Space");
+  key("keyup", "ArrowRight");
+  checkFrame(render(), { visible: false, direction: [0, 0], action: false, label: "keys after hide" });
+  key("keydown", "KeyM");
+  key("keyup", "KeyM");
+  checkFrame(render(), { visible: true, direction: [0, 0], action: false, label: "shown by M" });
+  assert.equal(state(), initialTarget);
+  assert.equal(control("visible").checked, true);
+  assert.equal(canvas.attributes.has("data-gamepad-visible"), true);
+  assert.equal(announcement(), "Virtual gamepad shown.");
+
+  // Hiding through the panel releases captured touches and requires fresh presses.
+  pointer("pointerdown", 15, 72, 202);
+  pointer("pointermove", 15, 112, 202);
+  pointer("pointerdown", 16, 408, 202, { isPrimary: false });
+  checkFrame(render(), { visible: true, direction: [1, 0], action: true, label: "panel hide setup" });
+  assert.deepEqual(captured(), [15, 16]);
+  control("visible").checked = false;
+  control("visible").dispatchEvent(new Event("change"));
+  checkFrame(render(), { visible: false, direction: [0, 0], action: false, label: "panel hidden" });
+  assert.equal(state(), formatState({
+    visible: false, joystick: false, button: false, dx: 0, dy: 0, action: false,
+  }));
+  assert.deepEqual(captured(), []);
+  pointer("pointerdown", 17, 72, 202);
+  pointer("pointermove", 17, 112, 202);
+  pointer("pointerdown", 18, 408, 202, { isPrimary: false });
+  checkFrame(render(), { visible: false, direction: [0, 0], action: false, label: "touches while hidden" });
+  assert.equal(state(), formatState({
+    visible: false, joystick: false, button: false, dx: 0, dy: 0, action: false,
+  }));
+  control("visible").checked = true;
+  control("visible").dispatchEvent(new Event("change"));
+  checkFrame(render(), { visible: true, direction: [0, 0], action: false, label: "panel shown" });
+  assert.equal(announcement(), "Virtual gamepad shown.");
+  pointer("pointermove", 17, 112, 202);
+  checkFrame(render(), { visible: true, direction: [0, 0], action: false, label: "stale move" });
+  pointer("pointerup", 17, 112, 202);
+  pointer("pointerup", 18, 408, 202, { isPrimary: false });
+  render();
+  pointer("pointerdown", 19, 72, 202);
+  pointer("pointermove", 19, 112, 202);
+  pointer("pointerdown", 20, 408, 202, { isPrimary: false });
+  checkFrame(render(), { visible: true, direction: [1, 0], action: true, label: "fresh touches" });
+  assert.equal(state(), formatState({
+    visible: true, joystick: true, button: true, dx: 1, dy: 0, action: true,
+  }));
+  pointer("pointerup", 19, 112, 202);
+  pointer("pointerup", 20, 408, 202, { isPrimary: false });
+  checkFrame(render(), { visible: true, direction: [0, 0], action: false, label: "clean idle" });
+
+  // The focus control restores canvas focus for keyboard input.
+  document.activeElement = null;
+  control("focus").dispatchEvent(new Event("click"));
+  assert.equal(document.activeElement, canvas);
+
+  // Zero size suspends drawing and requires fresh touches after restore.
+  pointer("pointerdown", 21, 72, 202);
+  pointer("pointermove", 21, 112, 202);
+  render();
+  rect.width = 0;
+  window.dispatchEvent(new Event("resize"));
+  assert.equal(render("Rendering paused at zero size.").draws.length, 0);
+  assert.equal(frames.size, 0);
+  assert.deepEqual(captured(), []);
+  rect.width = 480;
+  window.dispatchEvent(new Event("resize"));
+  checkFrame(render(), { visible: true, direction: [0, 0], action: false, label: "restored" });
+
+  assert.equal(before.querySelector("#concurrent-touches-visible"), null);
+  window.dispatchEvent(new Event("pagehide"));
+  await open(2);
+  frame(10_000);
+  assert.equal(state(), initialTarget);
+  assert.equal(control("visible").checked, true);
+  assert.deepEqual(captured(), []);
 }
 
 async function verifyAtlasPlayback(gpu, {

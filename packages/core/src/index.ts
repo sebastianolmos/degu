@@ -2,13 +2,16 @@ import type {
   BrowserCameraFrame, BrowserSceneTree2d, CanvasView, FragmentMaterialPreparation as WasmFragmentMaterialPreparation,
   MeshHandle, PlacementHandle, SceneNodeHandle,
 } from "#degu-web";
-import type { Input } from "./input.js";
+import type { TouchInput, TouchInputEvent } from "./input.js";
 import { wrapInput } from "./wrap-input.js";
 import type { ControlsUpdate, ControlsView } from "./controls.js";
 import type { TimeStepper } from "./time.js";
 export type { StepMode, TimeStepper, TimeSteps } from "./time.js";
 export type { Control, ControlChange, ControlColor, ControlValue, ControlsUpdate, ControlsView } from "./controls.js";
-export type { CanvasMetrics, Input, InputEvent, InputFrame, InputPoint } from "./input.js";
+export type {
+  CanvasMetrics, Input, InputEvent, InputFrame, InputPoint, TouchContact, TouchFrame, TouchInput,
+  TouchInputEvent,
+} from "./input.js";
 
 /** Linear RGBA components in the range [0, 1]. */
 export type ClearColor = readonly [number, number, number, number];
@@ -203,6 +206,40 @@ export interface SpriteGroup2d {
 /** Linear RGBA components in [0, 1] with straight alpha for collider overlays. */
 export type ColliderOverlayColor = readonly [number, number, number, number];
 
+/** Linear RGBA components in [0, 1] with straight alpha for virtual gamepad colors. */
+export type VirtualGamepadColor = readonly [number, number, number, number];
+
+export interface VirtualGamepadPalette {
+  readonly base: VirtualGamepadColor;
+  readonly knob: VirtualGamepadColor;
+  readonly knobActive: VirtualGamepadColor;
+  readonly button: VirtualGamepadColor;
+  readonly buttonActive: VirtualGamepadColor;
+}
+
+/**
+ * Logical top-left gamepad configuration. The board and controls use X right
+ * and Y down; the view fits and maps them uniformly and independently of the
+ * game camera.
+ */
+export interface VirtualGamepadConfig {
+  readonly boardSize: readonly [number, number];
+  readonly joystickCenter: readonly [number, number];
+  readonly joystickRadius: number;
+  readonly knobRadius: number;
+  /** Dead zone in logical units, at least 0 and below the joystick radius. */
+  readonly deadZone: number;
+  readonly buttonCenter: readonly [number, number];
+  readonly buttonRadius: number;
+  readonly palette: VirtualGamepadPalette;
+}
+
+export interface VirtualGamepadState {
+  /** Continuous direction with X right and Y up, with length at most 1. */
+  readonly direction: readonly [number, number];
+  readonly buttonDown: boolean;
+}
+
 /** One application-supplied 2D collider aid in world units. */
 export type ColliderOverlay2d =
   | {
@@ -259,8 +296,9 @@ export type FragmentMaterialErrorCode = "INVALID_FRAGMENT_MATERIAL_PARAMETERS";
 export type SpriteErrorCode = "INVALID_SPRITE" | "INVALID_SPRITE_REGION" |
   "INVALID_SPRITE_GROUP" | "INVALID_SPRITE_IMAGE_ID" | "SPRITE_IMAGE_IN_USE";
 export type ColliderOverlayErrorCode = "INVALID_COLLIDER_OVERLAY_2D";
+export type VirtualGamepadErrorCode = "INVALID_VIRTUAL_GAMEPAD_CONFIG";
 type ErrorCode = DeguErrorCode | TextureErrorCode | FragmentMaterialErrorCode | SpriteErrorCode |
-  ColliderOverlayErrorCode;
+  ColliderOverlayErrorCode | VirtualGamepadErrorCode;
 
 export class DeguError<Code extends ErrorCode = DeguErrorCode> extends Error {
   constructor(readonly code: Code, message: string, options?: ErrorOptions) {
@@ -421,6 +459,25 @@ export interface ColliderOverlayView extends SpriteCanvasView {
   setColliderOverlays2d(worldToClip: Transform2d, overlays: readonly ColliderOverlay2d[]): void;
 }
 
+/** A view that can draw and read an optional configurable virtual gamepad. */
+export interface VirtualGamepadView extends ColliderOverlayView {
+  /**
+   * Configure or remove (`null`) the virtual gamepad. A valid configuration
+   * neutralizes active contacts; the first one starts visible. Rejected updates
+   * preserve configuration, drawing and values and report
+   * `INVALID_VIRTUAL_GAMEPAD_CONFIG`.
+   */
+  setVirtualGamepad(config: VirtualGamepadConfig | null): void;
+  /** Show or hide the gamepad. Hiding removes drawing and neutralizes contacts. */
+  setVirtualGamepadVisible(visible: boolean): void;
+  /**
+   * Apply normalized touch changes in order and return the effective gamepad
+   * state. Invalid entries and positions are ignored; hidden or removed
+   * gamepads and empty drawables return a neutral state and require fresh starts.
+   */
+  updateVirtualGamepad(changes: readonly TouchInputEvent[]): VirtualGamepadState;
+}
+
 let bridgeReady: Promise<typeof import("#degu-web")> | undefined;
 
 function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<ErrorCode> {
@@ -451,6 +508,7 @@ function normalizeError(cause: unknown, fallback: DeguErrorCode): DeguError<Erro
     case "INVALID_SCENE_CLIP":
     case "INVALID_INSPECTION_2D":
     case "INVALID_COLLIDER_OVERLAY_2D":
+    case "INVALID_VIRTUAL_GAMEPAD_CONFIG":
     case "INVALID_MESH_ID":
     case "INVALID_PLACEMENT_ID":
     case "MESH_IN_USE":
@@ -520,7 +578,7 @@ function encodeControls(value: unknown): string {
 }
 
 /** Create host-fed input for one view. A GPU and a canvas are unnecessary. */
-export async function createInput(): Promise<Input> {
+export async function createInput(): Promise<TouchInput> {
   const bridge = await loadBridge();
   return wrapInput(bridge.BrowserInput.create(), bridge.canvas_position);
 }
@@ -994,8 +1052,76 @@ export async function createRectangle(options: RectangleOptions): Promise<Indexe
   }
 }
 
+function encodeVirtualGamepadConfig(config: VirtualGamepadConfig): Float32Array {
+  const invalid = (detail: string) => new DeguError(
+    "INVALID_VIRTUAL_GAMEPAD_CONFIG",
+    `Invalid virtual gamepad configuration: ${detail}`,
+  );
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    throw invalid("provide a configuration object or null.");
+  }
+  const {
+    boardSize, joystickCenter, joystickRadius, knobRadius, deadZone,
+    buttonCenter, buttonRadius, palette,
+  } = config;
+  const pair = (value: unknown) => isPair(value, finiteF32);
+  const color = (value: unknown) => Array.isArray(value) && value.length === 4 &&
+    [...value].every((channel) => finiteF32(channel) && Math.fround(channel) >= 0 &&
+      Math.fround(channel) <= 1 && channel >= 0 && channel <= 1);
+  if (!pair(boardSize) || !pair(joystickCenter) || !finiteF32(joystickRadius) ||
+      !finiteF32(knobRadius) || !finiteF32(deadZone) || !pair(buttonCenter) ||
+      !finiteF32(buttonRadius) || !palette || typeof palette !== "object" || Array.isArray(palette) ||
+      !color(palette.base) || !color(palette.knob) || !color(palette.knobActive) ||
+      !color(palette.button) || !color(palette.buttonActive)) {
+    throw invalid("provide finite float32 geometry and linear RGBA palette entries in [0, 1].");
+  }
+  return Float32Array.from([
+    ...boardSize, ...joystickCenter, joystickRadius, knobRadius, deadZone,
+    ...buttonCenter, buttonRadius,
+    ...palette.base, ...palette.knob, ...palette.knobActive,
+    ...palette.button, ...palette.buttonActive,
+  ].map(Math.fround));
+}
+
+function encodeVirtualGamepadChanges(
+  events: readonly TouchInputEvent[],
+): [Uint32Array, Int32Array, Float64Array] {
+  const kinds: number[] = [];
+  const ids: number[] = [];
+  const positions: number[] = [];
+  for (const event of Array.isArray(events) ? events : []) {
+    if (!event || typeof event !== "object" ||
+        typeof event.id !== "number" || !Number.isInteger(event.id) ||
+        event.id < -0x80000000 || event.id > 0x7fffffff) {
+      continue;
+    }
+    switch (event.type) {
+      case "start":
+      case "move":
+        if (!isPair(event.position, (value) => typeof value === "number" && Number.isFinite(value))) {
+          continue;
+        }
+        kinds.push(event.type === "start" ? 0 : 1);
+        ids.push(event.id);
+        positions.push(event.position[0], event.position[1]);
+        break;
+      case "end":
+        kinds.push(2);
+        ids.push(event.id);
+        positions.push(0, 0);
+        break;
+      case "cancel":
+        kinds.push(3);
+        ids.push(event.id);
+        positions.push(0, 0);
+        break;
+    }
+  }
+  return [Uint32Array.from(kinds), Int32Array.from(ids), Float64Array.from(positions)];
+}
+
 /** Create an empty view on a WebGPU canvas. The host schedules draws and owns the canvas. */
-export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<ColliderOverlayView> {
+export async function createView(canvas: HTMLCanvasElement, clearColor: ClearColor): Promise<VirtualGamepadView> {
   validateColor(clearColor);
   const initialColor: ClearColor = [...clearColor];
   if (!globalThis.navigator || !("gpu" in navigator) || !navigator.gpu) {
@@ -1186,6 +1312,24 @@ export async function createView(canvas: HTMLCanvasElement, clearColor: ClearCol
         const columns = encodeTransform2d(worldToClip, "INVALID_COLLIDER_OVERLAY_2D");
         const [shapes, values] = encodeColliderOverlays(overlays);
         mounted.set_collider_overlays_2d(columns, shapes, values);
+      });
+    },
+    setVirtualGamepad(config) {
+      withView((mounted) => {
+        if (config === null) return mounted.clear_virtual_gamepad();
+        mounted.set_virtual_gamepad(encodeVirtualGamepadConfig(config));
+      });
+    },
+    setVirtualGamepadVisible(visible) {
+      withView((mounted) => mounted.set_virtual_gamepad_visible(visible));
+    },
+    updateVirtualGamepad(changes) {
+      return withView((mounted) => {
+        const [kinds, ids, positions] = encodeVirtualGamepadChanges(changes);
+        const [x, y, buttonDown] = mounted.update_virtual_gamepad(
+          kinds, ids, positions,
+        ) as [number, number, boolean];
+        return { direction: [x, y] as const, buttonDown };
       });
     },
     async loadTexture(mesh, source) {

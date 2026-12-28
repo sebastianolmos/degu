@@ -808,8 +808,13 @@ mod tests {
     use super::*;
     use crate::{
         Camera2d, Grid2d, Inspection2d, PixelRect, QuadDiagonal,
-        collider_overlay_2d::ColliderOverlay2dDraw, inspection_2d::InspectionDraw,
-        shared_draws::SharedDraws, view::clip_scene,
+        collider_overlay_2d::ColliderOverlay2dDraw,
+        inspection_2d::InspectionDraw,
+        shared_draws::SharedDraws,
+        view::clip_scene,
+        virtual_gamepad::{
+            VirtualGamepad, VirtualGamepadConfig, VirtualGamepadPalette, VirtualGamepadState,
+        },
     };
 
     #[derive(Default)]
@@ -818,6 +823,7 @@ mod tests {
         shared: Option<&'a mut SharedDraws>,
         sprites: Option<&'a mut crate::sprites::Sprites>,
         colliders: Option<&'a mut ColliderOverlay2dDraw>,
+        gamepad: Option<&'a mut VirtualGamepad>,
         inspection: Option<&'a mut InspectionDraw>,
         clip: Option<PixelRect>,
         #[cfg(feature = "controls")]
@@ -886,6 +892,7 @@ mod tests {
             mut shared,
             mut sprites,
             mut colliders,
+            mut gamepad,
             mut inspection,
             clip,
             #[cfg(feature = "controls")]
@@ -938,6 +945,15 @@ mod tests {
         if let Some(inspection) = &mut inspection {
             inspection.prepare(device, queue, &mut pipelines, format, draw.has_geometry());
         }
+        let gamepad_clip = gamepad.as_mut().and_then(|gamepad| {
+            gamepad.prepare(
+                device,
+                queue,
+                &pipelines.bindings,
+                format,
+                [size.width, size.height],
+            )
+        });
         let mut encoder = device.create_command_encoder(&Default::default());
         let target_view = target.create_view(&wgpu::TextureViewDescriptor {
             format: Some(format),
@@ -980,6 +996,12 @@ mod tests {
             }
             if let Some(guides) = guides {
                 guides.draw(&mut pass, &pipelines);
+            }
+            if let Some(gamepad) = gamepad
+                && let Some(clip) = gamepad_clip
+            {
+                pass.set_scissor_rect(clip.origin[0], clip.origin[1], clip.size[0], clip.size[1]);
+                gamepad.draw(&mut pass);
             }
         }
         #[cfg(feature = "controls")]
@@ -1933,6 +1955,230 @@ mod tests {
         );
         // The clip-space guide still draws blue outside the scene clip.
         check(pixel(&scene, 3, 3), [0, 0, 255, 255], "guide outside clip");
+    }
+
+    #[test]
+    #[ignore = "requires a native graphics adapter"]
+    fn samples_virtual_gamepad_with_board_clip_order_and_existing_layers() {
+        use crate::{ColliderOverlay2d, TouchInputEvent};
+
+        let (device, queue) = test_device();
+        let check = |actual: [u8; 4], expected: [u8; 4], label: &str| {
+            assert!(
+                actual
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| a.abs_diff(b) <= 2),
+                "{label}: expected {expected:?}, read {actual:?}"
+            );
+        };
+        let color = |value: [f32; 4]| {
+            [
+                (value[0] * 255.0).round() as u8,
+                (value[1] * 255.0).round() as u8,
+                (value[2] * 255.0).round() as u8,
+                (value[3] * 255.0).round() as u8,
+            ]
+        };
+        let config = VirtualGamepadConfig {
+            board_size: [64.0, 32.0],
+            joystick_center: [16.0, 16.0],
+            joystick_radius: 10.0,
+            knob_radius: 4.0,
+            dead_zone: 2.0,
+            button_center: [48.0, 16.0],
+            button_radius: 8.0,
+            palette: VirtualGamepadPalette {
+                base: [0.2, 0.4, 0.6, 1.0],
+                knob: [0.8, 0.8, 0.8, 1.0],
+                knob_active: [1.0, 0.0, 0.0, 1.0],
+                button: [0.0, 0.8, 0.0, 1.0],
+                button_active: [1.0, 0.8, 0.0, 1.0],
+            },
+        };
+        let base = color(config.palette.base);
+        let knob = color(config.palette.knob);
+        let knob_active = color(config.palette.knob_active);
+        let button = color(config.palette.button);
+        let button_active = color(config.palette.button_active);
+        let black = [0, 0, 0, 255];
+        let red = [255, 0, 0, 255];
+        let green = [0, 255, 0, 255];
+        let blue = [0, 0, 255, 255];
+        let render = |draw: &mut VertexColorDraw,
+                      colliders: Option<&mut ColliderOverlay2dDraw>,
+                      guides: Option<&mut VertexColorDraw>,
+                      gamepad: Option<&mut VirtualGamepad>,
+                      clip: Option<PixelRect>| {
+            read_target_pixels(
+                &device,
+                &queue,
+                draw,
+                Layers {
+                    colliders,
+                    guides,
+                    gamepad,
+                    clip,
+                    ..Default::default()
+                },
+                wgpu::TextureFormat::Rgba8Unorm,
+                wgpu::Color::BLACK,
+            )
+        };
+
+        // A view without application geometry still draws the fitted board at rest.
+        // Board 64 x 32 inside 64 x 64 maps logical Y to drawable Y + 16.
+        let mut empty = VertexColorDraw::default();
+        let mut gamepad = VirtualGamepad::default();
+        gamepad.set_config(Some(config)).unwrap();
+        let idle = render(&mut empty, None, None, Some(&mut gamepad), None);
+        check(pixel(&idle, 16, 32), knob, "idle knob above base");
+        check(pixel(&idle, 16, 40), base, "idle base outside knob");
+        check(pixel(&idle, 48, 32), button, "idle button");
+        check(pixel(&idle, 32, 32), black, "between controls");
+        check(pixel(&idle, 32, 8), black, "letterbox above board");
+        check(pixel(&idle, 32, 56), black, "letterbox below board");
+
+        // Both controls active: the knob moves right and changes color, the button changes color.
+        assert_eq!(
+            gamepad.update(
+                &[
+                    TouchInputEvent::Start {
+                        id: 1,
+                        position: [26.0, 32.0],
+                    },
+                    TouchInputEvent::Start {
+                        id: 2,
+                        position: [48.0, 32.0],
+                    },
+                ],
+                [64, 64],
+            ),
+            VirtualGamepadState {
+                direction: [1.0, 0.0],
+                button_down: true,
+            }
+        );
+        let active = render(&mut empty, None, None, Some(&mut gamepad), None);
+        check(pixel(&active, 22, 32), knob_active, "active moved knob");
+        check(pixel(&active, 16, 32), base, "base where idle knob was");
+        check(pixel(&active, 16, 40), base, "base remains outside knob");
+        check(pixel(&active, 48, 32), button_active, "active button");
+
+        // Hiding removes the gamepad completely; showing restores the neutral pose.
+        gamepad.set_visible(false);
+        let hidden = render(&mut empty, None, None, Some(&mut gamepad), None);
+        let baseline = render(&mut empty, None, None, None, None);
+        assert_eq!(hidden, baseline);
+        gamepad.set_visible(true);
+        let shown = render(&mut empty, None, None, Some(&mut gamepad), None);
+        check(pixel(&shown, 16, 32), knob, "shown neutral knob");
+        check(pixel(&shown, 48, 32), button, "shown neutral button");
+
+        // Scene, collider aid and guide coexist; the board has its own clip and draws last.
+        let mut scene = VertexColorDraw::default();
+        scene.set_indexed_mesh(
+            IndexedMesh::rectangle(
+                2.0,
+                2.0,
+                [[1.0, 0.0, 0.0]; 4],
+                QuadDiagonal::TopLeftToBottomRight,
+            )
+            .unwrap(),
+        );
+        let mut colliders = ColliderOverlay2dDraw::default();
+        colliders
+            .set(
+                Transform2d::IDENTITY,
+                &[ColliderOverlay2d::Circle {
+                    center: [-0.5, 0.75],
+                    radius: 0.2,
+                    color: [0.0, 1.0, 0.0, 1.0],
+                }],
+            )
+            .unwrap();
+        let mut guide = VertexColorDraw::default();
+        guide.set_indexed_mesh(
+            IndexedMesh::rectangle(
+                0.75,
+                0.2,
+                [[0.0, 0.0, 1.0]; 4],
+                QuadDiagonal::TopLeftToBottomRight,
+            )
+            .unwrap(),
+        );
+        guide
+            .set_transform_2d(Transform2d::from_translation([0.5, 0.0]))
+            .unwrap();
+        gamepad.update(
+            &[
+                TouchInputEvent::Start {
+                    id: 3,
+                    position: [26.0, 32.0],
+                },
+                TouchInputEvent::Start {
+                    id: 4,
+                    position: [48.0, 32.0],
+                },
+            ],
+            [64, 64],
+        );
+        let clip = Some(PixelRect {
+            origin: [0, 0],
+            size: [32, 64],
+        });
+        let composed = render(
+            &mut scene,
+            Some(&mut colliders),
+            Some(&mut guide),
+            Some(&mut gamepad),
+            clip,
+        );
+        check(pixel(&composed, 16, 8), green, "collider above scene clip");
+        check(pixel(&composed, 8, 56), red, "scene inside left clip");
+        check(
+            pixel(&composed, 48, 8),
+            black,
+            "scene clip and board exclude",
+        );
+        check(
+            pixel(&composed, 48, 32),
+            button_active,
+            "gamepad above guide",
+        );
+        check(pixel(&composed, 58, 32), blue, "guide beside button");
+        check(
+            pixel(&composed, 22, 32),
+            knob_active,
+            "active knob above scene",
+        );
+        check(
+            pixel(&composed, 16, 32),
+            base,
+            "base above scene and colliders",
+        );
+        check(
+            pixel(&composed, 16, 40),
+            base,
+            "base outside knob above scene",
+        );
+
+        gamepad.set_visible(false);
+        let composed_hidden = render(
+            &mut scene,
+            Some(&mut colliders),
+            Some(&mut guide),
+            Some(&mut gamepad),
+            clip,
+        );
+        let composed_baseline = render(
+            &mut scene,
+            Some(&mut colliders),
+            Some(&mut guide),
+            None,
+            clip,
+        );
+        assert_eq!(composed_hidden, composed_baseline);
     }
 
     #[test]

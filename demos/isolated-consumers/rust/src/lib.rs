@@ -1,8 +1,9 @@
 use degu_gfx::{
     ColliderOverlay2d, FragmentMaterialParameters, FragmentMaterialResult, IndexedMesh, PixelRect,
     Sprite2d, SpriteAlpha, SpriteDraw2d, SpriteGroup2d, SpriteImageId, TextureFilter, TextureImage,
-    TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh, Transform2d, TriangleVertex,
-    UvDistortionParameters, View, ViewError,
+    TexturePairParameters, TextureSampling, TextureSlot, TexturedMesh, TouchInputEvent,
+    Transform2d, TriangleVertex, UvDistortionParameters, View, ViewError, VirtualGamepadConfig,
+    VirtualGamepadPalette, VirtualGamepadState,
 };
 
 #[derive(serde::Deserialize)]
@@ -134,6 +135,40 @@ pub fn configure_collider_overlays(
         ],
     )?;
     view.set_collider_overlays_2d(world_to_clip, &[])
+}
+
+pub fn configure_virtual_gamepad(view: &mut View) -> Result<VirtualGamepadState, ViewError> {
+    view.set_virtual_gamepad(Some(VirtualGamepadConfig {
+        board_size: [480.0, 270.0],
+        joystick_center: [72.0, 202.0],
+        joystick_radius: 40.0,
+        knob_radius: 18.0,
+        dead_zone: 6.0,
+        button_center: [408.0, 202.0],
+        button_radius: 36.0,
+        palette: VirtualGamepadPalette {
+            base: [0.1, 0.14, 0.18, 1.0],
+            knob: [0.75, 0.8, 0.85, 1.0],
+            knob_active: [0.2, 0.75, 1.0, 1.0],
+            button: [0.2, 0.55, 0.35, 1.0],
+            button_active: [1.0, 0.55, 0.15, 1.0],
+        },
+    }))?;
+    let state = view.update_virtual_gamepad(&[
+        TouchInputEvent::Start {
+            id: 1,
+            position: [112.0, 202.0],
+        },
+        TouchInputEvent::Start {
+            id: 2,
+            position: [408.0, 202.0],
+        },
+    ]);
+    view.draw(|| {})?;
+    view.set_virtual_gamepad_visible(false);
+    view.draw(|| {})?;
+    view.set_virtual_gamepad_visible(true);
+    Ok(state)
 }
 
 #[cfg(target_arch = "wasm32")]

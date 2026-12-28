@@ -182,5 +182,13 @@
     "tags": ["2D", "shader"],
     "clients": ["rust-native", "rust-wasm", "typescript"],
     "description": "Desaturate a scrolling landscape, animated degu and HUD together while a colored banner enters and oscillates above them."
+  },
+  {
+    "key": "concurrent-touches",
+    "step": "025",
+    "title": "Concurrent touches",
+    "tags": ["web", "input"],
+    "clients": ["rust-native", "rust-wasm", "typescript"],
+    "description": "Hold a virtual joystick and action button together, cancel one finger independently and compare both with the keyboard."
   }
 ]
