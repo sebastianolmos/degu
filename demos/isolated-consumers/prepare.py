@@ -1,6 +1,7 @@
 """Build the 005 example from the same artifacts an external consumer receives."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -8,6 +9,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import tomllib
 
 
 EXAMPLE = Path(__file__).resolve().parent
@@ -16,8 +18,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from build_wasm import bindgen_cli, build_module, run
 
 
-CRATE = "degu-gfx-0.1.0"
 NPM = "npm.cmd" if os.name == "nt" else "npm"
+CORE_DOCUMENTS = ("LICENSE", "README.md", "THIRD-PARTY-NOTICES.txt")
 
 
 def require_files(path, names):
@@ -33,6 +35,15 @@ def prepare(stage, target, compiler):
     web = stage / "web"
     shutil.copytree(EXAMPLE / "rust", rust)
     shutil.copytree(EXAMPLE / "web", web)
+    source = ROOT / "packages/core"
+    with (ROOT / "crates/degu-gfx/Cargo.toml").open("rb") as manifest:
+        version = tomllib.load(manifest)["package"]["version"]
+    core_manifest = json.loads((source / "package.json").read_text(encoding="utf-8"))
+    if core_manifest["version"] != version:
+        raise RuntimeError("The public Rust and npm package versions must match")
+    crate = f"degu-gfx-{version}"
+    tarball = f"degu-gfx-core-{version}.tgz"
+    retarget_consumers(rust, web, version, crate, tarball)
     data = ROOT / "demos" / "shared" / "indexed-quad.json"
     shutil.copyfile(data, rust / data.name)
     shutil.copyfile(data, web / "src" / data.name)
@@ -45,9 +56,9 @@ def prepare(stage, target, compiler):
 
     run("cargo", "package", "--locked", "--allow-dirty", "-p", "degu-gfx",
         "--target-dir", target, "--quiet")
-    with tarfile.open(target / "package" / f"{CRATE}.crate") as archive:
+    with tarfile.open(target / "package" / f"{crate}.crate") as archive:
         archive.extractall(stage, filter="data")
-    require_files(stage / CRATE, [
+    require_files(stage / crate, [
         "Cargo.toml", "LICENSE", "README.md", "src/shaders/vertex-color.wgsl",
         "src/shaders/unlit-texture.wgsl", "src/shaders/sprite.wgsl",
         "src/shaders/two-samplers.wgsl", "src/shaders/uv-distortion.wgsl",
@@ -64,9 +75,8 @@ def prepare(stage, target, compiler):
 
     # The gallery can keep using its own dist while this candidate is assembled.
     core = stage / "core"
-    source = ROOT / "packages/core"
     shutil.copytree(source / "src", core / "src")
-    for filename in ("package.json", "tsconfig.json", "LICENSE"):
+    for filename in ("package.json", "tsconfig.json", *CORE_DOCUMENTS):
         shutil.copyfile(source / filename, core / filename)
     build_module("degu-web", "degu_web", core / "dist/wasm", target)
     run("node", compiler, cwd=core)
@@ -76,17 +86,37 @@ def prepare(stage, target, compiler):
     if installed.resolve() != installed:
         raise RuntimeError(f"Expected a local tarball install at {installed}, found a link")
     require_files(installed, [
-        "LICENSE", "dist/index.js", "dist/index.d.ts", "dist/wasm/degu_web.js",
+        *CORE_DOCUMENTS, "dist/index.js", "dist/index.d.ts", "dist/wasm/degu_web.js",
         "dist/wasm/degu_web.d.ts", "dist/wasm/degu_web_bg.wasm",
     ])
-    for artifact in (core / "dist").rglob("*"):
-        if artifact.is_file():
-            relative = artifact.relative_to(core)
-            if artifact.read_bytes() != (installed / relative).read_bytes():
-                raise RuntimeError(f"Installed artifact differs from candidate: {relative}")
+    files = [core / name for name in CORE_DOCUMENTS]
+    files.extend(artifact for artifact in (core / "dist").rglob("*") if artifact.is_file())
+    for artifact in files:
+        relative = artifact.relative_to(core)
+        if artifact.read_bytes() != (installed / relative).read_bytes():
+            raise RuntimeError(f"Installed artifact differs from candidate: {relative}")
     run(NPM, "run", "typecheck", cwd=web)
     run(NPM, "run", "build", "--", "--logLevel", "warn", cwd=web)
     run(NPM, "test", cwd=web)
+
+
+def retarget_consumers(rust, web, version, crate, tarball):
+    # Keep the historical fixture pinned and point only the staged copies at the candidate.
+    rust_manifest = rust / "Cargo.toml"
+    text = rust_manifest.read_text(encoding="utf-8")
+    dependency = tomllib.loads(text)["dependencies"]["degu-gfx"]
+    old = f'degu-gfx = {{ version = "{dependency["version"]}", path = "{dependency["path"]}" }}'
+    new = f'degu-gfx = {{ version = "={version}", path = "../{crate}" }}'
+    if old != new:
+        if text.count(old) != 1:
+            raise RuntimeError("Could not identify the staged Rust package dependency")
+        rust_manifest.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+    web_manifest = web / "package.json"
+    package = json.loads(web_manifest.read_text(encoding="utf-8"))
+    if package["dependencies"]["@degu-gfx/core"] != f"file:../{tarball}":
+        package["dependencies"]["@degu-gfx/core"] = f"file:../{tarball}"
+        web_manifest.write_text(json.dumps(package, indent=2) + "\n", encoding="utf-8")
 
 
 def main():

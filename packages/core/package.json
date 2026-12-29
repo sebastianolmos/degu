@@ -1,7 +1,17 @@
 {
   "name": "@degu-gfx/core",
   "version": "0.1.0",
+  "description": "TypeScript and WebAssembly frontend for the DEGU WebGPU rendering library",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sebastianolmos/degu.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/sebastianolmos/degu/blob/main/docs/api/examples.md",
+  "bugs": {
+    "url": "https://github.com/sebastianolmos/degu/issues"
+  },
   "type": "module",
   "exports": {
     ".": {
@@ -12,7 +22,7 @@
   "imports": {
     "#degu-web": "./dist/wasm/degu_web.js"
   },
-  "files": ["dist"],
+  "files": ["dist", "THIRD-PARTY-NOTICES.txt"],
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit"

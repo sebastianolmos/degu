@@ -77,6 +77,12 @@ development rehearsal reuses its dedicated Cargo target.
 
 **First authorized release.** Verify control of names and npm scope, asset rights, license, owners, metadata and current registry onboarding rules. Run `cargo publish --dry-run -p degu-gfx`. Use maintainer authentication for any required bootstrap. Set explicit public access for the scoped npm package. Avoid empty reservations.
 
+When the Wasm build inputs change, review
+[`THIRD-PARTY-NOTICES.txt`](../../packages/core/THIRD-PARTY-NOTICES.txt)
+against `cargo tree --locked -p degu-web --target wasm32-unknown-unknown --edges normal`,
+the embedded assets, and the Rust toolchain licenses. The npm tarball
+includes the notice file alongside the DEGU license.
+
 **Later releases.** Prefer Trusted Publishing via OIDC separately for each registry. Verify supported runner, CLI, repository, workflow and environment. Use the tested npm tarball and verify Cargo contents from the same clean commit. Record checksums and provenance. Install exact versions from both registries before announcing.
 
 **Partial failure.** Stop the announcement. Inspect both registries. Retry only the missing artifact from the same candidate. If bytes must change, cut a new version and document the partial release. Never overwrite a published version.

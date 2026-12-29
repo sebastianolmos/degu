@@ -24,6 +24,6 @@ For Conway, provide ordered compute and GPU-visible state while the example owns
 
 ## Learning and fidelity
 
-An educational demo may change assets and composition freely when it still isolates the intended behavior. An external port targets reference fidelity within its declared scope. Document intentional corrections separately so an improvement cannot conceal a regression. New applications are assessed by their own controls and expected outcomes. Keep all ten external consumers in separate repositories.
+An educational demo may change assets and composition freely when it still isolates the intended behavior. An external port targets reference fidelity within its declared scope. Document intentional corrections separately so an improvement cannot conceal a regression. New applications are assessed by their own controls and expected outcomes. Keep external applications outside the DEGU repository. Independent browser ports can share the `degu-ports` monorepo, with each app owning its content, state, and rules.
 
 English is the repository language. A bilingual educational gallery can follow once the English material is usable. Brand spelling is DEGU, project name is degu. “Engine” in the acronym does not expand the rendering library into a game framework.
