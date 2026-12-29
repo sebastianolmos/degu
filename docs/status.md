@@ -9,8 +9,10 @@ multitouch on a phone and desktop mouse input.
 have consumer quick starts. The crate ships its MIT license and the npm
 package ships third-party notices for the Wasm bridge. The 005 rehearsal
 installs the packaged documentation and targets the current release in
-staging while preserving the historical fixture. The release workflow
-and the first registry uploads are pending.
+staging while preserving the historical fixture. The manual
+[release workflow](../.github/workflows/release.yml) prepares candidates,
+verifies public installs and supports later Trusted Publishing. The first
+hosted workflow run, registry uploads and OIDC setup are pending.
 
 On 2026-12-29, the cold 005 rehearsal passed 12 web tests. The Rust quick
 start and the quad GPU readback ran from the extracted crate. The npm

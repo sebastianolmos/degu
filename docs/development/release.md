@@ -35,7 +35,7 @@ flowchart TD
 |---|---|
 | [ci.yml](../../.github/workflows/ci.yml) | PRs, pushes to main and manual dispatch. Windows and Linux run native builds, formatting, tests and Clippy. Linux also checks the roadmap, runs npm ci, Wasm Clippy and both module builds, then `npm run verify:web`. |
 | Planned graphics.yml | Relevant PRs, manual and scheduled runs. Basics plus affected cases, broader periodic checks and full implemented matrix at milestones and releases. |
-| Planned release.yml | Protected version tag and explicit approval. Verify versions, isolated artifacts, publication and registry installs. |
+| [release.yml](../../.github/workflows/release.yml) | Manual dispatch on `main`. Reuses the integration matrix, prepares and verifies isolated packages, and can publish through the `release` environment. Creates the version tag only after both registry installs pass. |
 
 The workflow caches Cargo outputs by OS, architecture, job, stable Rust version
 and lockfile. npm caches downloads by lockfile. Native GPU readbacks, interactive
@@ -77,14 +77,61 @@ development rehearsal reuses its dedicated Cargo target.
 
 **First authorized release.** Verify control of names and npm scope, asset rights, license, owners, metadata and current registry onboarding rules. Run `cargo publish --dry-run -p degu-gfx`. Use maintainer authentication for any required bootstrap. Set explicit public access for the scoped npm package. Avoid empty reservations.
 
+In **Actions → Release DEGU → Run workflow**, select `main` and enter the
+version from both public manifests. Choose `prepare` and leave
+`candidate_run_id` empty. Enter any reviewed release notes in
+`release_notes`. After the checks pass, download
+`degu-<version>-candidate` from the run summary. It contains the `.crate`,
+the tested `.tgz`, checksums and inventories in `release.json`, the release
+notes, and the check logs. Keep the run ID. Artifacts are retained for 30
+days, subject to repository retention settings.
+
+Run the applicable native GPU readbacks and manual browser checks, and
+record the exact artifact used by any external consumer. For the initial
+release, publish from the clean candidate commit with maintainer
+authentication. Use the candidate Rust toolchain and compare the crate
+contents before upload. Publish the downloaded npm tarball with
+`--access public --tag latest`. After both uploads, dispatch `verify` with
+the same version and the preparation run ID. Verification checks the
+downloads, README visibility and exact installations. For the first
+manual Cargo upload, the crate container can have a different hash if
+its extracted files match the candidate and its hash matches the
+registry index. Create the tag and GitHub Release after verification.
+
 When the Wasm build inputs change, review
 [`THIRD-PARTY-NOTICES.txt`](../../packages/core/THIRD-PARTY-NOTICES.txt)
 against `cargo tree --locked -p degu-web --target wasm32-unknown-unknown --edges normal`,
 the embedded assets, and the Rust toolchain licenses. The npm tarball
 includes the notice file alongside the DEGU license.
 
-**Later releases.** Prefer Trusted Publishing via OIDC separately for each registry. Verify supported runner, CLI, repository, workflow and environment. Use the tested npm tarball and verify Cargo contents from the same clean commit. Record checksums and provenance. Install exact versions from both registries before announcing.
+**Later releases.** After both packages exist, configure the `release`
+environment in GitHub **Settings → Environments**. Restrict it to
+`main` and configure required reviewers where available. In the settings
+for each registry package, set up Trusted Publishing with owner
+`sebastianolmos`, repository `degu`, workflow filename `release.yml`
+and environment `release`. Enable direct `npm publish` on npm. Set up
+the npm connection when a candidate is ready, as a new connection
+expires if its first successful publication does not happen within two days.
+Allow the workflow to create annotated version tags according to the
+repository rules. [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 
-**Partial failure.** Stop the announcement. Inspect both registries. Retry only the missing artifact from the same candidate. If bytes must change, cut a new version and document the partial release. Never overwrite a published version.
+After the version change reaches `main`, choose `publish` in **Release
+DEGU**. Leave the run ID empty to prepare and publish in one run, or
+enter the ID of a candidate you already tested. Review the deployment
+when GitHub asks for approval. The workflow publishes the verified
+crate first and the retained npm archive with `latest`. It then installs
+both exact versions from their public registries, creates the annotated
+tag and publishes the GitHub Release. A run against an earlier candidate
+after `main` advances keeps the earlier commit in the release evidence
+and disables the npm attestation for the newer dispatch commit.
+
+**Partial failure.** Stop the announcement and inspect both registries.
+Dispatch `publish` with the original `candidate_run_id` from the run
+that produced the candidate. The workflow checks present versions
+against that artifact and uploads only the missing package. If the
+content differs, the tag points to another commit, or npm `latest`
+conflicts, resolve the discrepancy before resuming. If published bytes
+must change, cut a new version and document the partial release. Never
+overwrite a published version.
 
 Verify procedures against [Cargo](https://doc.rust-lang.org/cargo/reference/publishing.html), [crates.io authentication](https://github.com/rust-lang/crates-io-auth-action), [npm](https://docs.npmjs.com/trusted-publishers/) and [GitHub Actions](https://docs.github.com/en/actions/reference/security/secure-use) before enabling publication.

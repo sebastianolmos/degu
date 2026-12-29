@@ -98,6 +98,7 @@ def prepare(stage, target, compiler):
     run(NPM, "run", "typecheck", cwd=web)
     run(NPM, "run", "build", "--", "--logLevel", "warn", cwd=web)
     run(NPM, "test", cwd=web)
+    return target / "package" / f"{crate}.crate", stage / tarball
 
 
 def retarget_consumers(rust, web, version, crate, tarball):
@@ -123,6 +124,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cold", action="store_true", help="Build with an empty Cargo target directory.")
     parser.add_argument("--check", action="store_true", help="Discard the staged projects after verification.")
+    parser.add_argument("--artifacts", type=Path, help="Copy the verified packages to a new directory.")
     args = parser.parse_args()
     start = time.monotonic()
     bindgen_cli()
@@ -139,7 +141,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix="degu-isolated-", dir=parent, delete=args.check) as folder:
         stage = Path(folder)
         target = stage / "target" if args.cold else ROOT / "target/isolated-consumers"
-        prepare(stage, target, compiler)
+        archives = prepare(stage, target, compiler)
+        if args.artifacts:
+            args.artifacts.mkdir(parents=True)
+            for archive in archives:
+                shutil.copy2(archive, args.artifacts / archive.name)
         if not args.check:
             print(f"Ready to run from {stage}", flush=True)
     print(f"Rehearsal passed in {time.monotonic() - start:.1f}s", flush=True)
