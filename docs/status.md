@@ -5,19 +5,23 @@ On 2026-12-28, the developer confirmed the checklist for native Rust, gallery
 Rust/Wasm and TypeScript, and standalone Rust/Wasm, including two-finger
 multitouch on a phone and desktop mouse input.
 
-**Release preparation** · The two public packages declare `0.1.0` and now
-have consumer quick starts. The crate ships its MIT license and the npm
-package ships third-party notices for the Wasm bridge. The 005 rehearsal
-installs the packaged documentation and targets the current release in
-staging while preserving the historical fixture. The manual
-[release workflow](../.github/workflows/release.yml) prepares candidates,
-verifies public installs and supports later Trusted Publishing. The first
-hosted workflow run, registry uploads and OIDC setup are pending.
+**Release 0.1.0** · [degu-gfx](https://crates.io/crates/degu-gfx/0.1.0)
+and [@degu-gfx/core](https://www.npmjs.com/package/@degu-gfx/core/v/0.1.0)
+were published from `90367ccee02ace825c409d986e67326abd37c4b6`.
+The [candidate run](https://github.com/sebastianolmos/degu/actions/runs/52609788250)
+passed the integration matrix and the cold 005 rehearsal. Registry
+downloads matched the candidate hashes, and
+[Verify public installations](https://github.com/sebastianolmos/degu/actions/runs/52651441187)
+passed for both packages. A clean Space War install from npm passed
+type checking, the production build and 51 tests. The developer confirmed
+the browser check. The packaged Rust quad readback and npm quick start
+passed locally during preparation.
+[GitHub Release v0.1.0](https://github.com/sebastianolmos/degu/releases/tag/v0.1.0)
+was published on 2026-12-30 UTC.
 
-On 2026-12-29, the cold 005 rehearsal passed 12 web tests. The Rust quick
-start and the quad GPU readback ran from the extracted crate. The npm
-quick start built with the packaged Wasm under `/degu/quickstart/`. Both
-Wasm targets and `npm run verify:web` passed.
+The developer configured the GitHub release environment and the two
+trusted publishers. The first OIDC upload will be checked on the next
+real release. Follow the [release routine](development/release.md#publish-a-version).
 
 **Previous acceptance** · On 2026-12-27, the developer confirmed 024 [Grayscale transition](../demos/checklists/grayscale-transition.md) for native Rust, gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm. On 2026-12-27, the developer confirmed 022 [Scrolling layers](../demos/checklists/scrolling-layers.md) for native Rust, gallery Rust/Wasm and TypeScript, and standalone Rust/Wasm; its later debug-camera extension awaits manual confirmation in [pending checks](verification/pending.md). On 2026-12-27, the developer confirmed 021 [Atlas playback](../demos/checklists/atlas-playback.md) and 020 [Fragment lab](../demos/checklists/fragment-lab.md); on 2026-12-26, 019 [Water on a quad](../demos/checklists/water-on-a-quad.md), 018 [Two samplers](../demos/checklists/two-samplers.md), 017 [Moon orbit](../demos/checklists/moon-orbit.md), 016 [Scene tree](../demos/checklists/scene-tree.md), 014 Texture sampling and 015 [Sprites and alpha](../demos/checklists/sprites-and-alpha.md). [016 verification record](https://github.com/sebastianolmos/degu/blob/1046180c9876307403e2d1841486f43b9b500c38/docs/status.md) · [014 verification record](https://github.com/sebastianolmos/degu/blob/94aa3af68f67ddd527d58679bcf9f7b318b8f02f/docs/status.md)
 

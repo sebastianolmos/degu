@@ -2,7 +2,12 @@
 
 DEGU is a cross-platform 2D/3D rendering library built with Rust and wgpu. Its interactive examples teach graphics from surface presentation and indexed meshes through custom shaders and GPU computation.
 
-Use DEGU from native Rust on the desktop, Rust compiled to WebAssembly in the browser, or TypeScript through `@degu-gfx/core`. See the [current project status](docs/status.md).
+See the [current project status](docs/status.md).
+
+## Packages
+
+- **Rust.** Build native desktop or browser WebAssembly applications. [`degu-gfx` on crates.io](https://crates.io/crates/degu-gfx)
+- **TypeScript.** Use the browser API with its precompiled WebAssembly bridge. [`@degu-gfx/core` on npm](https://www.npmjs.com/package/@degu-gfx/core)
 
 ## Quick start
 

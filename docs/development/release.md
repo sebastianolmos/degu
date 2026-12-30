@@ -104,28 +104,63 @@ against `cargo tree --locked -p degu-web --target wasm32-unknown-unknown --edges
 the embedded assets, and the Rust toolchain licenses. The npm tarball
 includes the notice file alongside the DEGU license.
 
-**Later releases.** After both packages exist, configure the `release`
-environment in GitHub **Settings → Environments**. Restrict it to
-`main` and configure required reviewers where available. In the settings
-for each registry package, set up Trusted Publishing with owner
-`sebastianolmos`, repository `degu`, workflow filename `release.yml`
-and environment `release`. Enable direct `npm publish` on npm. Set up
-the npm connection when a candidate is ready, as a new connection
-expires if its first successful publication does not happen within two days.
-Allow the workflow to create annotated version tags according to the
-repository rules. [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+### Configure Trusted Publishing
 
-After the version change reaches `main`, choose `publish` in **Release
-DEGU**. Leave the run ID empty to prepare and publish in one run, or
-enter the ID of a candidate you already tested. Review the deployment
-when GitHub asks for approval. The workflow publishes the verified
-crate first and the retained npm archive with `latest`. It then installs
-both exact versions from their public registries, creates the annotated
-tag and publishes the GitHub Release. A run against an earlier candidate
-after `main` advances keeps the earlier commit in the release evidence
-and disables the npm attestation for the newer dispatch commit.
+Set this up once after the first manual uploads and revisit it when a
+publisher configuration changes or expires. Both registries use GitHub
+owner `sebastianolmos`, repository `degu`, workflow filename
+`release.yml` and environment `release`.
 
-**Partial failure.** Stop the announcement and inspect both registries.
+1. In GitHub **Settings → Environments**, create `release`, restrict it
+   to `main` and configure required reviewers where available. Check that
+   the workflow can create annotated version tags under the repository
+   rules. [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+2. In **crates.io → degu-gfx → Settings → Trusted Publishing**, add a
+   GitHub Actions publisher with the values above.
+   [crates.io Trusted Publishing](https://crates.io/docs/trusted-publishing)
+3. In **npm → @degu-gfx/core → Settings → Trusted publishing**, add a
+   GitHub Actions publisher with the same values and enable **Allow npm
+   publish**. The package's `repository.url` must match the GitHub
+   repository. A new npm publisher expires if it has no successful
+   publication within two days. If it expires, recreate it when the next
+   candidate is ready to publish. [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)
+
+### Publish a version
+
+1. Merge a PR to `main` with the same new version in
+   [Cargo.toml](../../crates/degu-gfx/Cargo.toml) and
+   [package.json](../../packages/core/package.json). Update affected
+   workspace dependency pins and lockfiles, review consumer installation
+   examples and prepare the release notes. Keep the historical 005
+   fixture pinned. Its staging copies will test the new version.
+2. Open **Actions → Release DEGU → Run workflow**. Use these fields:
+
+   | Field | Value |
+   | --- | --- |
+   | **Branch** | `main` |
+   | `version` | The new version from both manifests, for example `0.1.1` |
+   | `mode` | `publish` |
+   | `candidate_run_id` | Leave blank for a new candidate, or enter the run ID of the candidate you already tested. |
+   | `release_notes` | Reviewed notes for a new candidate. A retained candidate carries its original notes. |
+
+   When manual acceptance is needed, run `prepare` first with the same
+   branch and version and a blank run ID. Test the downloaded candidate
+   on the affected clients and record the results. Then run `publish`
+   with that preparation run ID.
+3. If the environment requires review, inspect the run summary and select
+   **Review deployments → release → Approve and deploy**. Actions
+   publishes the verified crate first and the retained npm tarball with
+   `latest`. It then installs both versions from their public registries,
+   creates the annotated tag and publishes the GitHub Release. If
+   `main` has advanced, a reused candidate keeps its original commit
+   and the workflow disables npm attestation for the newer dispatch commit.
+4. Check that **Verify public installations** and **Tag and publish the
+   GitHub Release** passed. To bring the tag into another checkout, run
+   `git fetch origin tag v0.1.1` there, using the actual release tag.
+
+### Recover a partial release
+
+Stop the announcement and inspect both registries.
 Dispatch `publish` with the original `candidate_run_id` from the run
 that produced the candidate. The workflow checks present versions
 against that artifact and uploads only the missing package. If the
